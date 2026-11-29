@@ -4,9 +4,9 @@
 
 | | |
 |---|---|
-| World version | `e1-world-6` |
+| World version | `e1-world-7` |
 | Seed | `baseline` |
-| World hash | `e987ce91a27e7524867baf37d1bb30ab741d060ab45239560c358bb7763e1267` |
+| World hash | `6343d05372a7c74b2182c86ca107f43d41ed4018cc6dea19de8ce2e0bca14d70` |
 | Days | 2026-11-02 to 2026-12-13 (GA4 2020-11-02 to 2020-12-13), 42 |
 | Orders | 3051 |
 | Possible "now" hours | 649, 2026-11-10 00:00 to 2026-12-07 00:00 IST |
@@ -15,17 +15,17 @@
 
 The trigger crosses when store revenue paid in the trailing 24 h is at least 25% below the same 24 h 7 days earlier, checked every hour on the case clock. A window opens at a crossing and ends when the trailing 24 h is back within 10% of its comparison; a crossing within 24 h of a window's last crossing hour shares its days and rejoins it.
 
-Seed `baseline`: 121 crossing hours in **5 distinct crossing windows**.
+Seed `baseline`: 107 crossing hours in **5 distinct crossing windows**.
 
-Across 20 seeds (`baseline`, `sweep-1` to `sweep-19`): 5 to 6 windows. **Distinct crossing windows: 5** (the fewest; gate: at least 6, fail: no-cause cases share windows, and the README must say so).
+Across 20 seeds (`baseline`, `sweep-1` to `sweep-19`): 5 windows. **Distinct crossing windows: 5** (the fewest; gate: at least 6, fail: no-cause cases share windows, and the README must say so).
 
 | Window | Opens (IST) | Crossing hours | Gap at opening | Re-arms (IST) | Sale week in |
 |---|---|---|---|---|---|
-| 1 | 2026-11-10 00:00 | 19 | 54.46% | 2026-11-10 21:00 | no |
-| 2 | 2026-11-14 22:00 | 26 | 29.23% | 2026-11-16 17:00 | no |
-| 3 | 2026-11-26 21:00 | 26 | 26.02% | 2026-11-28 15:00 | dip |
-| 4 | 2026-12-01 21:00 | 47 | 25.06% | 2026-12-03 21:00 | dip, comparison |
-| 5 | 2026-12-06 22:00 | 3 | 28.69% | open at the last "now" | comparison |
+| 1 | 2026-11-10 00:00 | 16 | 54.46% | 2026-11-10 21:00 | no |
+| 2 | 2026-11-15 10:00 | 25 | 27.21% | 2026-11-16 14:00 | no |
+| 3 | 2026-11-26 23:00 | 22 | 25.15% | 2026-11-28 15:00 | dip |
+| 4 | 2026-12-01 22:00 | 43 | 30.43% | 2026-12-04 20:00 | dip, comparison |
+| 5 | 2026-12-07 00:00 | 1 | 36.57% | open at the last "now" | comparison |
 
 Window 1 opens at the first possible "now": the trigger may have crossed earlier, before a week-earlier comparison exists, so its "now" is set by where the data starts.
 

@@ -6,9 +6,9 @@
 
 **Blocked by:** 05a: A case injects #670 and passes the counterfactual check
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Messages come from the case seed and the world hash covers them.
-- [ ] About 1 in 4 affected customers writes; background messages are present in every case.
-- [ ] No message is copied from a real customer.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] Messages come from the case seed and the world hash covers them.
+- [x] About 1 in 4 affected customers writes; background messages are present in every case.
+- [x] No message is copied from a real customer.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.

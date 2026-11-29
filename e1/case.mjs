@@ -4,7 +4,7 @@
 // dip stays. Decision code: no wall clock, no Math.random.
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { freezeNow, measure } from './trigger.mjs';
-import { WORLD_VERSION, buildWorld, orderNotes, possibleNows, razorpayId, seededRandom, worldHash } from './world.mjs';
+import { WORLD_VERSION, backgroundMessages, buildWorld, orderNotes, possibleNows, razorpayId, seededRandom, sortMessages, worldHash, writeMessage } from './world.mjs';
 
 const DAY = 86400;
 const between = (rng, [lo, hi]) => lo + Math.floor(rng() * (hi - lo + 1));
@@ -39,6 +39,27 @@ const CAUSES = {
 // Decoys arrive with ticket 05e.
 const DECOYS = {};
 
+// When an affected customer can first notice a cause, by its kind: a message is written only after it. Each cause
+// has its bank in e1/message-bank.mjs and its time here. #670's customer notices once the order is marked Failed.
+const NOTICED = { plugin_670: order => order.failed_at };
+
+// About 1 in 4 affected customers writes, once, some delay after noticing; a message that would come after the
+// world's last day is never written. Its own stream of the case seed, so the cause's records are the same without it.
+function causeMessages(world, cause) {
+  if (!cause) return [];
+  const v = world.version, m = v.messages, bank = m.bank[cause.kind], noticed = NOTICED[cause.kind];
+  requireThat(Array.isArray(bank) && typeof noticed === 'function', `case: cause ${cause.kind} has no message bank`);
+  const rng = seededRandom(v.id, world.seed, 'messages', cause.kind, cause.starts_at), [lo, hi] = m.cause_delay_s;
+  const out = [];
+  for (const wooId of cause.affected_orders) {
+    const order = world.orders[wooId - v.first_order_id];
+    if (rng() * 100 >= m.cause_write_pct) continue;
+    const at = noticed(order) + Math.round(lo * (hi / lo) ** rng()), template = bank[Math.floor(rng() * bank.length)];
+    if (at < world.ends_at) out.push(writeMessage(v, world.seed, `${cause.kind}|${wooId}`, order, at, template, rng));
+  }
+  return out;
+}
+
 function inject(world, registry, spec, role) {
   if (spec === null) return null;
   const injector = registry[spec?.kind];
@@ -57,6 +78,9 @@ export function buildCase({ seed, cause = null, decoy = null, version = WORLD_VE
   const injected = { cause: inject(world, CAUSES, cause, 'cause'), decoy: inject(world, DECOYS, decoy, 'decoy') };
   // With neither, the case is the baseline world, hash and all.
   world.injection = injected.cause || injected.decoy ? injected : null;
+  // Messages read the orders as the cause left them; the hash is taken after they are in, so it covers them.
+  if (world.injection) world.messages = sortMessages([...backgroundMessages(version, world.seed, world.days, world.orders),
+    ...causeMessages(world, injected.cause)]);
   world.hash = worldHash(world);
   return world;
 }
