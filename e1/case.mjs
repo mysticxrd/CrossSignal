@@ -61,18 +61,27 @@ const DECOYS = {
       Object.assign(order, { paid_at: paid, notes: orderNotes(v, 'processing', p.id, paid) });
       affected.push(order.woo_id);
     }
-    requireThat(affected.length > 0, 'case: refund_664 finds no order to refund in its span');
+    requireThat(affected.length >= d.orders[0], `case: refund_664 finds fewer than ${d.orders[0]} orders to refund in its span`);
     return { affected_orders: affected.sort((a, b) => a - b) };
   },
 };
-// The fixed list of decoys per cause, `none` for a no-cause case. A cause added later lists its decoys here, and a
-// decoy that shows its surface joins the other causes' lists.
-export const DECOYS_FOR = Object.freeze({ none: ['refund_664'], plugin_670: ['refund_664'] });
+// The fixed list of decoys per cause, `none` for a no-cause case: each decoy with the seconds from the cause's start
+// it may start in, within 48 h either way (null for a no-cause case). #664 needs auto-captured payments, which #670
+// ends, so on #670 it starts at least 2 h before. A cause added later lists its decoys here, and a decoy that shows
+// its surface joins the other causes' lists.
+const HOUR = 3600, WITHIN_S = 2 * DAY;
+export const DECOYS_FOR = Object.freeze({
+  none: Object.freeze({ refund_664: null }),
+  plugin_670: Object.freeze({ refund_664: Object.freeze([-WITHIN_S, -2 * HOUR]) }),
+});
 for (const [cause, decoys] of Object.entries(DECOYS_FOR)) {
   requireThat(cause === 'none' || Object.hasOwn(CAUSES, cause), `case: DECOYS_FOR names an unknown cause ${cause}`);
-  for (const kind of decoys) requireThat(Object.hasOwn(DECOYS, kind), `case: DECOYS_FOR names an unknown decoy ${kind}`);
+  for (const [kind, range] of Object.entries(decoys)) {
+    requireThat(Object.hasOwn(DECOYS, kind), `case: DECOYS_FOR names an unknown decoy ${kind}`);
+    requireThat(cause === 'none' ? range === null : range[0] >= -WITHIN_S && range[1] <= WITHIN_S && range[0] <= range[1],
+      `case: ${kind} on ${cause} must start within 48 h of the cause`);
+  }
 }
-const DECOY_WITHIN_S = 2 * DAY;
 
 // When an affected customer can first notice a cause, by its kind: a message is written only after it. Each cause
 // has its bank in e1/message-bank.mjs and its time here. #670's customer notices once the order is marked Failed.
@@ -113,11 +122,18 @@ export function buildCase({ seed, cause = null, decoy = null, version = WORLD_VE
   const injected = { cause: inject(world, CAUSES, cause, 'cause') };
   if (decoy !== null) {
     const host = cause?.kind ?? 'none';
-    requireThat((DECOYS_FOR[host] ?? []).includes(decoy?.kind), `case: ${decoy?.kind} is not on ${host}'s list of decoys`);
-    requireThat(cause === null || Math.abs(decoy.starts_at - cause.starts_at) <= DECOY_WITHIN_S, 'case: a decoy starts within 48 h of the cause');
+    requireThat(Object.hasOwn(DECOYS_FOR[host] ?? {}, decoy?.kind), `case: ${decoy?.kind} is not on ${host}'s list of decoys`);
+    const range = DECOYS_FOR[host][decoy.kind], offset = decoy.starts_at - cause?.starts_at;
+    // A start that is not whole seconds is inject's to refuse, with its own message.
+    requireThat(range === null || !Number.isInteger(decoy.starts_at) || (offset >= range[0] && offset <= range[1]),
+      `case: ${decoy.kind} on ${host} starts ${range?.[0] / HOUR} h to ${range?.[1] / HOUR} h from the cause`);
   }
   // After the cause, so a decoy only takes orders the cause left alone.
   injected.decoy = inject(world, DECOYS, decoy, 'decoy');
+  // The plugin records a refund on a paid order (the order turns Refunded), which the store does not model yet; every
+  // refund a case makes must reach an order that still needs payment.
+  requireThat(world.orders.every(o => o.paid_at === undefined || (o.payment.refunds ?? []).every(r => r.created_at < o.paid_at)),
+    'case: a refund on a paid order needs the store to model Refunded first');
   // With neither, the case is the baseline world, hash and all.
   world.injection = injected.cause || injected.decoy ? injected : null;
   // Messages read the orders as the cause left them; the hash is taken after they are in, so it covers them.

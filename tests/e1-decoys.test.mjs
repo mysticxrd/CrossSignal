@@ -32,7 +32,7 @@ const specFor = (host, kind, seed) => {
 
 test('every decoy on every list passes the counterfactual check: no decoy, the same dip and the same revenue', () => {
   assert.deepEqual(Object.keys(DECOYS_FOR).sort(), ['none', 'plugin_670']);
-  for (const [host, kinds] of Object.entries(DECOYS_FOR)) for (const kind of kinds) for (const seed of SEEDS) {
+  for (const [host, kinds] of Object.entries(DECOYS_FOR)) for (const kind of Object.keys(kinds)) for (const seed of SEEDS) {
     const spec = specFor(host, kind, seed), label = `${kind} on ${host}, ${seed}`;
     const result = counterfactualCheck(spec, { rows });
     assert.deepEqual(result.failures, [], label);
@@ -41,10 +41,9 @@ test('every decoy on every list passes the counterfactual check: no decoy, the s
     // The decoy did act: it names its orders, and only they differ from the case without it.
     const world = buildCase({ ...spec, rows }), plain = buildCase({ ...spec, decoy: null, rows });
     const affected = world.injection.decoy.affected_orders;
-    assert.ok(affected.length >= 1 && affected.length <= 5, label);
+    assert.ok(affected.length >= 2 && affected.length <= 5, label);
     const changed = world.orders.filter((o, i) => JSON.stringify(o) !== JSON.stringify(plain.orders[i])).map(o => o.woo_id);
     assert.deepEqual(changed, affected, label);
-    assert.ok(Math.abs(spec.decoy.starts_at - (spec.cause?.starts_at ?? spec.decoy.starts_at)) <= 2 * DAY);
   }
 });
 
@@ -55,11 +54,14 @@ test('a decoy comes from its cause\'s list, starts within 48 h of it, and its re
   assert.notEqual(world.hash, buildCase({ ...spec, decoy: { ...spec.decoy, starts_at: spec.decoy.starts_at + HOUR }, rows }).hash);
   assert.equal(buildCase({ ...spec, rows }).hash, world.hash, 'same spec, same world');
   assert.throws(() => buildCase({ ...spec, decoy: { kind: 'stand_in', starts_at: START }, rows }), /stand_in is not on plugin_670's list/);
-  assert.throws(() => buildCase({ ...spec, decoy: { ...spec.decoy, starts_at: START - 2 * DAY - 1 }, rows }), /within 48 h of the cause/);
-  assert.equal(buildCase({ ...spec, decoy: { ...spec.decoy, starts_at: START - 2 * DAY }, rows }).injection.decoy.kind, 'refund_664');
-  // Under #670's "Authorize" nothing is captured, so no #664 refund can come first: a span that holds only the
-  // cause's orders finds none.
-  assert.throws(() => buildCase({ ...spec, decoy: { ...spec.decoy, starts_at: START }, rows }), /refund_664 finds no order/);
+  // Within 48 h, and on #670 at least 2 h before it: under "Authorize" nothing is captured, so no #664 refund can
+  // come first.
+  for (const off of [-2 * DAY - 1, -2 * HOUR + 1, 0, 2 * DAY]) {
+    assert.throws(() => buildCase({ ...spec, decoy: { ...spec.decoy, starts_at: START + off }, rows }), /refund_664 on plugin_670 starts -48 h to -2 h/);
+  }
+  for (const off of [-2 * DAY, -2 * HOUR]) assert.equal(buildCase({ ...spec, decoy: { ...spec.decoy, starts_at: START + off }, rows }).injection.decoy.kind, 'refund_664');
+  assert.throws(() => buildCase({ ...spec, decoy: { kind: 'refund_664' }, rows }), /must start where the trigger can still fire, in whole seconds/);
+  assert.ok(Object.isFrozen(DECOYS_FOR.plugin_670) && Object.isFrozen(DECOYS_FOR.plugin_670.refund_664));
 
   // What the tools serve from the decoy is hashed: a refund's time, and the webhook's events.
   const order = world.orders.find(o => o.woo_id === world.injection.decoy.affected_orders[0]);
