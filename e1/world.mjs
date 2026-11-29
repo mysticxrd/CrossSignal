@@ -24,7 +24,9 @@ export const WORLD_VERSION = freeze({
   // 5: order statuses, the plugin's order notes and causes, the first being #670 (ticket 05a), on that store.
   // 6: GA4's daily funnel counts and the store's deploy log (ticket 09 part 2).
   // 7: customer messages: background ones in every world, and a cause's from its bank (ticket 05d).
-  id: 'e1-world-7',
+  // 8: the webhook subscribes refund.created as the plugin registers it, the plugin's cron joins the store, and
+  //    decoys, the first being #664 (ticket 05e).
+  id: 'e1-world-8',
   // `funnel` maps ga4_run_report's metric names to GA4 CSV columns. The CSV counts sessions that began checkout, not
   // events, so checkouts is that session count. Its add-to-cart column is empty on 18 of the 42 days, so it is left out.
   ga4: { from: '2020-11-02', to: '2020-12-13', orders: 'transaction_ids', revenue: 'revenue_usd',
@@ -39,11 +41,12 @@ export const WORLD_VERSION = freeze({
   sale: { name: 'Sale week', from: '2026-11-23', to: '2026-11-30' },
   first_order_id: 10001,
   // Razorpay's capture settings page: auto-capture within 3 days (the default and the maximum), auto-refund after,
-  // at normal speed. The webhook is the one the WooCommerce plugin registers.
+  // at normal speed. The webhook carries the plugin's default events (woo-razorpay.php $defaultWebhookEvents:
+  // payment.authorized and refund.created) and order.paid.
   capture: { automatic: true, auto_capture_timeout_minutes: 4320, manual_capture_timeout_minutes: 4320,
     refund_automatically: true, refund_speed: 'normal' },
   webhook: { url: 'https://merch-store.example/wp-admin/admin-post.php?action=rzp_wc_webhook', active: true,
-    events: ['order.paid', 'payment.authorized'] },
+    events: ['order.paid', 'payment.authorized', 'refund.created'] },
   // The WooCommerce side. Versions are a plausible store's, not a claim about any release; WooCommerce 10.6.2 is
   // the "WC tested up to" of Razorpay's plugin 4.8.10, whose header names it "1 Razorpay" and whose gateway is
   // id "razorpay", default title "UPI, Cards, NetBanking". A plugin's `updates` ([{ at, version }], oldest first)
@@ -51,6 +54,9 @@ export const WORLD_VERSION = freeze({
   store: {
     home_url: 'https://merch-store.example', wp_version: '6.8.2', currency: 'INR', payment_method: 'razorpay',
     payment_method_title: 'UPI, Cards, NetBanking', first_item_id: 1, first_note_id: 1,
+    // The plugin saves a payment.authorized webhook and its cron job processes it minutes later
+    // (includes/razorpay-webhook.php saveWebhookEvent); refund.created it handles on arrival.
+    plugin_cron_s: [60, 600],
     plugins: [
       { plugin: 'woocommerce/woocommerce.php', name: 'WooCommerce', version: '10.6.2', url: 'https://woocommerce.com/',
         author_name: 'Automattic', updates: [] },
@@ -94,7 +100,16 @@ export const WORLD_VERSION = freeze({
     // when the capture window ends.
     plugin_670: { plugin_version: '4.8.8', payment_action: 'authorize',
       webhook_only_pct: [['upi', 55], ['card', 25], ['netbanking', 35], ['wallet', 35]],
-      cron_s: [60, 600], merchant_capture_s: [7200, 93600] },
+      merchant_capture_s: [7200, 93600] },
+  },
+  decoys: {
+    // razorpay-woocommerce issue #664 (reported on 4.8.7): a refund.created that arrives before the plugin's cron has
+    // processed the payment's authorization is dropped, as the order still needs payment, and the cron then marks the
+    // order Processing, so WooCommerce keeps a refunded order as paid. Here a customer who never came back to the
+    // browser cancels at once and the merchant refunds from the dashboard in those minutes: `orders` of them, from
+    // payments in the `span_s` after the decoy starts, each refund at least `margin_s` after the capture and before
+    // the cron runs.
+    refund_664: { orders: [2, 5], span_s: 86400, margin_s: 30 },
   },
   // Customer messages (section 1 decision 8). Background ones arrive about per_day a day, at the hours orders do,
   // from a customer who ordered in the recent_order_days before (waiting_days and delivered_days: see the bank's

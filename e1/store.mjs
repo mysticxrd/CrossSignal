@@ -75,7 +75,9 @@ export function openStore({ version, seed, orders, injection = null }) {
     // GET /wc/v3/orders with after/before in site time, per_page and offset. WooCommerce sorts by date; section 3
     // item 10 fixes time order, then id. X-WP-Total counts only what exists as of now. No status filter: a status
     // changes as the clock moves, which would shift an offset cursor past rows (rows carry their status instead).
-    // A refund made in Razorpay's dashboard leaves the WooCommerce order as it was.
+    // A refund made in Razorpay's dashboard reaches the store as refund.created, which the plugin ignores while the
+    // order still needs payment (Pending or Failed); every refund this world makes meets that, so no order turns
+    // Refunded, and #664's arrive before the order is paid.
     listOrders({ after, before, per_page = 10, offset: skip = 0 } = {}, now) {
       const from = fromStoreTime(after, offset), to = fromStoreTime(before, offset);
       if (Number.isNaN(from)) return invalid('after');

@@ -6,7 +6,7 @@
 |---|---|
 | World version | `e1-world-7` |
 | Seed | `baseline` |
-| World hash | `6343d05372a7c74b2182c86ca107f43d41ed4018cc6dea19de8ce2e0bca14d70` |
+| World hash | `0765a1214c172abdaed15b097248174185309f4642677f0ec662dfc4bd899a10` |
 | Days | 2026-11-02 to 2026-12-13 (GA4 2020-11-02 to 2020-12-13), 42 |
 | Orders | 3051 |
 | Possible "now" hours | 649, 2026-11-10 00:00 to 2026-12-07 00:00 IST |

@@ -6,7 +6,7 @@ import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { buildCase, counterfactualCheck } from '../e1/case.mjs';
 import { openSimulator } from '../e1/simulator.mjs';
-import { measure } from '../e1/trigger.mjs';
+import { freezeNow, measure } from '../e1/trigger.mjs';
 import { buildWorld } from '../e1/world.mjs';
 
 const HOUR = 3600, DAY = 86400;
@@ -16,6 +16,9 @@ const START = at('2026-11-18T10:00');
 const spec = { seed: 'case-670', cause: { kind: 'plugin_670', starts_at: START } };
 const world = buildCase({ ...spec, rows });
 const baseline = buildWorld({ seed: spec.seed, rows });
+
+// The frozen "now" for the spec; the hour moves with the world version's draws, so tests read it rather than pin it.
+const NOW = freezeNow(world, START);
 
 test('#670 case: no cause, no dip; the trigger freezes "now" within a day of the cause starting', () => {
   const result = counterfactualCheck(spec, { rows });
@@ -31,8 +34,8 @@ test('#670 case: no cause, no dip; the trigger freezes "now" within a day of the
 });
 
 test('no decoy, same dip: a decoy that moves store revenue fails the check, a harmless one passes', () => {
-  // Decoys arrive with ticket 05e; these stand-ins exercise the check through its replaceable builder. Each touches
-  // the orders paid in one span: the dip day (from 17 Nov 23:00) or the hidden days after "now".
+  // Stand-ins exercise the check through its replaceable builder (tests/e1-decoys.test.mjs runs the real decoys).
+  // Each touches the orders paid in one span: the dip day (which holds 18 Nov 00:00-10:00) or the hidden days.
   const plant = (from, move) => ({ decoy, ...rest }) => {
     const built = buildCase({ ...rest, decoy: null });
     if (decoy) for (const o of built.orders.filter(o => o.paid_at >= from && o.paid_at < from + 10 * HOUR)) {
@@ -49,6 +52,15 @@ test('no decoy, same dip: a decoy that moves store revenue fails the check, a ha
   const harmless = counterfactualCheck(decoyed, { rows, build: plant(START - 10 * HOUR, false) });
   assert.deepEqual(harmless.failures, []);
   assert.deepEqual(harmless.without_decoy, harmless.with_both);
+  // Hours are the trigger's, from IST midnight: a payment moved 10 min across one, inside one UTC hour, moves revenue.
+  const across = ({ decoy, ...rest }) => {
+    const built = buildCase({ ...rest, decoy: null });
+    const o = built.orders.find(o => o.paid_at > START + 3 * DAY && (o.paid_at - built.starts_at) % HOUR >= HOUR - 600);
+    if (decoy) o.paid_at += 600;
+    assert.equal(Math.floor(o.paid_at / HOUR), Math.floor((o.paid_at - (decoy ? 600 : 0)) / HOUR), 'the same UTC hour');
+    return built;
+  };
+  assert.deepEqual(counterfactualCheck(decoyed, { rows, build: across }).failures, ['decoy_moves_revenue']);
   // A case that never crosses fails; it does not throw.
   assert.deepEqual(counterfactualCheck(spec, { rows, build: () => ({ ...baseline, orders: [] }) }).failures, ['no_dip']);
 });
@@ -71,7 +83,7 @@ test('the world hash covers the injection; the orders before the cause are the b
 });
 
 test('the #670 symptoms from the public report appear in the records the backend serves', async () => {
-  const now = at('2026-11-18T23:00');
+  const now = NOW;
   const clock = { now };
   const sim = openSimulator({ world, journal: join(mkdtempSync(join(tmpdir(), 'e1-case-')), 'r_670.sim.jsonl'), clock: () => clock.now });
   const after = world.orders.filter(o => o.created_at >= START && o.created_at < now - HOUR);

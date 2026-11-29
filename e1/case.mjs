@@ -7,6 +7,8 @@ import { freezeNow, measure } from './trigger.mjs';
 import { WORLD_VERSION, backgroundMessages, buildWorld, orderNotes, possibleNows, razorpayId, seededRandom, sortMessages, worldHash, writeMessage } from './world.mjs';
 
 const DAY = 86400;
+// The trigger's hours run from the world's first IST midnight; IST is 5 h 30 min off UTC, so a unix hour is not one.
+const hourOf = (world, t) => Math.floor((t - world.starts_at) / 3600);
 const between = (rng, [lo, hi]) => lo + Math.floor(rng() * (hi - lo + 1));
 
 // Each injector changes the built world's records from the cause's start to the world's end (the hidden future days
@@ -20,7 +22,7 @@ const CAUSES = {
       // The plugin acts when the payment reaches the store, so the payment's time decides, not the order's.
       if (order.payment.created_at < starts_at) continue;
       const p = order.payment, viaWebhook = rng() * 100 < webhookOnly.get(p.method);
-      const cron = between(rng, c.cron_s), packed = between(rng, c.merchant_capture_s);
+      const cron = between(rng, v.store.plugin_cron_s), packed = between(rng, c.merchant_capture_s);
       if (!viaWebhook) { p.captured_at = p.created_at + packed; continue; } // paid by the callback, captured when packed
       // The webhook's cron job marks the order Failed (#670); the payment stays authorized until the capture window
       // ends and Razorpay refunds it.
@@ -36,8 +38,41 @@ const CAUSES = {
     return { plugin_version: c.plugin_version, payment_action: c.payment_action, affected_orders: affected };
   },
 };
-// Decoys arrive with ticket 05e.
-const DECOYS = {};
+// Each decoy shows another cause's surface in a source the checklist reads and leaves store revenue as it was in
+// every hour (section 1 decision 7); counterfactualCheck proves the second on each case.
+const DECOYS = {
+  // #664: refunds in Razorpay on orders WooCommerce keeps as paid. The orders are ones the browser callback never
+  // reached, auto-captured in seconds as the baseline's are and untouched by the cause (under #670's "Authorize"
+  // nothing is captured, so no refund can come first). The cron marks each paid within the hour the callback would
+  // have, so no hour's store revenue moves.
+  refund_664(world, { starts_at }, rng) {
+    const v = world.version, d = v.decoys.refund_664, hour = t => hourOf(world, t);
+    const open = world.orders.filter(o => o.payment.created_at >= starts_at && o.payment.created_at < starts_at + d.span_s
+      && o.paid_at !== undefined && o.paid_at === o.payment.captured_at && !o.payment.refunds);
+    for (let i = open.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [open[i], open[j]] = [open[j], open[i]]; }
+    const want = between(rng, d.orders), affected = [];
+    for (const order of open) {
+      if (affected.length === want) break;
+      const p = order.payment, paid = p.created_at + between(rng, v.store.plugin_cron_s);
+      if (hour(paid) !== hour(order.paid_at) || paid - p.captured_at < 2 * d.margin_s) continue;
+      p.refunds = [{ id: razorpayId(v.id, world.seed, order.index, 'rfnd'), amount_paise: p.amount_paise, status: 'processed',
+        speed_requested: v.capture.refund_speed, speed_processed: v.capture.refund_speed,
+        created_at: p.captured_at + between(rng, [d.margin_s, paid - p.captured_at - d.margin_s]) }];
+      Object.assign(order, { paid_at: paid, notes: orderNotes(v, 'processing', p.id, paid) });
+      affected.push(order.woo_id);
+    }
+    requireThat(affected.length > 0, 'case: refund_664 finds no order to refund in its span');
+    return { affected_orders: affected.sort((a, b) => a - b) };
+  },
+};
+// The fixed list of decoys per cause, `none` for a no-cause case. A cause added later lists its decoys here, and a
+// decoy that shows its surface joins the other causes' lists.
+export const DECOYS_FOR = Object.freeze({ none: ['refund_664'], plugin_670: ['refund_664'] });
+for (const [cause, decoys] of Object.entries(DECOYS_FOR)) {
+  requireThat(cause === 'none' || Object.hasOwn(CAUSES, cause), `case: DECOYS_FOR names an unknown cause ${cause}`);
+  for (const kind of decoys) requireThat(Object.hasOwn(DECOYS, kind), `case: DECOYS_FOR names an unknown decoy ${kind}`);
+}
+const DECOY_WITHIN_S = 2 * DAY;
 
 // When an affected customer can first notice a cause, by its kind: a message is written only after it. Each cause
 // has its bank in e1/message-bank.mjs and its time here. #670's customer notices once the order is marked Failed.
@@ -75,7 +110,14 @@ function inject(world, registry, spec, role) {
 // spec: { seed, cause: { kind, starts_at } | null, decoy: { kind, starts_at } | null }.
 export function buildCase({ seed, cause = null, decoy = null, version = WORLD_VERSION, rows } = {}) {
   const world = buildWorld({ seed, version, rows });
-  const injected = { cause: inject(world, CAUSES, cause, 'cause'), decoy: inject(world, DECOYS, decoy, 'decoy') };
+  const injected = { cause: inject(world, CAUSES, cause, 'cause') };
+  if (decoy !== null) {
+    const host = cause?.kind ?? 'none';
+    requireThat((DECOYS_FOR[host] ?? []).includes(decoy?.kind), `case: ${decoy?.kind} is not on ${host}'s list of decoys`);
+    requireThat(cause === null || Math.abs(decoy.starts_at - cause.starts_at) <= DECOY_WITHIN_S, 'case: a decoy starts within 48 h of the cause');
+  }
+  // After the cause, so a decoy only takes orders the cause left alone.
+  injected.decoy = inject(world, DECOYS, decoy, 'decoy');
   // With neither, the case is the baseline world, hash and all.
   world.injection = injected.cause || injected.decoy ? injected : null;
   // Messages read the orders as the cause left them; the hash is taken after they are in, so it covers them.
@@ -85,9 +127,10 @@ export function buildCase({ seed, cause = null, decoy = null, version = WORLD_VE
   return world;
 }
 
-// Store revenue per paid hour, the whole world through: a decoy must leave every hour as it was, hidden days included.
+// Store revenue per trigger hour, the whole world through: a decoy must leave every hour as it was, hidden days
+// included.
 const revenueByHour = world => JSON.stringify(Object.entries(world.orders.reduce((hours, o) => {
-  if (o.paid_at !== undefined) hours[Math.floor(o.paid_at / 3600)] = (hours[Math.floor(o.paid_at / 3600)] ?? 0) + o.total_paise;
+  if (o.paid_at !== undefined) hours[hourOf(world, o.paid_at)] = (hours[hourOf(world, o.paid_at)] ?? 0) + o.total_paise;
   return hours;
 }, {})));
 const dip = m => ({ now: m.now, dip_paise: m.dipPaise, comparison_paise: m.comparisonPaise, crosses: m.crosses });
