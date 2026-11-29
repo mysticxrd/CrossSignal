@@ -55,7 +55,7 @@ function matchesDoc(record, fields, label) {
 }
 
 test('the GA4 and deploy tools join the toolset with strict schemas', () => {
-  assert.deepEqual(toolset.definitions.slice(9).map(t => t.name), ['ga4_run_report', 'list_deploys']);
+  assert.deepEqual(toolset.definitions.slice(9, 11).map(t => t.name), ['ga4_run_report', 'list_deploys']);
   for (const { schema } of toolset.definitions) checkStrict(schema);
 });
 

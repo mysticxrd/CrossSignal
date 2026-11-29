@@ -75,6 +75,14 @@ function collection(records, { from, to, count = 10, skip = 0 } = {}) {
   return { ok: true, http: 200, body: { entity: 'collection', count: items.length, items } };
 }
 
+// A customer message is exactly this record (ticket 05d writes them): its text is the customer's, at most 280
+// characters, and order_ref is an order number only when the customer typed one. A record of any other shape is a
+// harness error, caught when the simulator opens, never a message the model sees.
+const MESSAGE_KEYS = 'created_at,email,id,order_ref,phone,text';
+const isMessage = m => Object.keys(m ?? {}).sort().join() === MESSAGE_KEYS && /^msg_[0-9A-Za-z]{14}$/.test(m.id)
+  && Number.isInteger(m.created_at) && typeof m.email === 'string' && typeof m.phone === 'string'
+  && typeof m.text === 'string' && m.text.length <= 280 && (m.order_ref === null || typeof m.order_ref === 'string');
+
 const mismatch = (journal, seq, reason) =>
   Object.assign(new Error(`journal_mismatch: ${journal} at seq ${seq}: ${reason}`), { code: 'journal_mismatch' });
 
@@ -87,7 +95,9 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
   requireThat(hash === world.hash, 'simulator: the world changed after it was built');
   requireThat(!openJournals.has(resolve(journal)), `simulator: ${journal} is already open`);
   const { version, seed, days, injection, messages } = structuredClone({ version: world.version, seed: world.seed,
-    days: world.days, injection: world.injection, messages: world.messages });
+    days: world.days, injection: world.injection, messages: world.messages ?? [] });
+  const bad = messages.find(m => !isMessage(m));
+  requireThat(bad === undefined, `simulator: a message is not { ${MESSAGE_KEYS} } with a msg_ id and text of at most 280 characters: ${bad?.id}`);
   const orders = structuredClone(world.orders);
   const payments = new Map(orders.map(order => [order.payment.id, order.payment]));
   const razorpayOrders = new Map(orders.map(order => [order.payment.order_id, order]));
@@ -189,7 +199,14 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
     wcOrderNotes: id => store.orderNotes(id, clock()),
     wcSystemStatus: () => store.systemStatus(clock()),
     listDeploys: query => store.listDeploys(query, clock()),
+    searchIssues: query => store.searchIssues(query, clock()),
     ga4Daily: query => analytics.daily(query, clock()),
+    // Messages sent by now; order_ref and email, when given, must equal the record's (email in any case). No text search.
+    listMessages: ({ order_ref = null, email = null, ...query } = {}) => {
+      const now = clock();
+      return collection(messages.filter(m => m.created_at <= now && (order_ref === null || m.order_ref === order_ref)
+        && (email === null || m.email.toLowerCase() === email.toLowerCase())), query);
+    },
     capturePayment: ({ payment_id, amount_paise } = {}) => write('capture_payment', { payment_id, amount_paise }),
   });
   return {

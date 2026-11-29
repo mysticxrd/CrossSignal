@@ -26,7 +26,8 @@ export const WORLD_VERSION = freeze({
   // 7: customer messages: background ones in every world, and a cause's from its bank (ticket 05d).
   // 8: the webhook subscribes refund.created as the plugin registers it, the plugin's cron joins the store, and
   //    decoys, the first being #664 (ticket 05e).
-  id: 'e1-world-8',
+  // 9: the plugin repository's issues, which search_plugin_issues serves (ticket 09 part 2).
+  id: 'e1-world-9',
   // `funnel` maps ga4_run_report's metric names to GA4 CSV columns. The CSV counts sessions that began checkout, not
   // events, so checkouts is that session count. Its add-to-cart column is empty on 18 of the 42 days, so it is left out.
   ga4: { from: '2020-11-02', to: '2020-12-13', orders: 'transaction_ids', revenue: 'revenue_usd',
@@ -76,6 +77,35 @@ export const WORLD_VERSION = freeze({
       ['2026-12-01T10:00:00', 'Content: take down the sale-week banner'],
       ['2026-12-08T12:30:00', 'Theme: footer newsletter form copy'],
     ].map(([at, description]) => ({ at, description })),
+  },
+  // The Razorpay plugin's GitHub issues, for search_plugin_issues. #670 and #664 keep their public numbers and links;
+  // every title and body is written for E1 from the public reports' symptoms, not copied, and the other issues, their
+  // numbers and every time are E1's own. They are the same in every case, so finding one is not evidence by itself.
+  // Times are IST; `comments` holds each comment's time, `closed` is null while an issue is open.
+  plugin_issues: {
+    repo: 'razorpay/razorpay-woocommerce',
+    issues: [
+      [652, 'Checkout modal does not open on iOS Safari in private browsing', ['bug'], '2026-08-12T11:20:00', '2026-09-02T17:45:00',
+        ['2026-08-13T09:10:00', '2026-09-02T17:40:00'], 'On an iPhone with private browsing on, tapping Pay greys the page out and the Razorpay modal never appears. Normal browsing works. The console shows a storage access error before the checkout script loads. Plugin 4.8.5, WooCommerce 10.1.'],
+      [658, 'PHP 8.3: deprecated dynamic property notices on the settings page', ['bug'], '2026-09-03T15:05:00', '2026-10-11T12:00:00',
+        ['2026-09-05T10:30:00'], 'With PHP 8.3 and WP_DEBUG on, opening the Razorpay payment settings logs "Creation of dynamic property is deprecated" several times. Payments still work, but the debug log fills quickly on a busy store.'],
+      [661, 'Webhook secret field is emptied when the settings page is saved again', ['bug'], '2026-09-21T18:40:00', null,
+        ['2026-09-24T11:15:00', '2026-10-30T16:00:00'], 'Saving the Razorpay settings a second time without retyping the webhook secret saves the field empty. After that the store rejects webhook calls until the secret is entered again. We noticed a day late, because orders paid in the browser still went through.'],
+      [664, 'Refund handled before a late authorization leaves the order Processing', ['bug'], '2026-10-02T13:25:00', null,
+        ['2026-10-03T10:00:00', '2026-10-06T19:30:00'], 'Plugin 4.8.7. A payment was authorized late, after the customer had given up, and we refunded it from the Razorpay dashboard. The refund event reached the store before the delayed authorization. The plugin applied the refund first, then the authorization marked the order Processing, so WooCommerce shows a paid order for money already returned. When the authorization arrives first, the order ends Refunded as expected.'],
+      [666, 'Partial refund from the order screen writes the full amount in the order note', ['bug'], '2026-10-09T10:50:00', '2026-11-03T14:00:00',
+        ['2026-10-10T12:00:00'], 'Refunding Rs 500 of a Rs 1,499 order from the WooCommerce order screen refunds Rs 500 at Razorpay, but the order note says the full Rs 1,499 was refunded. The refund itself is right; only the note is wrong.'],
+      [667, 'Affordability widget overlaps the add-to-cart button in block themes', ['bug'], '2026-10-14T16:30:00', '2026-11-19T11:10:00',
+        ['2026-10-15T09:45:00', '2026-11-19T11:05:00'], 'With a block theme and the affordability widget on, the EMI line sits on top of the add-to-cart button on mobile product pages, so shoppers tap the widget instead. Classic themes are fine.'],
+      [668, 'Show the UPI app used in the payment note', ['enhancement'], '2026-10-20T12:15:00', null,
+        [], 'It would help support if the payment successful note also named the UPI app the customer paid with, so we could answer "which app did I use" without opening the dashboard.'],
+      [670, 'Authorized payments end up Failed after the webhook job when Payment Action is Authorize', ['bug'], '2026-10-28T19:05:00', null,
+        ['2026-10-29T10:20:00', '2026-11-04T15:45:00'], 'Plugin 4.8.8 with Payment Action set to Authorize. Some orders show Failed although Razorpay shows the payment Authorized. It happens when the customer never comes back to the site after paying, often with UPI, so only the webhook reaches the store: the scheduled job that processes it marks the order Failed. Orders whose customer returns to the thank-you page are marked paid. The Failed orders are never captured, so their payments are refunded when the capture window ends.'],
+      [672, 'Magic Checkout adds the shipping fee twice for cash on delivery', ['bug'], '2026-11-06T14:40:00', null,
+        ['2026-11-08T11:30:00'], 'With Magic Checkout on, choosing cash on delivery shows the shipping fee once in the summary, but the WooCommerce order total includes it twice. Prepaid orders are right.'],
+      [675, 'Settings page takes 20 seconds to load with HPOS and many orders', ['bug'], '2026-11-26T12:30:00', null,
+        [], 'Since turning on HPOS, the Razorpay settings page runs a slow query over every order and takes about 20 seconds to open on a store with 200k orders. Checkout speed is not affected.'],
+    ].map(([number, title, labels, opened, closed, comments, body]) => ({ number, title, labels, opened, closed, comments, body })),
   },
   // Guest checkout: each order's billing name, email and phone come from customerFor.
   customers: {

@@ -4,9 +4,9 @@
 
 **Blocked by:** 07: A simulator that remembers landed writes
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `X-WP-Total` is given; Razorpay totals are not. (part 1)
-- [ ] Messages page 20 at a time in time order.
-- [ ] The leak scanner passes on every response.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] Messages page 20 at a time in time order. (part 2)
+- [x] The leak scanner passes on every response. (parts 1 and 2)
+- [x] `npm test` and `npm run lint` pass.

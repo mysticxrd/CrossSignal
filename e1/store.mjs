@@ -1,5 +1,5 @@
 // The WooCommerce side of the simulator (ticket 09): orders as the store sees them as of the case clock, the notes
-// WooCommerce and Razorpay's plugin write on them, and the system status. Answers have the backend interface's form,
+// WooCommerce and Razorpay's plugin write on them, the system status, the store's deploys and the plugin's issues. Answers have the backend interface's form,
 // { ok, http, headers?, body } or { ok: false, http, error }, with WooCommerce's own error shape; bodies are raw
 // records, which e1/tools/woocommerce.mjs gives WooCommerce's REST shapes.
 import { createHash } from 'node:crypto';
@@ -35,6 +35,23 @@ function injectedUpdates(injection, plugin) {
   }).map(i => ({ at: i.starts_at, version: i.plugin_version }));
 }
 
+// GitHub's lexical issue search, cut to what search_plugin_issues takes: words, which must each begin a word of the
+// issue's title or body (GitHub also stems), and four qualifiers. Anything else is GitHub's 422, as is a query over
+// 256 characters or one with nothing in it. Returns { words, state } or null.
+const WORD = /[a-z0-9]+(?:\.[a-z0-9]+)*/g;
+export const ISSUE_QUALIFIERS = Object.freeze(['is:open', 'is:closed', 'is:issue']);
+export function parseIssueQuery(q, repo) {
+  const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (q.length > 256 || tokens.length === 0) return null;
+  const qualifiers = tokens.filter(t => t.includes(':'));
+  if (qualifiers.some(t => !ISSUE_QUALIFIERS.includes(t) && t !== `repo:${repo}`)) return null;
+  const words = tokens.filter(t => !t.includes(':')).flatMap(t => t.match(WORD) ?? []);
+  if (words.length === 0 && qualifiers.length === 0) return null;
+  const state = ['open', 'closed'].filter(s => qualifiers.includes(`is:${s}`));
+  return { words, state };
+}
+const searchInvalid = { ok: false, http: 422, error: { message: 'Validation Failed', errors: [{ resource: 'Search', field: 'q', code: 'invalid' }] } };
+
 // `orders` are the simulator's own; `version`, `seed` and `injection` the world's.
 export function openStore({ version, seed, orders, injection = null }) {
   const { store, catalog } = version;
@@ -58,6 +75,10 @@ export function openStore({ version, seed, orders, injection = null }) {
   const byId = new Map(orders.map(order => [order.woo_id, order]));
   const inOrder = [...orders].sort((a, b) => a.created_at - b.created_at || a.woo_id - b.woo_id);
   const offset = version.utc_offset_s;
+  const { repo } = version.plugin_issues;
+  const issues = version.plugin_issues.issues.map(i => ({ ...i, opened: fromStoreTime(i.opened, offset),
+    closed: i.closed === null ? null : fromStoreTime(i.closed, offset), comments: i.comments.map(c => fromStoreTime(c, offset)),
+    words: `${i.title} ${i.body}`.toLowerCase().match(WORD) }));
 
   const asOf = (order, now) => {
     const { status, modified_at } = stateAt(order, now), paid = status === 'processing';
@@ -103,6 +124,25 @@ export function openStore({ version, seed, orders, injection = null }) {
       if (!(Number.isInteger(per_page) && per_page >= 1 && per_page <= 100)) return invalid('per_page');
       const done = deploys.filter(d => d.at <= now);
       return { ok: true, http: 200, body: done.slice(skip, skip + per_page).map(d => ({ ...d, creator: store.deployer })) };
+    },
+    // GET /search/issues for the plugin's repository with per_page and an offset in place of page: issues opened by
+    // now, each as of now (its state, comment count and last change), oldest first in place of best match (section 3
+    // item 10). total_count counts only what exists as of now.
+    searchIssues({ q, per_page = 30, offset: skip = 0 } = {}, now) {
+      const query = typeof q === 'string' ? parseIssueQuery(q, repo) : null;
+      if (!query) return searchInvalid;
+      if (!(Number.isInteger(per_page) && per_page >= 1 && per_page <= 100)) return invalid('per_page');
+      const matching = issues.filter(i => i.opened <= now).map(i => {
+        const closed = i.closed !== null && i.closed <= now, comments = i.comments.filter(c => c <= now);
+        return { ...i, state: closed ? 'closed' : 'open', closed_at: closed ? i.closed : null, comments: comments.length,
+          updated_at: Math.max(i.opened, ...comments, closed ? i.closed : i.opened) };
+      }).filter(i => (query.state.length === 0 || query.state.every(s => s === i.state))
+        && query.words.every(w => i.words.some(word => word.startsWith(w))))
+        .sort((a, b) => a.opened - b.opened || a.number - b.number)
+        .map(({ number, title, labels, state, comments, opened, updated_at, closed_at, body }) => ({
+          html_url: `https://github.com/${repo}/issues/${number}`, number, title, labels: [...labels], state, comments,
+          created_at: opened, updated_at, closed_at, body }));
+      return { ok: true, http: 200, body: { total_count: matching.length, incomplete_results: false, items: matching.slice(skip, skip + per_page) } };
     },
     // GET /wc/v3/system_status: each plugin at its last update by now.
     systemStatus(now) {

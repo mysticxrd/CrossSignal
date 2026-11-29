@@ -1,5 +1,5 @@
 {
-  "checked": "2026-11-27",
+  "checked": "2026-11-29",
   "about": "Field names and JSON types from GitHub's REST API reference (the pages answer X-GitHub-Api-Version 2026-03-10). A tool may leave a field out but may not add one or change its type. 'date-time' is a string YYYY-MM-DDTHH:MM:SSZ in UTC.",
   "deployments": {
     "sources": ["https://docs.github.com/en/rest/deployments/deployments?apiVersion=2022-11-28#list-deployments"],
@@ -22,5 +22,29 @@
     },
     "examples": { "task": ["deploy", "deploy:migrations"], "environment": ["staging", "production"] },
     "notes": "per_page defaults to 30, at most 100. The page states no sort order and gives no example response."
+  },
+  "search_issues": {
+    "sources": ["https://docs.github.com/en/rest/search/search?apiVersion=2022-11-28#search-issues-and-pull-requests"],
+    "endpoint": "GET /search/issues",
+    "parameters": { "q": "string", "sort": "string", "order": "string", "per_page": "integer", "page": "integer", "advanced_search": "string", "search_type": "string" },
+    "body": "object",
+    "fields": { "total_count": "integer", "incomplete_results": "boolean", "items": "array", "search_type": "string", "lexical_fallback_reason": "array" },
+    "item_fields": {
+      "status": "object|null", "url": "string", "repository_url": "string", "labels_url": "string", "comments_url": "string",
+      "events_url": "string", "html_url": "string", "id": "integer", "node_id": "string", "number": "integer", "title": "string",
+      "locked": "boolean", "active_lock_reason": "string|null", "assignees": "array|null", "user": "object|null", "labels": "array",
+      "sub_issues_summary": "object", "issue_dependencies_summary": "object", "issue_field_values": "array", "state": "string",
+      "state_reason": "string|null", "assignee": "object|null", "milestone": "object|null", "comments": "integer",
+      "created_at": "date-time", "updated_at": "date-time", "closed_at": "date-time|null", "text_matches": "array",
+      "pull_request": "object", "body": "string", "score": "number", "author_association": "string", "draft": "boolean",
+      "repository": "object", "body_html": "string", "body_text": "string", "timeline_url": "string", "type": "object",
+      "performed_via_github_app": "object|null", "pinned_comment": "object|null", "reactions": "object"
+    },
+    "label_fields": {
+      "id": "integer", "node_id": "string", "url": "string", "name": "string", "color": "string", "default": "boolean",
+      "description": "string|null", "archived_at": "date-time|null", "archived_by": "object"
+    },
+    "validation_error": { "status": 422, "message": "Validation Failed" },
+    "notes": "per_page defaults to 30, at most 100. The default sort is best match, descending. Up to 1,000 results a search; a query over 256 characters (operators and qualifiers excluded) or with more than five AND, OR or NOT operators fails validation. incomplete_results is true when the search timed out. search_type is lexical when omitted; with the text-match media type, matches cover the title, the body and comment bodies."
   }
 }

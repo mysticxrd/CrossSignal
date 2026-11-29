@@ -36,6 +36,7 @@ export const NOTES = Object.freeze({
   arg_date: '{field} must be a real date in store time (IST) as YYYY-MM-DDTHH:MM:SS, for example 2026-11-24T14:00:00. Call {tool} again with {field} in that form.',
   arg_day: '{field} must be a real date in store time (IST) as YYYY-MM-DD, or today, yesterday or NdaysAgo. Call {tool} again with {field} in that form.',
   arg_count: '{field} must hold {count} items. Call {tool} again with {count} items in {field}.',
+  search_query: '{field} must hold 1 to 256 characters: words, with is:open, is:closed, is:issue or repo:razorpay/razorpay-woocommerce as the only qualifiers. Call {tool} again with such a query.',
   cursor_invalid: 'This cursor was not issued for these arguments. Call {tool} again with cursor null, or with the arguments that gave it.',
   unknown_tool: 'There is no such tool. Call one of the listed tools.',
 });
@@ -146,10 +147,11 @@ export const WINDOW = {
 // then the page is cut at a row boundary until the envelope fits the cap, and the cursor resumes at the first row
 // cut. A window (`args.from`/`args.to`, or `window`: { from, to } in unix seconds with the argument names `start`
 // and `end`) is echoed in IST in the note (ticket 02 saw a model send a window a year early).
-// `notFound` ({ field, thing, id, source }) turns a backend refusal into a not-found envelope naming the tool's field.
+// `notFound` ({ field, thing, id, source }) turns a backend refusal into a not-found envelope naming the tool's field;
+// `refused(error)` turns it into any other envelope (a search's invalid query).
 // `wrap(rows)` gives the result's shape, Razorpay's collection by default; `total` names a total header the backend
 // answers (WooCommerce's X-WP-Total), which the envelope carries in `headers`.
-export async function listPage({ tool, args, now, fetch, project, header = {}, notFound, window, wrap, total }) {
+export async function listPage({ tool, args, now, fetch, project, header = {}, notFound, refused, window, wrap, total }) {
   const skip = readCursor(tool, args);
   if (skip === null) return fail(badRequest('The cursor is not valid for this request', 'cursor'), note('cursor_invalid', { tool }));
   const win = window ?? ('from' in args ? { from: args.from, to: args.to, start: 'from', end: 'to' } : null);
@@ -162,6 +164,7 @@ export async function listPage({ tool, args, now, fetch, project, header = {}, n
   if (win && win.from > now) return ok(shape([]), note('window_future', { ...span, start: win.start }), { ...headers(0), cursor: null });
   const reply = await fetch({ count: PAGE_ROWS + 1, skip });
   if (!reply.ok && notFound) return notFoundError(reply.error, { ...notFound, now });
+  if (!reply.ok && refused) return refused(reply.error);
   requireThat(reply.ok, `${tool}: the backend refused a validated query: ${reply.error?.description ?? reply.error?.message}`);
   const rows = reply.body.items.slice(0, PAGE_ROWS).map(project);
   for (let n = rows.length; ; n -= 1) {
