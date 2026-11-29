@@ -76,12 +76,12 @@ function collection(records, { from, to, count = 10, skip = 0 } = {}) {
 }
 
 // A customer message is exactly this record (ticket 05d writes them): its text is the customer's, at most 280
-// characters, and order_ref is an order number only when the customer typed one. A record of any other shape is a
+// characters (code points, so an emoji is one), and order_ref is an order number only when the customer typed one. A record of any other shape is a
 // harness error, caught when the simulator opens, never a message the model sees.
 const MESSAGE_KEYS = 'created_at,email,id,order_ref,phone,text';
 const isMessage = m => Object.keys(m ?? {}).sort().join() === MESSAGE_KEYS && /^msg_[0-9A-Za-z]{14}$/.test(m.id)
   && Number.isInteger(m.created_at) && typeof m.email === 'string' && typeof m.phone === 'string'
-  && typeof m.text === 'string' && m.text.length <= 280 && (m.order_ref === null || typeof m.order_ref === 'string');
+  && typeof m.text === 'string' && [...m.text].length <= 280 && (m.order_ref === null || typeof m.order_ref === 'string');
 
 const mismatch = (journal, seq, reason) =>
   Object.assign(new Error(`journal_mismatch: ${journal} at seq ${seq}: ${reason}`), { code: 'journal_mismatch' });

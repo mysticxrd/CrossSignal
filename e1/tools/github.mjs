@@ -2,6 +2,7 @@
 // store's repository, and search_plugin_issues, shaped as GET /search/issues answers for the Razorpay plugin's
 // repository. The backend answers raw records (e1/store.mjs), plugin updates among the deploys; this gives them
 // GitHub's field names and UTC date-times. tests/fixtures/github-docs.json holds the doc fields they must match.
+import { requireThat } from '../../db/benchmark/contracts.mjs';
 import { CURSOR, defineTool, fail, listPage, note } from './core.mjs';
 import { storeTime } from '../world.mjs';
 
@@ -34,14 +35,18 @@ export const GITHUB_TOOLS = Object.freeze([
   defineTool({
     name: 'search_plugin_issues',
     // The example query names no cause's symptom, so the description cannot steer a search.
-    description: 'Searches the GitHub issues of Razorpay\'s WooCommerce plugin (razorpay/razorpay-woocommerce), each as of now, oldest first, 20 a page, with total_count. q holds words, and an issue matches when each word begins a word of its title or body; is:open, is:closed, is:issue and repo:razorpay/razorpay-woocommerce are the only qualifiers. Issues are public reports from other stores, not this store\'s records. Times are UTC.',
+    description: 'Searches the GitHub issues of Razorpay\'s WooCommerce plugin (razorpay/razorpay-woocommerce), each as of now, oldest first, 20 a page, with total_count. q holds words, and an issue matches when each word begins a word of its title or body; is:open, is:closed, is:issue and repo:razorpay/razorpay-woocommerce are the only qualifiers, and AND, OR and NOT are not taken. Issues are public reports from other stores, not this store\'s records. Times are UTC.',
     schema: object({ q: { type: 'string', description: 'Words to search for, for example: settings page slow' }, cursor: CURSOR }),
     handler: async (args, { backend, now }) => {
       let total = 0;
       return listPage({
         tool: 'search_plugin_issues', args, now, project: issueRow,
         wrap: rows => ({ total_count: total, incomplete_results: false, items: rows }),
-        refused: error => fail(error, note('search_query', { field: 'q', tool: 'search_plugin_issues' })),
+        // Only an invalid query is the model's to fix; any other refusal of a validated call is a harness error.
+        refused: error => {
+          requireThat(error.message === 'Validation Failed', `search_plugin_issues: the backend refused a validated query: ${error.message}`);
+          return fail(error, note('search_query', { field: 'q', tool: 'search_plugin_issues' }));
+        },
         fetch: async ({ count, skip }) => {
           const reply = await backend.searchIssues({ q: args.q, per_page: count, offset: skip });
           if (reply.ok) total = reply.body.total_count;

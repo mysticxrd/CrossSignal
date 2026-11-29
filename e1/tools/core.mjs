@@ -36,7 +36,7 @@ export const NOTES = Object.freeze({
   arg_date: '{field} must be a real date in store time (IST) as YYYY-MM-DDTHH:MM:SS, for example 2026-11-24T14:00:00. Call {tool} again with {field} in that form.',
   arg_day: '{field} must be a real date in store time (IST) as YYYY-MM-DD, or today, yesterday or NdaysAgo. Call {tool} again with {field} in that form.',
   arg_count: '{field} must hold {count} items. Call {tool} again with {count} items in {field}.',
-  search_query: '{field} must hold 1 to 256 characters: words, with is:open, is:closed, is:issue or repo:razorpay/razorpay-woocommerce as the only qualifiers. Call {tool} again with such a query.',
+  search_query: '{field} must hold up to 256 characters of words, with is:open, is:closed, is:issue or repo:razorpay/razorpay-woocommerce as the only qualifiers and no AND, OR or NOT. Call {tool} again with such a query.',
   cursor_invalid: 'This cursor was not issued for these arguments. Call {tool} again with cursor null, or with the arguments that gave it.',
   unknown_tool: 'There is no such tool. Call one of the listed tools.',
 });

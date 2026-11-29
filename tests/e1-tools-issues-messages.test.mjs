@@ -127,10 +127,14 @@ test('search_plugin_issues pages with one total_count under the cap; its query e
   assert.deepEqual(numbers(pages), ISSUES.map(i => i.number), 'every issue once, none skipped');
   assert.match(pages.at(-1).note, /no more/);
   assert.match((await call('search_plugin_issues', { q: 'is:issue', cursor: pages[0].cursor.replace(/\d+$/, '0') })).note, /cursor was not issued/);
-  for (const q of ['', '   ', '?!', 'label:bug', 'repo:woocommerce/woocommerce', 'x'.repeat(257)]) {
+  // A colon inside a word is text, as GitHub reads it; a non-ASCII word is a word; qualifiers do not count to 256.
+  assert.deepEqual(numbers(await search(call, 'PHP 8.3: deprecated')), [658]);
+  assert.deepEqual(numbers(await search(call, 'पैसा')), []);
+  assert.equal((await call('search_plugin_issues', { q: `${'x'.repeat(256)} is:open`, cursor: null })).error, undefined);
+  for (const q of ['', '   ', '?!', 'label:bug', 'repo:woocommerce/woocommerce', 'x'.repeat(257), 'webhook NOT refund', 'refund OR webhook']) {
     const envelope = await call('search_plugin_issues', { q, cursor: null });
     assert.deepEqual(envelope.error, { message: 'Validation Failed', errors: [{ resource: 'Search', field: 'q', code: 'invalid' }] }, q);
-    assert.match(envelope.note, /^q must hold 1 to 256 characters: words, with is:open/);
+    assert.match(envelope.note, /^q must hold up to 256 characters of words, with is:open.*no AND, OR or NOT/);
   }
   sim.close();
 });
@@ -225,7 +229,7 @@ test('a message that is not the exact record is refused when the simulator opens
     { ...good, order_ref: 10001 }, { ...good, phone: undefined }]) {
     assert.throws(() => openSimulator({ world: withMessages(world, [bad]), journal: journal(), clock: () => NOW }), /a message is not/);
   }
-  const sim = openSimulator({ world: withMessages(world, [{ ...good, text: 'x'.repeat(280) }]), journal: journal(), clock: () => NOW });
+  const sim = openSimulator({ world: withMessages(world, [{ ...good, text: `${'x'.repeat(277)}🙏🙏🙏` }]), journal: journal(), clock: () => NOW });
   sim.close();
 });
 

@@ -36,17 +36,21 @@ function injectedUpdates(injection, plugin) {
 }
 
 // GitHub's lexical issue search, cut to what search_plugin_issues takes: words, which must each begin a word of the
-// issue's title or body (GitHub also stems), and four qualifiers. Anything else is GitHub's 422, as is a query over
-// 256 characters or one with nothing in it. Returns { words, state } or null.
-const WORD = /[a-z0-9]+(?:\.[a-z0-9]+)*/g;
+// issue's title or body (GitHub also stems), and four qualifiers. A token is a qualifier when letters come before its
+// colon and something after ("is:open"; not "8.3:" or "10:30"). Another qualifier, GitHub's AND, OR and NOT (which
+// this search does not run), a query with no words or qualifiers, or words over 256 characters is GitHub's 422.
+// Returns { words, state } or null.
+const WORD = /[\p{L}\p{N}]+(?:\.[\p{L}\p{N}]+)*/gu;
+const QUALIFIER = /^[a-z_]+:\S+$/;
 export const ISSUE_QUALIFIERS = Object.freeze(['is:open', 'is:closed', 'is:issue']);
 export function parseIssueQuery(q, repo) {
-  const tokens = q.toLowerCase().split(/\s+/).filter(Boolean);
-  if (q.length > 256 || tokens.length === 0) return null;
-  const qualifiers = tokens.filter(t => t.includes(':'));
+  const raw = q.split(/\s+/).filter(Boolean);
+  if (raw.some(t => ['AND', 'OR', 'NOT'].includes(t))) return null;
+  const tokens = raw.map(t => t.toLowerCase());
+  const qualifiers = tokens.filter(t => QUALIFIER.test(t)), text = tokens.filter(t => !QUALIFIER.test(t));
   if (qualifiers.some(t => !ISSUE_QUALIFIERS.includes(t) && t !== `repo:${repo}`)) return null;
-  const words = tokens.filter(t => !t.includes(':')).flatMap(t => t.match(WORD) ?? []);
-  if (words.length === 0 && qualifiers.length === 0) return null;
+  const words = text.flatMap(t => t.match(WORD) ?? []);
+  if (text.join(' ').length > 256 || (words.length === 0 && qualifiers.length === 0)) return null;
   const state = ['open', 'closed'].filter(s => qualifiers.includes(`is:${s}`));
   return { words, state };
 }
