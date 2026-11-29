@@ -27,7 +27,8 @@ export const WORLD_VERSION = freeze({
   // 8: the webhook subscribes refund.created as the plugin registers it, the plugin's cron joins the store, and
   //    decoys, the first being #664 (ticket 05e).
   // 9: the plugin repository's issues, which search_plugin_issues serves (ticket 09 part 2).
-  id: 'e1-world-9',
+  // 10: late authorization, a payment's failed attempt, and a 12-minute auto-capture timeout (ticket 05b).
+  id: 'e1-world-10',
   // `funnel` maps ga4_run_report's metric names to GA4 CSV columns. The CSV counts sessions that began checkout, not
   // events, so checkouts is that session count. Its add-to-cart column is empty on 18 of the 42 days, so it is left out.
   ga4: { from: '2020-11-02', to: '2020-12-13', orders: 'transaction_ids', revenue: 'revenue_usd',
@@ -41,10 +42,12 @@ export const WORLD_VERSION = freeze({
   trigger_rearm_pct: 10, // section 8 decision 5: a dip re-arms once the trailing 24 h is back within 10%
   sale: { name: 'Sale week', from: '2026-11-23', to: '2026-11-30' },
   first_order_id: 10001,
-  // Razorpay's capture settings page: auto-capture within 3 days (the default and the maximum), auto-refund after,
-  // at normal speed. The webhook carries the plugin's default events (woo-razorpay.php $defaultWebhookEvents:
+  // Razorpay's capture settings page, "Auto-capture + Manual Capture Timeouts": a payment authorized within 12
+  // minutes (the minimum) of its creation is captured at once; one authorized later, as a late authorization is,
+  // waits for the merchant to capture it until 3 days (the default and the maximum), and is auto-refunded after, at
+  // normal speed. The webhook carries the plugin's default events (woo-razorpay.php $defaultWebhookEvents:
   // payment.authorized and refund.created) and order.paid.
-  capture: { automatic: true, auto_capture_timeout_minutes: 4320, manual_capture_timeout_minutes: 4320,
+  capture: { automatic: true, auto_capture_timeout_minutes: 12, manual_capture_timeout_minutes: 4320,
     refund_automatically: true, refund_speed: 'normal' },
   webhook: { url: 'https://merch-store.example/wp-admin/admin-post.php?action=rzp_wc_webhook', active: true,
     events: ['order.paid', 'payment.authorized', 'refund.created'] },
@@ -120,6 +123,9 @@ export const WORLD_VERSION = freeze({
     processing: ['Order status changed from Pending payment to Processing.', 'Razorpay payment successful <br/>Razorpay Id: {payment_id}'],
     failed: ['Payment Failed. Please check Razorpay Dashboard. <br/> Razorpay Id: {payment_id}', 'Transaction Failed: The payment has failed.<br/>',
       'Order status changed from Pending payment to Failed.'],
+    // The checkout's failure callback when Razorpay times the payment out: the plugin's failure note with Razorpay's
+    // error description, and no payment id, as the bank never answered, then WooCommerce's status note.
+    timed_out: ['Transaction Failed: Payment was not completed on time.<br/>', 'Order status changed from Pending payment to Failed.'],
   },
   causes: {
     // razorpay-woocommerce issue #670: on 4.8.8 with Payment Action "Authorize", payments stay authorized, and an
@@ -131,6 +137,16 @@ export const WORLD_VERSION = freeze({
     plugin_670: { plugin_version: '4.8.8', payment_action: 'authorize',
       webhook_only_pct: [['upi', 55], ['card', 25], ['netbanking', 35], ['wallet', 35]],
       merchant_capture_s: [7200, 93600] },
+    // Late authorization, as Razorpay's docs describe it, with no plugin fault: the bank does not answer, Razorpay
+    // marks the payment failed after 10 minutes, the checkout tells the store, which marks the order Failed, and
+    // Razorpay's polling finds the payment successful minutes to hours later, when it turns authorized. late_pct is
+    // the share of payments, by method, whose bank answers late (UPI's most often). The plugin leaves an order it has
+    // marked Failed as it is when payment.authorized arrives, and the merchant, seeing a Failed order, never packs or
+    // captures it, so Razorpay refunds it when the capture window ends.
+    late_authorization: { late_pct: [['upi', 60], ['card', 20], ['netbanking', 30], ['wallet', 10]],
+      bank_timeout_s: 600, callback_s: [2, 30], authorized_after_s: [300, 21600],
+      error: { code: 'BAD_REQUEST_ERROR', description: 'Payment was not completed on time.', source: 'customer',
+        step: 'payment_authentication', reason: 'payment_timed_out' } },
   },
   decoys: {
     // razorpay-woocommerce issue #664 (reported on 4.8.7): a refund.created that arrives before the plugin's cron has

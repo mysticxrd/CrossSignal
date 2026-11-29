@@ -11,6 +11,19 @@ const DAY = 86400;
 const hourOf = (world, t) => Math.floor((t - world.starts_at) / 3600);
 const between = (rng, [lo, hi]) => lo + Math.floor(rng() * (hi - lo + 1));
 
+// An order the store marked Failed at `at` while its payment is held authorized: never paid, never packed or
+// captured, so Razorpay refunds the payment in full when the capture window ends.
+function failedButHeld(world, order, outcome, at) {
+  const v = world.version, p = order.payment;
+  delete order.paid_at;
+  Object.assign(order, { status: 'failed', failed_at: at, notes: orderNotes(v, outcome, p.id, at) });
+  p.status = 'authorized';
+  delete p.captured_at;
+  p.refunds = [{ id: razorpayId(v.id, world.seed, order.index, 'rfnd'), amount_paise: p.amount_paise, status: 'processed',
+    speed_requested: v.capture.refund_speed, speed_processed: v.capture.refund_speed,
+    created_at: p.created_at + v.capture.manual_capture_timeout_minutes * 60 }];
+}
+
 // Each injector changes the built world's records from the cause's start to the world's end (the hidden future days
 // included, Fix F7) and returns what it did. Its randomness is its own stream of the case seed, so the baseline's
 // orders are the same with or without it, and the counterfactual compares like with like.
@@ -26,16 +39,30 @@ const CAUSES = {
       if (!viaWebhook) { p.captured_at = p.created_at + packed; continue; } // paid by the callback, captured when packed
       // The webhook's cron job marks the order Failed (#670); the payment stays authorized until the capture window
       // ends and Razorpay refunds it.
-      delete order.paid_at;
-      Object.assign(order, { status: 'failed', failed_at: p.created_at + cron, notes: orderNotes(v, 'failed', p.id, p.created_at + cron) });
-      p.status = 'authorized';
-      delete p.captured_at;
-      p.refunds = [{ id: razorpayId(v.id, world.seed, order.index, 'rfnd'), amount_paise: p.amount_paise, status: 'processed',
-        speed_requested: v.capture.refund_speed, speed_processed: v.capture.refund_speed,
-        created_at: p.created_at + v.capture.manual_capture_timeout_minutes * 60 }];
+      failedButHeld(world, order, 'failed', p.created_at + cron);
       affected.push(order.woo_id);
     }
     return { plugin_version: c.plugin_version, payment_action: c.payment_action, affected_orders: affected };
+  },
+  // No plugin is installed and the payment never goes straight to authorized: it is created, fails at the bank's
+  // timeout (the failed attempt #670 never shows), and turns authorized later, after the store has marked the order
+  // Failed with the checkout's timeout notes. The payment keeps both times and the error; the simulator shows each
+  // state as of the case clock.
+  late_authorization(world, { starts_at }, rng) {
+    const c = world.version.causes.late_authorization, late = new Map(c.late_pct);
+    const affected = [];
+    for (const order of world.orders) {
+      const p = order.payment;
+      if (p.created_at < starts_at) continue;
+      // Every order draws the same three numbers, late or not, so one order's draw never shifts another's.
+      const isLate = rng() * 100 < late.get(p.method), callback = between(rng, c.callback_s), after = between(rng, c.authorized_after_s);
+      if (!isLate) continue;
+      const failed = p.created_at + c.bank_timeout_s;
+      failedButHeld(world, order, 'timed_out', failed + callback);
+      Object.assign(p, { failed_at: failed, authorized_at: failed + after, error: { ...c.error } });
+      affected.push(order.woo_id);
+    }
+    return { affected_orders: affected };
   },
 };
 // Each decoy shows another cause's surface in a source the checklist reads and leaves store revenue as it was in
@@ -86,8 +113,9 @@ for (const [cause, decoys] of Object.entries(DECOYS_FOR)) {
 }
 
 // When an affected customer can first notice a cause, by its kind: a message is written only after it. Each cause
-// has its bank in e1/message-bank.mjs and its time here. #670's customer notices once the order is marked Failed.
-const NOTICED = { plugin_670: order => order.failed_at };
+// has its bank in e1/message-bank.mjs and its time here. Both #670's and a late authorization's customer notice once
+// the order is marked Failed: the checkout tells a late authorization's at once, before the money is authorized.
+const NOTICED = { plugin_670: order => order.failed_at, late_authorization: order => order.failed_at };
 
 // About 1 in 4 affected customers writes, once, some delay after noticing; a message that would come after the
 // world's last day is never written. Its own stream of the case seed, so the cause's records are the same without it.

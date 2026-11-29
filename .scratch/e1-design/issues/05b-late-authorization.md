@@ -6,8 +6,8 @@
 
 **Blocked by:** 05a: A case injects #670 and passes the counterfactual check
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Counterfactual check passes on a late-authorization case.
-- [ ] Its records differ from #670's where the design says they do: a failed attempt before the authorization, and no #670 notes.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] Counterfactual check passes on a late-authorization case.
+- [x] Its records differ from #670's where the design says they do: a failed attempt before the authorization, and no #670 notes.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.

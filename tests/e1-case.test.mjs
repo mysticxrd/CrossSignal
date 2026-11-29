@@ -16,6 +16,8 @@ const START = at('2026-11-18T10:00');
 const spec = { seed: 'case-670', cause: { kind: 'plugin_670', starts_at: START } };
 const world = buildCase({ ...spec, rows });
 const baseline = buildWorld({ seed: spec.seed, rows });
+// The hour the trigger freezes moves with every world version's draws, so the tests read it rather than pin it.
+const NOW = counterfactualCheck(spec, { rows }).now;
 
 // The frozen "now" for the spec; the hour moves with the world version's draws, so tests read it rather than pin it.
 const NOW = freezeNow(world, START);

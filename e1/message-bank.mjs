@@ -54,4 +54,20 @@ export const MESSAGE_BANK = {
     '{method} se pay kiya, phir bhi order failed. Order #{order}',
     'Money gone, no order. Pls help asap.',
   ],
+  // Late authorization, from Razorpay's late-authorisation docs: the bank does not answer, the checkout spins and then
+  // says the payment failed, the money may already be debited, and the payment app can show it pending, then
+  // successful, later. So the customer writes about a payment that failed after a long wait, money gone, and asks
+  // whether to pay again. A customer cannot tell this from #670, so some texts overlap; none names a cause.
+  late_authorization: [
+    'Payment page kept loading for 10 min then said failed. Rs {amount} debited from my account. Order #{order}',
+    'Paid by {method} for order {order}, it said payment failed but my bank shows the money gone. Should I pay again?',
+    'UPI app showed pending, your site said failed. Now app says success. Is my order #{order} confirmed?',
+    'Payment failed ho gaya lekin paise kat gaye. Dobara pay karun kya?',
+    'Order {order} failed, but Rs {amount} was deducted. When will I get it back?',
+    'Checkout timed out after I paid. Amount debited, no order confirmation.',
+    '{method} payment stuck for long then failed. Order #{order}. Please check from your side.',
+    'Bank says payment successful, your site says failed. Confused.',
+    'Paisa gaya, order failed dikha raha hai. Order {order}',
+    'Payment failed but money deducted, pls refund or confirm order.',
+  ],
 };

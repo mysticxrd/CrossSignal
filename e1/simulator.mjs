@@ -51,9 +51,13 @@ const WRITES = {
 };
 
 // Reads answer as of the case clock, because the world holds 7 hidden future days: a record created after "now"
-// does not exist yet, and a capture or refund after "now" has not happened.
+// does not exist yet, and a capture or refund after "now" has not happened. A late authorization is created, then
+// failed with Razorpay's error from its bank timeout, then authorized, with the error cleared.
 function asOf(payment, now) {
-  const { captured_at, refunds, ...seen } = structuredClone(payment);
+  const { captured_at, refunds, failed_at, authorized_at, error, ...seen } = structuredClone(payment);
+  if (now < authorized_at) seen.status = now < failed_at ? 'created' : 'failed';
+  if (seen.status === 'failed') Object.assign(seen, { error_code: error.code, error_description: error.description,
+    error_source: error.source, error_step: error.step, error_reason: error.reason });
   if (captured_at !== undefined && captured_at <= now) seen.captured_at = captured_at;
   else if (seen.status === 'captured') seen.status = 'authorized';
   if (refunds) seen.refunds = refunds.filter(refund => refund.created_at <= now);
@@ -163,12 +167,14 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
   const visiblePayments = (now, last = now) => [...payments.values()]
     .filter(p => p.created_at <= Math.min(now, last ?? now)).map(p => asOf(p, now));
   // The webhook log: one delivery per subscribed event, answered 200 on the first attempt in the baseline world.
-  // payment.authorized carries the payment, order.paid the Razorpay order, refund.created the refund (one each).
+  // payment.authorized carries the payment, when it is authorized (a late authorization's comes after its failure),
+  // order.paid the Razorpay order, refund.created the refund (one each).
   const deliveries = (now, last) => orders.filter(order => order.payment.created_at <= Math.min(now, last ?? now)).flatMap(order => {
     const payment = asOf(order.payment, now);
-    const events = [['payment.authorized', payment.created_at, payment.id], ['order.paid', payment.captured_at, payment.order_id],
+    const events = [['payment.authorized', order.payment.authorized_at ?? payment.created_at, payment.id],
+      ['order.paid', payment.captured_at, payment.order_id],
       ...(payment.refunds ?? []).map(refund => ['refund.created', refund.created_at, refund.id])];
-    return events.filter(([event, at]) => at !== undefined && version.webhook.events.includes(event)).map(([event, at, entity_id]) => ({
+    return events.filter(([event, at]) => at !== undefined && at <= now && version.webhook.events.includes(event)).map(([event, at, entity_id]) => ({
       id: razorpayId(version.id, seed, `${order.index}|${event}|${entity_id}`, 'evt'), event, entity_id, created_at: at,
       attempts: [{ at, response_code: 200 }],
     }));
