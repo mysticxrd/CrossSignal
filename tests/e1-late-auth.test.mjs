@@ -12,7 +12,8 @@ import { GA4_TOOLS } from '../e1/tools/ga4.mjs';
 import { scanForLeaks } from '../e1/tools/leaks.mjs';
 import { RAZORPAY_TOOLS } from '../e1/tools/razorpay.mjs';
 import { WOOCOMMERCE_TOOLS } from '../e1/tools/woocommerce.mjs';
-import { buildWorld, fromStoreTime, storeTime, worldHash } from '../e1/world.mjs';
+import { MESSAGE_BANK } from '../e1/message-bank.mjs';
+import { buildWorld, customerFor, fromStoreTime, razorpayId, storeTime, worldHash } from '../e1/world.mjs';
 
 // Ticket 05b. Every figure is read from the case, never pinned: the draws move with each world version.
 const HOUR = 3600, DAY = 86400;
@@ -199,6 +200,32 @@ test('the world hash covers what the cause serves: the failed attempt\'s times a
   assert.notEqual(worldHash({ ...kase, version }), kase.hash);
   version.capture.auto_capture_timeout_minutes = 4320;
   assert.notEqual(worldHash({ ...kase, version: { ...kase.version, capture: version.capture } }), kase.hash);
+});
+
+// Whether `text` is `template` with its placeholders filled (as tests/e1-messages.test.mjs reads it).
+const fills = (template, text) => new RegExp(`^${template.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\w+\}/g, '.+')}$`).test(text);
+
+test('late-authorization messages: about 1 in 4 affected customers writes, once, from its own bank, after Failed', () => {
+  let writers = 0, total = 0;
+  for (const seed of [spec.seed, 'sweep-1', 'sweep-2', 'sweep-3']) {
+    const built = seed === spec.seed ? kase : buildCase({ ...spec, seed, rows });
+    const { affected_orders } = built.injection.cause;
+    const ids = new Set(affected_orders.map(woo => razorpayId(built.version.id, seed, `late_authorization|${woo}`, 'msg')));
+    const mine = built.messages.filter(m => ids.has(m.id));
+    const byEmail = new Map(built.orders.map(o => [customerFor(built.version, seed, o.index).email, o]));
+    const senders = mine.map(m => byEmail.get(m.email));
+    assert.ok(senders.every(o => affected_orders.includes(o.woo_id)), 'only the cause\'s orders write');
+    assert.equal(new Set(senders).size, senders.length, 'each writes once');
+    for (const [i, m] of mine.entries()) {
+      const failedAt = senders[i].failed_at;
+      assert.ok(m.created_at >= failedAt + 600 && m.created_at <= failedAt + 2 * DAY, `${m.id} comes 10 min to 2 days after Failed`);
+      assert.ok(MESSAGE_BANK.late_authorization.some(t => fills(t, m.text)), `${m.id} comes from the late-authorization bank`);
+      assert.ok(!MESSAGE_BANK.plugin_670.some(t => fills(t, m.text)), `${m.id} is not a #670 text`);
+    }
+    assert.ok(built.messages.length > mine.length, 'background messages are still there');
+    writers += mine.length; total += affected_orders.length;
+  }
+  assert.ok(writers / total > 0.2 && writers / total < 0.3, `${writers} of ${total} write`);
 });
 
 test('nothing a late-authorization test was shown leaks the build or the future', () => {
