@@ -26,7 +26,7 @@ const at = text => fromStoreTime(text);
 const utc = unix => `${storeTime(unix, 0)}Z`;
 const seen = []; // every envelope any test is shown, for the leak check at the end
 
-// A world with `messages` in it, rehashed as ticket 05d's builder will hash it.
+// A world with the test's own `messages` in place of 05d's, rehashed as buildWorld hashes it.
 const withMessages = (base, messages) => {
   const w = { ...base, messages };
   return { ...w, hash: worldHash(w) };
@@ -230,6 +230,25 @@ test('a message that is not the exact record is refused when the simulator opens
     assert.throws(() => openSimulator({ world: withMessages(world, [bad]), journal: journal(), clock: () => NOW }), /a message is not/);
   }
   const sim = openSimulator({ world: withMessages(world, [{ ...good, text: `${'x'.repeat(277)}🙏🙏🙏` }]), journal: journal(), clock: () => NOW });
+  sim.close();
+});
+
+test("list_messages serves the world's own messages (ticket 05d), and a #670 customer's by its order number", async () => {
+  for (const base of [world, kase]) {
+    const { sim, clock, call } = open(NOW, base);
+    for (const now of [NOW - 5 * DAY, NOW, NOW + 5 * DAY]) {
+      clock.now = now;
+      const items = (await allPages(call, 'list_messages', { ...all, from: base.starts_at, to: base.ends_at })).flatMap(p => p.result.items);
+      assert.deepEqual(items, base.messages.filter(m => m.created_at <= now).sort(byTime));
+    }
+    sim.close();
+  }
+  // Searching by an affected order's number finds that customer's message, not another's.
+  const affected = new Set(kase.injection.cause.affected_orders.map(String));
+  const written = kase.messages.find(m => affected.has(m.order_ref) && m.created_at <= NOW);
+  const { sim, call } = open(NOW, kase);
+  const found = (await allPages(call, 'list_messages', { ...all, from: START_670, to: NOW, order_id: written.order_ref })).flatMap(p => p.result.items);
+  assert.ok(found.length > 0 && found.every(m => m.order_ref === written.order_ref) && found.some(m => m.id === written.id));
   sim.close();
 });
 
