@@ -15,7 +15,10 @@ export function paymentEntity(p) {
     id: p.id, entity: 'payment', amount: p.amount_paise, currency: 'INR', status: full ? 'refunded' : p.status,
     order_id: p.order_id, invoice_id: null, international: false, method: p.method, amount_refunded: refunded,
     refund_status: refunded === 0 ? null : full ? 'full' : 'partial', captured: p.captured_at !== undefined,
-    description: null, notes: [], created_at: p.created_at,
+    description: null, notes: [],
+    ...(p.status === 'failed' && { error_code: p.error_code, error_description: p.error_description, error_source: p.error_source,
+      error_step: p.error_step, error_reason: p.error_reason }),
+    created_at: p.created_at,
   };
 }
 // The 8-10-field row a list shows (section 3 item 1).
