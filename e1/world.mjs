@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { canonicalJson } from './canonical.mjs';
+import { MESSAGE_BANK } from './message-bank.mjs';
 
 export { canonicalJson };
 
@@ -22,7 +23,8 @@ export const WORLD_VERSION = freeze({
   // 4: the WooCommerce store: its site, plugins, ids and customers (ticket 09).
   // 5: order statuses, the plugin's order notes and causes, the first being #670 (ticket 05a), on that store.
   // 6: GA4's daily funnel counts and the store's deploy log (ticket 09 part 2).
-  id: 'e1-world-6',
+  // 7: customer messages: background ones in every world, and a cause's from its bank (ticket 05d).
+  id: 'e1-world-7',
   // `funnel` maps ga4_run_report's metric names to GA4 CSV columns. The CSV counts sessions that began checkout, not
   // events, so checkouts is that session count. Its add-to-cart column is empty on 18 of the 42 days, so it is left out.
   ga4: { from: '2020-11-02', to: '2020-12-13', orders: 'transaction_ids', revenue: 'revenue_usd',
@@ -94,6 +96,12 @@ export const WORLD_VERSION = freeze({
       webhook_only_pct: [['upi', 55], ['card', 25], ['netbanking', 35], ['wallet', 35]],
       cron_s: [60, 600], merchant_capture_s: [7200, 93600] },
   },
+  // Customer messages (section 1 decision 8). Background ones arrive about per_day a day, at the hours orders do,
+  // from a customer who ordered in the recent_order_days before; a cause's affected customer writes with chance
+  // cause_write_pct, cause_delay_s after noticing (log-uniform, so most write within hours). method_words are how a
+  // customer names the payment method in a text.
+  messages: { per_day: 3, recent_order_days: 14, cause_write_pct: 25, cause_delay_s: [600, 172800], max_chars: 280,
+    method_words: { upi: 'UPI', card: 'card', netbanking: 'netbanking', wallet: 'wallet' }, bank: MESSAGE_BANK },
   order_spread_sigma: 0.6, // lognormal spread of order sizes within a day
   device: [['mobile', 80], ['desktop', 17], ['tablet', 3]],
   method: [['upi', 70], ['card', 20], ['netbanking', 6], ['wallet', 4]],
@@ -242,6 +250,7 @@ export function buildWorld({ seed, version = WORLD_VERSION, rows } = {}) {
   });
   const starts_at = days[0].start, ends_at = days.at(-1).start + DAY;
   const dayRecords = days.map(({ ga4_day, date, start, revenue_paise, orders: n, funnel }) => ({ ga4_day, date, start, revenue_paise, orders: n, funnel }));
+  const messages = backgroundMessages(version, String(seed), days, orders);
   const saleStart = Date.parse(`${version.sale.from}T00:00:00Z`) / 1000 - version.utc_offset_s;
   const saleEnd = Date.parse(`${version.sale.to}T00:00:00Z`) / 1000 - version.utc_offset_s + DAY;
   return {
@@ -249,10 +258,42 @@ export function buildWorld({ seed, version = WORLD_VERSION, rows } = {}) {
     days: dayRecords,
     orders, catalog: version.catalog,
     calendar: [{ kind: 'sale', name: version.sale.name, starts_at: saleStart, ends_at: saleEnd }],
-    // A case's cause and decoy records (e1/case.mjs), and customer messages (ticket 05d); a baseline has neither.
-    injection: null, messages: [],
-    hash: worldHash({ version, seed: String(seed), days: dayRecords, injection: null, orders, messages: [] }),
+    // A case's cause and decoy records (e1/case.mjs); a baseline has none, and only background messages.
+    injection: null, messages,
+    hash: worldHash({ version, seed: String(seed), days: dayRecords, injection: null, orders, messages }),
   };
+}
+
+// One message record, as list_messages serves it (ticket 09): the sender is the customer of `order`, and the text is
+// a bank template filled from that order. order_ref is set only when the text names the order number.
+export function writeMessage(version, seed, key, order, created_at, template, rng) {
+  const item = order.items[Math.floor(rng() * order.items.length)];
+  const text = template.replace(/\{(order|amount|item|method)\}/g, (_, field) => String({ order: order.woo_id,
+    amount: Math.round(order.total_paise / 100), method: version.messages.method_words[order.payment.method],
+    item: version.catalog.find(c => c.sku === item.sku).name }[field]));
+  requireThat(text.length <= version.messages.max_chars, `messages: ${key} is over ${version.messages.max_chars} characters`);
+  const { email, phone } = customerFor(version, seed, order.index);
+  return { id: razorpayId(version.id, seed, key, 'msg'), created_at, email, phone, text,
+    order_ref: template.includes('{order}') ? String(order.woo_id) : null };
+}
+export const sortMessages = messages => messages.sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+// Background messages: a Poisson count a day, each from a customer whose order was placed between
+// recent_order_days and an hour before it. Their own stream of the seed, so the orders are the same with or without.
+function backgroundMessages(version, seed, days, orders) {
+  const rng = seededRandom(version.id, seed, 'messages', 'background'), m = version.messages;
+  const hourWeights = version.hours.map((w, h) => [h, w]), bank = m.bank.background, out = [];
+  for (const day of days) {
+    let count = -1;
+    for (let p = 1; p > Math.exp(-m.per_day); p *= rng()) count += 1;
+    for (let k = 0; k < count; k++) {
+      const at = day.start + weighted(rng, hourWeights) * 3600 + Math.floor(rng() * 3600);
+      const senders = orders.filter(o => o.created_at <= at - 3600 && o.created_at > at - m.recent_order_days * DAY);
+      const order = senders[Math.floor(rng() * senders.length)], template = bank[Math.floor(rng() * bank.length)];
+      if (order) out.push(writeMessage(version, seed, `background|${out.length}`, order, at, template, rng));
+    }
+  }
+  return sortMessages(out);
 }
 
 // The order notes of one outcome, all written at `at`.
