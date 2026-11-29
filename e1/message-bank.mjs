@@ -10,24 +10,33 @@
 // family has its own bank, keyed by the cause's kind in e1/case.mjs; a new cause adds its bank here and the time its
 // customers notice in case.mjs NOTICED.
 export const MESSAGE_BANK = {
-  background: [
-    'Hi, when will order #{order} be shipped? It has been a few days.',
-    'Order {order} ka tracking link kahan milega? Mail mein nahi aaya.',
-    'Can I change the delivery address for order #{order}? I moved last week.',
-    'The {item} I got is not what I expected. Can I exchange it?',
-    '{item} mein problem hai, exchange ho sakta hai?',
-    'Please send a GST invoice for order #{order}, need it for office reimbursement.',
-    'Coupon code is not working at checkout, says invalid. Is the sale over?',
-    'Sale wala discount cart mein nahi dikh raha, kya karun?',
-    'Do you deliver to Guwahati? Pincode check is not loading for me.',
-    'I want to cancel order #{order}, ordered by mistake.',
-    'The {item} arrived damaged. What do I do?',
-    'Is the backpack waterproof? Planning to buy before my trip.',
-    'hi need help with my order',
-    'Pls call back, urgent',
-    'Order {order} ka status kya hai?',
-    'Got my parcel, thanks! The {item} is lovely.',
-  ],
+  // Background texts by when a customer writes them: `any` time after ordering, `waiting` once the order is
+  // waiting_days old, `delivered` once it was paid delivered_days ago (WORLD_VERSION.messages), so a parcel never
+  // arrives before it could have and never for an order that was not paid.
+  background: {
+    any: [
+      'Can I change the delivery address for order #{order}? I moved last week.',
+      'Please send a GST invoice for order #{order}, need it for office reimbursement.',
+      'Coupon code is not working at checkout, says invalid. Is the sale over?',
+      'Sale wala discount cart mein nahi dikh raha, kya karun?',
+      'Do you deliver to Guwahati? Pincode check is not loading for me.',
+      'I want to cancel order #{order}, ordered by mistake.',
+      'Is the backpack waterproof? Planning to buy before my trip.',
+      'hi need help with my order',
+      'Pls call back, urgent',
+    ],
+    waiting: [
+      'Hi, when will order #{order} be shipped? It has been a few days.',
+      'Order {order} ka tracking link kahan milega? Mail mein nahi aaya.',
+      'Order {order} ka status kya hai?',
+    ],
+    delivered: [
+      'Not happy with the {item} I got. Can I exchange it?',
+      '{item} mein problem hai, exchange ho sakta hai?',
+      'The {item} arrived damaged. What do I do?',
+      'Got my parcel, thanks! Loved the {item}.',
+    ],
+  },
   // razorpay-woocommerce issue #670 (https://github.com/razorpay/razorpay-woocommerce/issues/670), paraphrased from
   // its public symptom: in Authorize mode the order is marked Failed while the customer's money stays held. So the
   // customer sees the amount debited and no confirmation, or the order failed, and asks for the order or the money.

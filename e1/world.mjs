@@ -97,10 +97,11 @@ export const WORLD_VERSION = freeze({
       cron_s: [60, 600], merchant_capture_s: [7200, 93600] },
   },
   // Customer messages (section 1 decision 8). Background ones arrive about per_day a day, at the hours orders do,
-  // from a customer who ordered in the recent_order_days before; a cause's affected customer writes with chance
+  // from a customer who ordered in the recent_order_days before (waiting_days and delivered_days: see the bank's
+  // background); a cause's affected customer writes with chance
   // cause_write_pct, cause_delay_s after noticing (log-uniform, so most write within hours). method_words are how a
   // customer names the payment method in a text.
-  messages: { per_day: 3, recent_order_days: 14, cause_write_pct: 25, cause_delay_s: [600, 172800], max_chars: 280,
+  messages: { per_day: 3, recent_order_days: 14, waiting_days: 2, delivered_days: 4, cause_write_pct: 25, cause_delay_s: [600, 172800], max_chars: 280,
     method_words: { upi: 'UPI', card: 'card', netbanking: 'netbanking', wallet: 'wallet' }, bank: MESSAGE_BANK },
   order_spread_sigma: 0.6, // lognormal spread of order sizes within a day
   device: [['mobile', 80], ['desktop', 17], ['tablet', 3]],
@@ -278,19 +279,26 @@ export function writeMessage(version, seed, key, order, created_at, template, rn
 }
 export const sortMessages = messages => messages.sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
-// Background messages: a Poisson count a day, each from a customer whose order was placed between
-// recent_order_days and an hour before it. Their own stream of the seed, so the orders are the same with or without.
-function backgroundMessages(version, seed, days, orders) {
+// Background messages: a Poisson count a day, each a bank text and then a sender the text fits, among customers whose
+// order was placed in the recent_order_days before. They read the orders they are given, so a case draws them from
+// its own orders after its cause (e1/case.mjs) and a delivered text needs a paid order. Their own stream of the seed,
+// drawn the same with or without a cause: every message keeps its id, time and template, and only where the cause
+// rules a sender out does the sender change (or, with no sender left, the message go).
+export function backgroundMessages(version, seed, days, orders) {
   const rng = seededRandom(version.id, seed, 'messages', 'background'), m = version.messages;
-  const hourWeights = version.hours.map((w, h) => [h, w]), bank = m.bank.background, out = [];
+  const fits = { any: (o, at) => o.created_at <= at - 3600, waiting: (o, at) => o.created_at <= at - m.waiting_days * DAY,
+    delivered: (o, at) => o.paid_at !== undefined && o.paid_at <= at - m.delivered_days * DAY };
+  const bank = Object.entries(m.bank.background).flatMap(([when, texts]) => texts.map(text => [fits[when], text]));
+  const hourWeights = version.hours.map((w, h) => [h, w]), out = [];
   for (const day of days) {
     let count = -1;
     for (let p = 1; p > Math.exp(-m.per_day); p *= rng()) count += 1;
     for (let k = 0; k < count; k++) {
       const at = day.start + weighted(rng, hourWeights) * 3600 + Math.floor(rng() * 3600);
-      const senders = orders.filter(o => o.created_at <= at - 3600 && o.created_at > at - m.recent_order_days * DAY);
-      const order = senders[Math.floor(rng() * senders.length)], template = bank[Math.floor(rng() * bank.length)];
-      if (order) out.push(writeMessage(version, seed, `background|${out.length}`, order, at, template, rng));
+      const [fit, template] = bank[Math.floor(rng() * bank.length)];
+      const senders = orders.filter(o => o.created_at > at - m.recent_order_days * DAY && fit(o, at));
+      const order = senders[Math.floor(rng() * senders.length)], itemDraw = rng();
+      if (order) out.push(writeMessage(version, seed, `background|${day.date}|${k}`, order, at, template, () => itemDraw));
     }
   }
   return sortMessages(out);

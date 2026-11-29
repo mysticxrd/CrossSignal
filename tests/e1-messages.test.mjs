@@ -7,7 +7,7 @@ import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { MESSAGE_BANK } from '../e1/message-bank.mjs';
 import { openSimulator } from '../e1/simulator.mjs';
-import { WORLD_VERSION, buildWorld, customerFor, worldHash } from '../e1/world.mjs';
+import { WORLD_VERSION, buildWorld, customerFor, razorpayId, worldHash } from '../e1/world.mjs';
 
 const DAY = 86400;
 const rows = loadDaily();
@@ -17,8 +17,13 @@ const spec = { seed: 'case-670', cause: { kind: 'plugin_670', starts_at: START }
 const world = buildCase({ ...spec, rows });
 const baseline = buildWorld({ seed: spec.seed, rows });
 const SEEDS = ['case-670', ...Array.from({ length: 9 }, (_, i) => `sweep-${i + 1}`)];
-// A cause's messages are the case's that its baseline does not have; nothing in a record marks them (no giveaways).
-const causeMessages = (built, base) => { const ids = new Set(base.messages.map(m => m.id)); return built.messages.filter(m => !ids.has(m.id)); };
+// A cause's messages are the case's whose ids its affected orders give; nothing in a record marks them (no giveaways).
+const causeMessages = built => {
+  const { kind, affected_orders } = built.injection.cause;
+  const ids = new Set(affected_orders.map(woo => razorpayId(built.version.id, built.seed, `${kind}|${woo}`, 'msg')));
+  return built.messages.filter(m => ids.has(m.id));
+};
+const sender = (w, m) => w.orders.find(o => customerFor(w.version, w.seed, o.index).email === m.email);
 
 // Whether `text` is `template` with its placeholders filled.
 const fills = (template, text) => new RegExp(`^${template.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\w+\}/g, '.+')}$`).test(text);
@@ -49,10 +54,22 @@ test('background messages: about 3 a day in every world, each from an earlier cu
   checkMessages(world);
   assert.deepEqual(buildWorld({ seed: spec.seed, rows }).messages, baseline.messages, 'the seed decides them');
   assert.notDeepEqual(buildWorld({ seed: 'other', rows }).messages, baseline.messages);
-  // A cause adds its messages and changes none of the baseline's, and a case with no cause has the baseline's.
-  const kept = new Set(world.messages.map(m => JSON.stringify(m)));
-  assert.ok(baseline.messages.every(m => kept.has(JSON.stringify(m))));
-  assert.deepEqual(buildCase({ seed: spec.seed, rows }).messages, baseline.messages);
+  assert.deepEqual(buildCase({ seed: spec.seed, rows }).messages, baseline.messages, "a case with no cause has the baseline's");
+  // A background text fits its sender's order as the case left it: a wait is at least 2 days old, and a parcel
+  // arrives at least 4 days after a payment, so never for an order #670 marked Failed.
+  const { waiting, delivered } = MESSAGE_BANK.background;
+  for (const w of [baseline, world]) {
+    for (const m of w.messages) {
+      const o = sender(w, m);
+      if (waiting.some(t => fills(t, m.text))) assert.ok(o.created_at <= m.created_at - 2 * DAY, m.text);
+      if (delivered.some(t => fills(t, m.text))) assert.ok(o.paid_at <= m.created_at - 4 * DAY, `${o.status}: ${m.text}`);
+    }
+  }
+  // The cause leaves every background message's time in place, and moves only a sender it rules out.
+  const background = world.messages.filter(m => !causeMessages(world).includes(m));
+  const times = new Map(baseline.messages.map(m => [m.id, m.created_at]));
+  assert.ok(background.every(m => times.get(m.id) === m.created_at));
+  assert.ok(background.length >= baseline.messages.length - 10);
   // A day's count is Poisson with mean 3, so bounds, not exact counts: 42 days of one seed, then 10 seeds pooled.
   const perDay = SEEDS.map(seed => buildWorld({ seed, rows }).messages.length / baseline.days.length);
   for (const rate of perDay) assert.ok(rate > 2 && rate < 4, `${rate} a day`);
@@ -64,8 +81,8 @@ test('#670 messages: about 1 in 4 affected customers writes, once, only after th
   const affected = new Set(world.injection.cause.affected_orders);
   let writers = 0, total = 0;
   for (const seed of SEEDS.slice(0, 4)) {
-    const built = buildCase({ ...spec, seed, rows }), base = buildWorld({ seed, rows });
-    const cause = causeMessages(built, base), byEmail = new Map(built.orders.map(o => [customerFor(built.version, seed, o.index).email, o]));
+    const built = buildCase({ ...spec, seed, rows });
+    const cause = causeMessages(built), byEmail = new Map(built.orders.map(o => [customerFor(built.version, seed, o.index).email, o]));
     const senders = cause.map(m => byEmail.get(m.email));
     assert.ok(senders.every(o => built.injection.cause.affected_orders.includes(o.woo_id)), 'only the cause\'s orders write');
     assert.equal(new Set(senders).size, senders.length, 'each writes once');
@@ -82,8 +99,9 @@ test('#670 messages: about 1 in 4 affected customers writes, once, only after th
 
 test('the world hash covers the messages, and the simulator\'s state hash agrees', () => {
   assert.equal(worldHash(world), world.hash, 'the case builder hashes after the messages are in');
-  assert.ok(causeMessages(world, baseline).length > 0);
-  assert.notEqual(worldHash({ ...world, messages: baseline.messages }), world.hash, 'the cause\'s messages are hashed');
+  const cause = causeMessages(world);
+  assert.ok(cause.length > 0);
+  assert.notEqual(worldHash({ ...world, messages: world.messages.filter(m => !cause.includes(m)) }), world.hash, "the cause's messages are hashed");
   const edited = world.messages.map((m, i) => (i === 0 ? { ...m, text: `${m.text}!` } : m));
   assert.notEqual(worldHash({ ...world, messages: edited }), world.hash, 'changing one message changes the hash');
   assert.notEqual(worldHash({ ...baseline, messages: baseline.messages.slice(1) }), baseline.hash);
@@ -95,7 +113,8 @@ test('the world hash covers the messages, and the simulator\'s state hash agrees
 test('every bank text fits in 280 characters filled with the longest values, and a cause with no bank is refused', () => {
   const longest = { order: '99999', amount: '9999999', method: 'netbanking',
     item: WORLD_VERSION.catalog.reduce((a, c) => (c.name.length > a.length ? c.name : a), '') };
-  for (const [family, texts] of Object.entries(MESSAGE_BANK)) {
+  const { background, ...causes } = MESSAGE_BANK;
+  for (const [family, texts] of Object.entries({ ...causes, background: Object.values(background).flat() })) {
     assert.ok(texts.length >= 8, `${family} has a bank`);
     for (const t of texts) assert.ok(t.replace(/\{(\w+)\}/g, (_, f) => longest[f]).length <= 280, t);
     assert.ok(texts.some(t => t.includes('{order}')) && texts.some(t => !t.includes('{order}')), `${family} has messages with and without an order number`);

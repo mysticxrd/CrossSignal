@@ -4,7 +4,7 @@
 // dip stays. Decision code: no wall clock, no Math.random.
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { freezeNow, measure } from './trigger.mjs';
-import { WORLD_VERSION, buildWorld, orderNotes, possibleNows, razorpayId, seededRandom, sortMessages, worldHash, writeMessage } from './world.mjs';
+import { WORLD_VERSION, backgroundMessages, buildWorld, orderNotes, possibleNows, razorpayId, seededRandom, sortMessages, worldHash, writeMessage } from './world.mjs';
 
 const DAY = 86400;
 const between = (rng, [lo, hi]) => lo + Math.floor(rng() * (hi - lo + 1));
@@ -78,8 +78,9 @@ export function buildCase({ seed, cause = null, decoy = null, version = WORLD_VE
   const injected = { cause: inject(world, CAUSES, cause, 'cause'), decoy: inject(world, DECOYS, decoy, 'decoy') };
   // With neither, the case is the baseline world, hash and all.
   world.injection = injected.cause || injected.decoy ? injected : null;
-  // The hash is taken after the messages are in, so it covers them.
-  world.messages = sortMessages([...world.messages, ...causeMessages(world, injected.cause)]);
+  // Messages read the orders as the cause left them; the hash is taken after they are in, so it covers them.
+  if (world.injection) world.messages = sortMessages([...backgroundMessages(version, world.seed, world.days, world.orders),
+    ...causeMessages(world, injected.cause)]);
   world.hash = worldHash(world);
   return world;
 }
