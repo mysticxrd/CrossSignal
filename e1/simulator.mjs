@@ -56,7 +56,7 @@ const WRITES = {
 function asOf(payment, now) {
   const { captured_at, refunds, failed_at, authorized_at, error, ...seen } = structuredClone(payment);
   if (now < authorized_at) seen.status = now < failed_at ? 'created' : 'failed';
-  if (seen.status === 'failed') Object.assign(seen, { error_code: error.code, error_description: error.description,
+  if (seen.status === 'failed' && error) Object.assign(seen, { error_code: error.code, error_description: error.description,
     error_source: error.source, error_step: error.step, error_reason: error.reason });
   if (captured_at !== undefined && captured_at <= now) seen.captured_at = captured_at;
   else if (seen.status === 'captured') seen.status = 'authorized';

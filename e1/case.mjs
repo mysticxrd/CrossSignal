@@ -57,7 +57,10 @@ const CAUSES = {
       // Every order draws the same three numbers, late or not, so one order's draw never shifts another's.
       const isLate = rng() * 100 < late.get(p.method), callback = between(rng, c.callback_s), after = between(rng, c.authorized_after_s);
       if (!isLate) continue;
-      const failed = p.created_at + c.bank_timeout_s;
+      const failed = p.created_at + c.bank_timeout_s, capture = world.version.capture;
+      // Authorized after the auto-capture timeout (or Razorpay would capture it) and inside the capture window.
+      requireThat(failed + after > p.created_at + capture.auto_capture_timeout_minutes * 60
+        && failed + after < p.created_at + capture.manual_capture_timeout_minutes * 60, 'case: a late authorization must fall between the capture timeouts');
       failedButHeld(world, order, 'timed_out', failed + callback);
       Object.assign(p, { failed_at: failed, authorized_at: failed + after, error: { ...c.error } });
       affected.push(order.woo_id);

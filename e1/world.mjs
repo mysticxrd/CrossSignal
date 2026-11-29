@@ -140,9 +140,12 @@ export const WORLD_VERSION = freeze({
     // Late authorization, as Razorpay's docs describe it, with no plugin fault: the bank does not answer, Razorpay
     // marks the payment failed after 10 minutes, the checkout tells the store, which marks the order Failed, and
     // Razorpay's polling finds the payment successful minutes to hours later, when it turns authorized. late_pct is
-    // the share of payments, by method, whose bank answers late (UPI's most often). The plugin leaves an order it has
-    // marked Failed as it is when payment.authorized arrives, and the merchant, seeing a Failed order, never packs or
-    // captures it, so Razorpay refunds it when the capture window ends.
+    // the share of payments, by method, whose bank answers late (UPI's most often). This world assumes the store
+    // leaves the Failed order as it is when payment.authorized arrives, and the merchant, seeing a Failed order,
+    // never packs or captures it, so Razorpay refunds it when the capture window ends. The public plugin's
+    // paymentAuthorized() (includes/razorpay-webhook.php) skips an order only when needs_payment() is false, which
+    // WooCommerce says it is not for a Failed one, so the real plugin would likely recover the order: the
+    // assumption is the design's (ticket 05b), not the plugin's.
     late_authorization: { late_pct: [['upi', 60], ['card', 20], ['netbanking', 30], ['wallet', 10]],
       bank_timeout_s: 600, callback_s: [2, 30], authorized_after_s: [300, 21600],
       error: { code: 'BAD_REQUEST_ERROR', description: 'Payment was not completed on time.', source: 'customer',
