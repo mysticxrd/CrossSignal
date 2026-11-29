@@ -6,8 +6,8 @@
 
 **Blocked by:** 05a: A case injects #670 and passes the counterfactual check
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Counterfactual check passes on a case with each decoy: no decoy, the same dip.
-- [ ] The #664 symptom from the public report appears in the records.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] Counterfactual check passes on a case with each decoy: no decoy, the same dip.
+- [x] The #664 symptom from the public report appears in the records.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.

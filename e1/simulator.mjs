@@ -153,12 +153,13 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
   const visiblePayments = (now, last = now) => [...payments.values()]
     .filter(p => p.created_at <= Math.min(now, last ?? now)).map(p => asOf(p, now));
   // The webhook log: one delivery per subscribed event, answered 200 on the first attempt in the baseline world.
-  // payment.authorized carries the payment, order.paid the Razorpay order.
+  // payment.authorized carries the payment, order.paid the Razorpay order, refund.created the refund (one each).
   const deliveries = (now, last) => orders.filter(order => order.payment.created_at <= Math.min(now, last ?? now)).flatMap(order => {
     const payment = asOf(order.payment, now);
-    const events = [['payment.authorized', payment.created_at, payment.id], ['order.paid', payment.captured_at, payment.order_id]];
+    const events = [['payment.authorized', payment.created_at, payment.id], ['order.paid', payment.captured_at, payment.order_id],
+      ...(payment.refunds ?? []).map(refund => ['refund.created', refund.created_at, refund.id])];
     return events.filter(([event, at]) => at !== undefined && version.webhook.events.includes(event)).map(([event, at, entity_id]) => ({
-      id: razorpayId(version.id, seed, `${order.index}|${event}`, 'evt'), event, entity_id, created_at: at,
+      id: razorpayId(version.id, seed, `${order.index}|${event}|${entity_id}`, 'evt'), event, entity_id, created_at: at,
       attempts: [{ at, response_code: 200 }],
     }));
   });
