@@ -35,10 +35,13 @@ test('#670 case: no cause, no dip; the trigger freezes "now" within a day of the
 
 test('no decoy, same dip: a decoy that moves store revenue fails the check, a harmless one passes', () => {
   // Stand-ins exercise the check through its replaceable builder (tests/e1-decoys.test.mjs runs the real decoys).
-  // Each touches the orders paid in one span: the dip day (which holds 18 Nov 00:00-10:00) or the hidden days.
+  // Each touches the orders paid in one span: the dip day (which holds 18 Nov 00:00-10:00) or the hidden days, and
+  // says its records are in place from its start, as an injector does.
+  const named = (built, decoy) => Object.assign(built, { injection: { ...built.injection, decoy: { ...decoy, shown_by: decoy.starts_at } } });
   const plant = (from, move) => ({ decoy, ...rest }) => {
     const built = buildCase({ ...rest, decoy: null });
-    if (decoy) for (const o of built.orders.filter(o => o.paid_at >= from && o.paid_at < from + 10 * HOUR)) {
+    if (!decoy) return built;
+    for (const o of named(built, decoy).orders.filter(o => o.paid_at >= from && o.paid_at < from + 10 * HOUR)) {
       if (move) o.paid_at += 3 * DAY; else o.notes = [...o.notes, { created_at: o.paid_at, note: 'Customer asked about delivery.' }];
     }
     return built;
@@ -56,7 +59,7 @@ test('no decoy, same dip: a decoy that moves store revenue fails the check, a ha
   const across = ({ decoy, ...rest }) => {
     const built = buildCase({ ...rest, decoy: null });
     const o = built.orders.find(o => o.paid_at > START + 3 * DAY && (o.paid_at - built.starts_at) % HOUR >= HOUR - 600);
-    if (decoy) o.paid_at += 600;
+    if (decoy) { named(built, decoy); o.paid_at += 600; }
     assert.equal(Math.floor(o.paid_at / HOUR), Math.floor((o.paid_at - (decoy ? 600 : 0)) / HOUR), 'the same UTC hour');
     return built;
   };

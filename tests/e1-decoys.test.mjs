@@ -18,23 +18,25 @@ const HOUR = 3600, DAY = 86400;
 const rows = loadDaily();
 const at = text => Date.parse(`${text}:00+05:30`) / 1000;
 const START = at('2026-11-18T10:00');
+const SALE = at('2026-11-26T12:00');
 const SEEDS = ['decoy-1', 'decoy-2', 'decoy-3']; // the tests read what each draw did, so any seed must pass
 const toolset = createToolset([...RAZORPAY_TOOLS, ...WOOCOMMERCE_TOOLS, ...GA4_TOOLS]);
 const seen = [];
 
-// A case spec for each list's host: #670 with the decoy a day before it, inside the 48 h; a no-cause case with the
-// decoy half a day before the seed's sale-week crossing.
-const specFor = (host, kind, seed) => {
-  if (host === 'plugin_670') return { seed, cause: { kind: host, starts_at: START }, decoy: { kind, starts_at: START - 20 * HOUR } };
-  const first = freezeNow(buildWorld({ seed, rows }), at('2026-11-26T12:00'));
-  return { seed, cause: null, decoy: { kind, starts_at: first - 12 * HOUR } };
-};
+// A case spec for each list's host: #670 with the decoy a day before it, inside the 48 h; a no-cause case whose
+// trigger starts in the sale week, with the decoy 36 h before the seed's crossing there, so its 24 h of orders are all
+// shown by "now". `fromFor` is where each host's trigger starts.
+const firstSaleCrossing = seed => freezeNow(buildWorld({ seed, rows }), SALE);
+const specFor = (host, kind, seed) => host === 'plugin_670'
+  ? { seed, cause: { kind: host, starts_at: START }, decoy: { kind, starts_at: START - 20 * HOUR } }
+  : { seed, cause: null, decoy: { kind, starts_at: firstSaleCrossing(seed) - 36 * HOUR } };
+const fromFor = host => host === 'none' ? SALE : undefined;
 
 test('every decoy on every list passes the counterfactual check: no decoy, the same dip and the same revenue', () => {
   assert.deepEqual(Object.keys(DECOYS_FOR).sort(), ['none', 'plugin_670']);
   for (const [host, kinds] of Object.entries(DECOYS_FOR)) for (const kind of Object.keys(kinds)) for (const seed of SEEDS) {
     const spec = specFor(host, kind, seed), label = `${kind} on ${host}, ${seed}`;
-    const result = counterfactualCheck(spec, { rows });
+    const result = counterfactualCheck(spec, { rows, from: fromFor(host) });
     assert.deepEqual(result.failures, [], label);
     assert.deepEqual(result.without_decoy, result.with_both, label);
     if (spec.cause) assert.equal(result.without_cause.crosses, false, label);
@@ -45,6 +47,16 @@ test('every decoy on every list passes the counterfactual check: no decoy, the s
     const changed = world.orders.filter((o, i) => JSON.stringify(o) !== JSON.stringify(plain.orders[i])).map(o => o.woo_id);
     assert.deepEqual(changed, affected, label);
   }
+});
+
+test('a no-cause decoy fails if its symptom is hidden at the frozen now', () => {
+  const seed = SEEDS[0], now = firstSaleCrossing(seed);
+  // It starts before the crossing, but the cron takes at least a minute to mark an order Processing.
+  const late = { seed, cause: null, decoy: { kind: 'refund_664', starts_at: now - 1 } };
+  const result = counterfactualCheck(late, { rows });
+  assert.equal(result.now, now);
+  assert.deepEqual(result.without_decoy, result.with_both);
+  assert.deepEqual(result.failures, ['decoy_after_now']);
 });
 
 test('a decoy comes from its cause\'s list, starts within 48 h of it, and its records are in the world hash', () => {

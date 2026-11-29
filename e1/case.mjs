@@ -44,13 +44,14 @@ const DECOYS = {
   // #664: refunds in Razorpay on orders WooCommerce keeps as paid. The orders are ones the browser callback never
   // reached, auto-captured in seconds as the baseline's are and untouched by the cause (under #670's "Authorize"
   // nothing is captured, so no refund can come first). The cron marks each paid within the hour the callback would
-  // have, so no hour's store revenue moves.
+  // have, so no hour's store revenue moves. Its records are all in place once the last of them is marked paid.
   refund_664(world, { starts_at }, rng) {
     const v = world.version, d = v.decoys.refund_664, hour = t => hourOf(world, t);
     const open = world.orders.filter(o => o.payment.created_at >= starts_at && o.payment.created_at < starts_at + d.span_s
       && o.paid_at !== undefined && o.paid_at === o.payment.captured_at && !o.payment.refunds);
     for (let i = open.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [open[i], open[j]] = [open[j], open[i]]; }
     const want = between(rng, d.orders), affected = [];
+    let shownBy = starts_at;
     for (const order of open) {
       if (affected.length === want) break;
       const p = order.payment, paid = p.created_at + between(rng, v.store.plugin_cron_s);
@@ -60,9 +61,10 @@ const DECOYS = {
         created_at: p.captured_at + between(rng, [d.margin_s, paid - p.captured_at - d.margin_s]) }];
       Object.assign(order, { paid_at: paid, notes: orderNotes(v, 'processing', p.id, paid) });
       affected.push(order.woo_id);
+      shownBy = Math.max(shownBy, paid);
     }
     requireThat(affected.length >= d.orders[0], `case: refund_664 finds fewer than ${d.orders[0]} orders to refund in its span`);
-    return { affected_orders: affected.sort((a, b) => a - b) };
+    return { affected_orders: affected.sort((a, b) => a - b), shown_by: shownBy };
   },
 };
 // The fixed list of decoys per cause, `none` for a no-cause case: each decoy with the seconds from the cause's start
@@ -154,7 +156,8 @@ const dip = m => ({ now: m.now, dip_paise: m.dipPaise, comparison_paise: m.compa
 // The trigger freezes "now" at the first crossing from `from` (default: the cause's start, else the decoy's); a case
 // that never crosses fails `no_dip`. Then the same seed is built without the cause, which must not cross at that
 // "now", and without the decoy, which must cross first at the same "now" with the same figures and the same store
-// revenue in every hour. `build` is replaceable so a test can plant a bad decoy.
+// revenue in every hour. A decoy's symptom must be visible by "now" (`shown_by`, from its injector).
+// `build` is replaceable so a test can plant a bad decoy.
 export function counterfactualCheck(spec, { rows, from, build = buildCase } = {}) {
   const start = from ?? spec.cause?.starts_at ?? spec.decoy?.starts_at;
   requireThat(Number.isInteger(start), 'counterfactual: a cause, a decoy or `from` gives where the trigger starts');
@@ -174,6 +177,8 @@ export function counterfactualCheck(spec, { rows, from, build = buildCase } = {}
     const same = ['dip_paise', 'comparison_paise'].every(k => result.without_decoy[k] === result.with_both[k]);
     if (first !== now || !same) result.failures.push('decoy_moves_dip');
     if (revenueByHour(noDecoy) !== revenueByHour(world)) result.failures.push('decoy_moves_revenue');
+    const shownBy = world.injection?.decoy?.shown_by;
+    if (!Number.isInteger(shownBy) || shownBy > now) result.failures.push('decoy_after_now');
   }
   return { ...result, pass: result.failures.length === 0 };
 }
