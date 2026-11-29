@@ -71,6 +71,21 @@
       "event_id": "string", "event": "string", "entity_id": "string", "status": "string", "response_code": "integer",
       "attempts": "integer", "created_at": "integer", "last_attempt_at": "integer"
     },
-    "values": { "status": ["delivered", "failed"], "event": ["payment.authorized", "payment.captured", "payment.failed", "order.paid", "refund.created"] }
+    "values": { "status": ["delivered", "failed"], "event": ["payment.authorized", "payment.captured", "payment.failed", "order.paid", "refund.created"] },
+    "lifecycle": {
+      "checked": "2026-11-29",
+      "sources": [
+        "https://razorpay.com/docs/webhooks/best-practices/",
+        "https://razorpay.com/docs/webhooks/faqs/",
+        "https://razorpay.com/docs/webhooks/setup-edit-payments/",
+        "https://razorpay.com/docs/webhooks/validate-test/"
+      ],
+      "about": "What the webhook causes rely on. A delivery succeeds on a 2xx answer within 5 seconds and fails otherwise. A failed event is retried with exponential backoff for 24 hours after it was created; the docs give no intervals or count. If failures continue for 24 hours the webhook is disabled, the alert email is told, and the merchant must enable it again from the dashboard; the docs do not say whether events raised while it is disabled are sent later. Deliveries are asynchronous and near real time, with no latency bound, and not always in the order the events occurred. The dashboard log shows deliveries from the last 3 hours only.",
+      "success_codes": [200, 299],
+      "timeout_s": 5,
+      "retry_for_s": 86400,
+      "disable_after_failing_s": 86400,
+      "log_window_s": 10800
+    }
   }
 }

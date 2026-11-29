@@ -6,8 +6,8 @@
 
 **Blocked by:** 05a: A case injects #670 and passes the counterfactual check
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Counterfactual check passes on a disabled and on a delayed case.
-- [ ] The delivery log shows the failed retries, then the disabled flag, as Razorpay documents.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] Counterfactual check passes on a disabled and on a delayed case.
+- [x] The delivery log shows the failed retries, then the disabled flag, as Razorpay documents.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.

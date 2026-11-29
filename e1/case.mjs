@@ -4,6 +4,7 @@
 // dip stays. Decision code: no wall clock, no Math.random.
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { freezeNow, measure } from './trigger.mjs';
+import { firstLanded, paymentEvents } from './webhook.mjs';
 import { WORLD_VERSION, backgroundMessages, buildWorld, orderNotes, possibleNows, razorpayId, seededRandom, sortMessages, worldHash, writeMessage } from './world.mjs';
 
 const DAY = 86400;
@@ -29,12 +30,12 @@ function failedButHeld(world, order, outcome, at) {
 // orders are the same with or without it, and the counterfactual compares like with like.
 const CAUSES = {
   plugin_670(world, { starts_at }, rng) {
-    const v = world.version, c = v.causes.plugin_670, webhookOnly = new Map(c.webhook_only_pct);
+    const v = world.version, c = v.causes.plugin_670, share = new Map(c.webhook_only_pct);
     const affected = [];
     for (const order of world.orders) {
       // The plugin acts when the payment reaches the store, so the payment's time decides, not the order's.
       if (order.payment.created_at < starts_at) continue;
-      const p = order.payment, viaWebhook = rng() * 100 < webhookOnly.get(p.method);
+      const p = order.payment, viaWebhook = rng() * 100 < share.get(p.method);
       const cron = between(rng, v.store.plugin_cron_s), packed = between(rng, c.merchant_capture_s);
       if (!viaWebhook) { p.captured_at = p.created_at + packed; continue; } // paid by the callback, captured when packed
       // The webhook's cron job marks the order Failed (#670); the payment stays authorized until the capture window
@@ -67,7 +68,44 @@ const CAUSES = {
     }
     return { affected_orders: affected };
   },
+  // The webhook fails from the start; it is disabled once failures have run disable_after_s from the first, and the
+  // orders only it would have marked paid stay pending.
+  webhook_disabled(world, { kind, starts_at }, rng) {
+    const c = world.version.causes.webhook_disabled;
+    const first = Math.min(...world.orders.flatMap(o => paymentEvents(world.version, o.payment)).map(([, at]) => at).filter(at => at >= starts_at));
+    const timeline = { response_code: c.response_code, first_failure_at: first, disabled_at: first + c.disable_after_s };
+    return { ...timeline, affected_orders: webhookOnly(world, { kind, starts_at, ...timeline }, rng) };
+  },
+  // The sender stalls from the start; the orders only the webhook marks paid turn paid when the backlog reaches them.
+  // healed_at: the last of them turns paid, and from then on the store is as the baseline has it.
+  webhook_delayed(world, { kind, starts_at }, rng) {
+    const timeline = { stalled_until: starts_at + between(rng, world.version.causes.webhook_delayed.stall_s) };
+    const affected = webhookOnly(world, { kind, starts_at, ...timeline }, rng), late = new Set(affected);
+    const healed_at = Math.max(timeline.stalled_until, ...world.orders.filter(o => late.has(o.woo_id)).map(o => o.paid_at));
+    return { ...timeline, healed_at, affected_orders: affected };
+  },
 };
+
+// The orders whose payment reaches the store from the cause's start, only by webhook (the customer never came back
+// to the browser, at the method's rate), and late or never. Each is marked paid when the plugin's cron job acts on
+// its first delivery that lands, or stays Pending payment if none does; its payment auto-captures as before. A
+// delivery that lands on time leaves the order as the baseline has it. Returns their ids.
+function webhookOnly(world, cause, rng) {
+  const v = world.version, c = v.causes[cause.kind], share = new Map(c.webhook_only_pct);
+  const affected = [];
+  for (const order of world.orders) {
+    const p = order.payment;
+    if (p.created_at < cause.starts_at) continue;
+    const viaWebhook = rng() * 100 < share.get(p.method), cron = between(rng, v.store.plugin_cron_s);
+    if (!viaWebhook) continue;
+    const landed = firstLanded(v, { cause }, p);
+    if (landed === p.created_at) continue; // on time, so the store sees it as in the baseline
+    if (landed === undefined) { delete order.paid_at; Object.assign(order, { status: 'pending', notes: [] }); }
+    else Object.assign(order, { paid_at: landed + cron, notes: orderNotes(v, 'processing', p.id, landed + cron) });
+    affected.push(order.woo_id);
+  }
+  return affected;
+}
 // Each decoy shows another cause's surface in a source the checklist reads and leaves store revenue as it was in
 // every hour (section 1 decision 7); counterfactualCheck proves the second on each case.
 const DECOYS = {
@@ -117,11 +155,17 @@ for (const [cause, decoys] of Object.entries(DECOYS_FOR)) {
 
 // When an affected customer can first notice a cause, by its kind: a message is written only after it. Each cause
 // has its bank in e1/message-bank.mjs and its time here. Both #670's and a late authorization's customer notice once
-// the order is marked Failed: the checkout tells a late authorization's at once, before the money is authorized.
-const NOTICED = { plugin_670: order => order.failed_at, late_authorization: order => order.failed_at };
+// the order is marked Failed: the checkout tells a late authorization's at once, before the money is authorized. A
+// webhook-only customer notices once the payment goes through and no confirmation follows.
+const NOTICED = { plugin_670: order => order.failed_at, late_authorization: order => order.failed_at,
+  webhook_disabled: order => order.payment.created_at, webhook_delayed: order => order.payment.created_at };
+// When an affected customer's trouble ends by itself, by kind: a delayed order turns paid and its confirmation goes
+// out, so its customer writes nothing from then on.
+const SETTLED = { webhook_delayed: order => order.paid_at };
 
 // About 1 in 4 affected customers writes, once, some delay after noticing; a message that would come after the
-// world's last day is never written. Its own stream of the case seed, so the cause's records are the same without it.
+// world's last day, or once the customer's trouble has ended, is never written. Its own stream of the case seed, so
+// the cause's records are the same without it.
 function causeMessages(world, cause) {
   if (!cause) return [];
   const v = world.version, m = v.messages, bank = m.bank[cause.kind], noticed = NOTICED[cause.kind];
@@ -132,7 +176,8 @@ function causeMessages(world, cause) {
     const order = world.orders[wooId - v.first_order_id];
     if (rng() * 100 >= m.cause_write_pct) continue;
     const at = noticed(order) + Math.round(lo * (hi / lo) ** rng()), template = bank[Math.floor(rng() * bank.length)];
-    if (at < world.ends_at) out.push(writeMessage(v, world.seed, `${cause.kind}|${wooId}`, order, at, template, rng));
+    const until = Math.min(world.ends_at, SETTLED[cause.kind]?.(order) ?? Infinity);
+    if (at < until) out.push(writeMessage(v, world.seed, `${cause.kind}|${wooId}`, order, at, template, rng));
   }
   return out;
 }
@@ -187,8 +232,8 @@ const dip = m => ({ now: m.now, dip_paise: m.dipPaise, comparison_paise: m.compa
 // The trigger freezes "now" at the first crossing from `from` (default: the cause's start, else the decoy's); a case
 // that never crosses fails `no_dip`. Then the same seed is built without the cause, which must not cross at that
 // "now", and without the decoy, which must cross first at the same "now" with the same figures and the same store
-// revenue in every hour. A decoy's symptom must be visible by "now" (`shown_by`, from its injector).
-// `build` is replaceable so a test can plant a bad decoy.
+// revenue in every hour. A decoy's symptom must be visible by "now" (`shown_by`, from its injector). A cause that
+// heals must not have healed by "now" (`dip_after_heal`). `build` is replaceable so a test can plant a bad decoy.
 export function counterfactualCheck(spec, { rows, from, build = buildCase } = {}) {
   const start = from ?? spec.cause?.starts_at ?? spec.decoy?.starts_at;
   requireThat(Number.isInteger(start), 'counterfactual: a cause, a decoy or `from` gives where the trigger starts');
@@ -196,6 +241,9 @@ export function counterfactualCheck(spec, { rows, from, build = buildCase } = {}
   let now;
   try { now = freezeNow(world, start); } catch { return { now: null, failures: ['no_dip'], pass: false }; }
   const result = { now, with_both: dip(measure(world, now)), failures: [] };
+  // A cause that heals must still be under way at "now". After it heals, a crossing is the echo of its catch-up in
+  // the comparison week: the cause made it, but the agent could no longer see the cause.
+  if (world.injection?.cause?.healed_at <= now) result.failures.push('dip_after_heal');
   if (spec.cause) {
     result.without_cause = dip(measure(build({ ...spec, cause: null, rows }), now));
     if (result.without_cause.crosses) result.failures.push('no_cause_still_dips');
