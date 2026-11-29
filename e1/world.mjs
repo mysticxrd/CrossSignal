@@ -17,6 +17,11 @@ const freeze = value => {
   return value;
 };
 
+// Every cause that turns on the webhook: the share of payments, by method, whose customer never comes back to the
+// browser (a UPI app most often leaves it behind), so only the webhook reaches the store. The plugin's cron job acts
+// on a delivery store.plugin_cron_s later.
+const WEBHOOK_ONLY = { webhook_only_pct: [['upi', 55], ['card', 25], ['netbanking', 35], ['wallet', 35]] };
+
 export const WORLD_VERSION = freeze({
   // 2: the trigger's drop and re-arm settings joined the version (ticket 04).
   // 3: Razorpay order ids, capture settings and the webhook (ticket 08).
@@ -28,7 +33,8 @@ export const WORLD_VERSION = freeze({
   //    decoys, the first being #664 (ticket 05e).
   // 9: the plugin repository's issues, which search_plugin_issues serves (ticket 09 part 2).
   // 10: late authorization, a payment's failed attempt, and a 12-minute auto-capture timeout (ticket 05b).
-  id: 'e1-world-10',
+  // 11: the webhook disabled or delayed, and the delivery attempts they make (ticket 05c).
+  id: 'e1-world-11',
   // `funnel` maps ga4_run_report's metric names to GA4 CSV columns. The CSV counts sessions that began checkout, not
   // events, so checkouts is that session count. Its add-to-cart column is empty on 18 of the 42 days, so it is left out.
   ga4: { from: '2020-11-02', to: '2020-12-13', orders: 'transaction_ids', revenue: 'revenue_usd',
@@ -130,13 +136,9 @@ export const WORLD_VERSION = freeze({
   causes: {
     // razorpay-woocommerce issue #670: on 4.8.8 with Payment Action "Authorize", payments stay authorized, and an
     // order whose payment reaches the store only through the webhook is marked Failed by the webhook's cron job; an
-    // order the browser callback reaches is marked paid. webhook_only_pct: the share of payments, by method, whose
-    // customer never comes back to the browser (a UPI app most often leaves it behind). The merchant captures the
-    // paid orders from the dashboard when packing them; the Failed ones are never packed, so Razorpay refunds them
-    // when the capture window ends.
-    plugin_670: { plugin_version: '4.8.8', payment_action: 'authorize',
-      webhook_only_pct: [['upi', 55], ['card', 25], ['netbanking', 35], ['wallet', 35]],
-      merchant_capture_s: [7200, 93600] },
+    // order the browser callback reaches is marked paid. The merchant captures the paid orders from the dashboard
+    // when packing them; the Failed ones are never packed, so Razorpay refunds them when the capture window ends.
+    plugin_670: { plugin_version: '4.8.8', payment_action: 'authorize', ...WEBHOOK_ONLY, merchant_capture_s: [7200, 93600] },
     // Late authorization, as Razorpay's docs describe it, with no plugin fault: the bank does not answer, Razorpay
     // marks the payment failed after 10 minutes, the checkout tells the store, which marks the order Failed, and
     // Razorpay's polling finds the payment successful minutes to hours later, when it turns authorized. late_pct is
@@ -150,6 +152,19 @@ export const WORLD_VERSION = freeze({
       bank_timeout_s: 600, callback_s: [2, 30], authorized_after_s: [300, 21600],
       error: { code: 'BAD_REQUEST_ERROR', description: 'Payment was not completed on time.', source: 'customer',
         step: 'payment_authentication', reason: 'payment_timed_out' } },
+    // The webhook disabled (Razorpay's webhook docs, tests/fixtures/razorpay-docs.json): from the cause's start a
+    // security rule on the store answers Razorpay's webhook POSTs 403, while the customer's browser still gets
+    // through. Razorpay retries each failed delivery with exponential backoff (the docs give no intervals; these
+    // double from 5 minutes) for 24 h from the event, and once failures have run 24 h from the first it disables the
+    // webhook and sends nothing more. Payments still auto-capture; an order only the webhook would have marked paid
+    // stays Pending payment.
+    webhook_disabled: { ...WEBHOOK_ONLY, response_code: 403, disable_after_s: 86400,
+      retry_after_s: [0, 300, 900, 2100, 4500, 9300, 18900, 38100, 76500] },
+    // The webhook delayed: from the cause's start Razorpay's webhook sender stalls for stall_s, then sends the
+    // backlog oldest first, catching up at drain_s_per_hour (an hour of backlog goes out in that many seconds). Each
+    // delivery is answered 200 on its first attempt, so the orders only the webhook marks paid turn paid hours late,
+    // and the dip heals once the backlog has gone.
+    webhook_delayed: { ...WEBHOOK_ONLY, stall_s: [86400, 115200], drain_s_per_hour: 300 },
   },
   decoys: {
     // razorpay-woocommerce issue #664 (reported on 4.8.7): a refund.created that arrives before the plugin's cron has

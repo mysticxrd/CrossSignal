@@ -15,15 +15,15 @@ const byTime = (a, b) => a.at - b.at || a.woo_id - b.woo_id || a.k - b.k;
 const notesOf = order => [{ at: order.created_at, note: `Razorpay OrderId: ${order.payment.order_id}` },
   ...(order.notes ?? []).map(n => ({ at: n.created_at, note: n.note }))].map((n, k) => ({ woo_id: order.woo_id, k, ...n }));
 
-// The order's status as of now: the latest of its changes so far (paid: processing; a cause's failed_at, as #670's
-// cron job writes it: failed), else pending. A status the store cannot place in time is refused, so a new cause
-// that sets one must add its time here first.
-const TIMED = { processing: 'paid_at', failed: 'failed_at' };
+// The order's status as of now: the latest of its changes so far (placed: pending; paid: processing; a cause's
+// failed_at, as #670's cron job writes it: failed). An order the webhook never reaches keeps status pending. A
+// status the store cannot place in time is refused, so a new cause that sets one must add its time here first.
+const TIMED = { pending: 'created_at', processing: 'paid_at', failed: 'failed_at' };
 function stateAt(order, now) {
   if (!Object.hasOwn(TIMED, order.status)) throw new Error(`store: order ${order.woo_id} has status ${order.status}, which has no time`);
   const changes = Object.entries(TIMED).filter(([, field]) => order[field] !== undefined && order[field] <= now)
     .map(([status, field]) => ({ status, modified_at: order[field] })).sort((a, b) => a.modified_at - b.modified_at);
-  return changes.at(-1) ?? { status: 'pending', modified_at: order.created_at };
+  return changes.at(-1);
 }
 
 // The plugin a cause or decoy installs a version of, by its kind; #670's installs Razorpay 4.8.8 when it starts.

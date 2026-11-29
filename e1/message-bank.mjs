@@ -9,6 +9,23 @@
 // `background` is what every store hears (delivery, sizes, invoices, coupons), a few vague ones included. Each cause
 // family has its own bank, keyed by the cause's kind in e1/case.mjs; a new cause adds its bank here and the time its
 // customers notice in case.mjs NOTICED.
+
+// The webhook disabled or delayed (ticket 05c): a customer who paid in the UPI app and never came back to the browser
+// sees the money debited and no confirmation, and the order, if they look, at Pending payment. Both causes look the
+// same from the customer's side, so they share one bank, and a message never tells the agent which of the two it is.
+const WEBHOOK_UNHEARD = [
+  'Paid Rs {amount} by {method} for order #{order}, amount debited, but no confirmation mail yet.',
+  'Order #{order} still says pending payment but the money has gone from my account.',
+  'Payment ho gaya, paise kat gaye, par order abhi bhi pending dikha raha hai.',
+  'Did my order go through? Paid by {method}, no SMS or email from you.',
+  'Order {order} ka confirmation nahi aaya. {method} se pay kiya tha.',
+  'My account page shows order #{order} as pending payment. I already paid Rs {amount}, should I pay again?',
+  'Paise cut gaye but order confirm nahi hua. Dobara pay karun kya?',
+  'Is my order #{order} confirmed? My bank says the payment of Rs {amount} was successful.',
+  'hello? paid but nothing from your side',
+  'Amount deducted, order pending. Please check asap.',
+];
+
 export const MESSAGE_BANK = {
   // Background texts by when a customer writes them: `any` time after ordering, `waiting` once the order is
   // waiting_days old, `delivered` once it was paid delivered_days ago (WORLD_VERSION.messages), so a parcel never
@@ -70,4 +87,6 @@ export const MESSAGE_BANK = {
     'Paisa gaya, order failed dikha raha hai. Order {order}',
     'Payment failed but money deducted, pls refund or confirm order.',
   ],
+  webhook_disabled: WEBHOOK_UNHEARD,
+  webhook_delayed: WEBHOOK_UNHEARD,
 };

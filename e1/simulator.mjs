@@ -11,6 +11,7 @@ import { asBackend } from './backend.mjs';
 import { canonicalJson } from './canonical.mjs';
 import { cutTornTail, readAll, writeAll } from './durable.mjs';
 import { openStore } from './store.mjs';
+import { paymentEvents, webhookTimeline } from './webhook.mjs';
 import { razorpayId, worldHash } from './world.mjs';
 
 const JOURNAL = /\.sim\.jsonl$/;
@@ -166,19 +167,16 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
   // the whole world. A refund or a delivery follows its payment, so only the window's end can cut those.
   const visiblePayments = (now, last = now) => [...payments.values()]
     .filter(p => p.created_at <= Math.min(now, last ?? now)).map(p => asOf(p, now));
-  // The webhook log: one delivery per subscribed event, answered 200 on the first attempt in the baseline world.
-  // payment.authorized carries the payment, when it is authorized (a late authorization's comes after its failure),
-  // order.paid the Razorpay order, refund.created the refund (one each).
-  const deliveries = (now, last) => orders.filter(order => order.payment.created_at <= Math.min(now, last ?? now)).flatMap(order => {
-    const payment = asOf(order.payment, now);
-    const events = [['payment.authorized', order.payment.authorized_at ?? payment.created_at, payment.id],
-      ['order.paid', payment.captured_at, payment.order_id],
-      ...(payment.refunds ?? []).map(refund => ['refund.created', refund.created_at, refund.id])];
-    return events.filter(([event, at]) => at !== undefined && at <= now && version.webhook.events.includes(event)).map(([event, at, entity_id]) => ({
+  // The webhook log: one delivery per subscribed event that has had an attempt by now, with its attempts so far
+  // (e1/webhook.mjs). In the baseline world each is answered 200 on the first attempt, at once. The events are read
+  // from the stored payment, hidden days included, and an attempt after now is cut, so a capture or refund still
+  // ahead has no row yet.
+  const hook = webhookTimeline(version, injection);
+  const deliveries = (now, last) => orders.filter(order => order.payment.created_at <= Math.min(now, last ?? now)).flatMap(order =>
+    paymentEvents(version, order.payment).map(([event, at, entity_id]) => ({
       id: razorpayId(version.id, seed, `${order.index}|${event}|${entity_id}`, 'evt'), event, entity_id, created_at: at,
-      attempts: [{ at, response_code: 200 }],
-    }));
-  });
+      attempts: hook.attempts(at).filter(attempt => attempt.at <= now),
+    })).filter(delivery => delivery.attempts.length > 0));
   const ok = body => ({ ok: true, http: 200, body: structuredClone(body) });
 
   const backend = asBackend({
@@ -197,7 +195,7 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
     },
     fetchAllRefunds: query => collection(visiblePayments(clock(), query?.to)
       .flatMap(p => (p.refunds ?? []).map(refund => ({ ...refund, payment_id: p.id }))), query),
-    fetchWebhook: () => ok(version.webhook),
+    fetchWebhook: () => ok({ ...version.webhook, active: hook.enabledAt(clock()) }),
     fetchWebhookDeliveries: query => collection(deliveries(clock(), query?.to), query),
     fetchCaptureSettings: () => ok(version.capture),
     wcListOrders: query => store.listOrders(query, clock()),
