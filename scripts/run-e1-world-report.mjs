@@ -1,6 +1,7 @@
 // Writes reports/e1/world.md, the baseline world's report: its version, hash and size, and the trigger's crossing
 // windows with their distinct count (ticket 04, Fix F2). Later world gates (ticket 06's counterfactual) add sections.
-// `--check` compares the committed report byte for byte instead of writing it.
+// It also writes tests/fixtures/e1-trigger/baseline-crossings.json, the crossing hours the trigger test pins, so a
+// world-version bump regenerates both with one command. `--check` compares both byte for byte instead of writing.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,7 @@ import { buildWorld, possibleNows } from '../e1/world.mjs';
 import { crossingHours, crossingWindows, gapPct, measure } from '../e1/trigger.mjs';
 
 export const reportPath = new URL('../reports/e1/world.md', import.meta.url);
+export const crossingsPath = new URL('../tests/fixtures/e1-trigger/baseline-crossings.json', import.meta.url);
 export const MIN_WINDOWS = 6; // section 8 decision 1: fewer, and the README must say no-cause cases share windows
 // Each case world has its own seed, and the seed places orders within each GA4 day, so the gate counts windows on
 // a fixed sample of seeds and takes the fewest. Case seeds come with ticket 06; these stand in for them.
@@ -15,6 +17,16 @@ export const SWEEP_SEEDS = Object.freeze(['baseline', ...Array.from({ length: 19
 
 const ist = (t, offset) => new Date((t + offset) * 1000).toISOString().slice(0, 16).replace('T', ' ');
 const overlaps = (w, sales) => sales.some(sale => w.from < sale.ends_at && w.to > sale.starts_at);
+
+// The fixture tests/e1-trigger.test.mjs reads: each crossing window's hours in IST, one window per line.
+export function renderCrossingsFixture(world = buildWorld({ seed: 'baseline' })) {
+  const at = t => ist(t, world.version.utc_offset_s);
+  const windows = crossingWindows(world).map(w => `    ${JSON.stringify(w.hours.map(at)).replaceAll('","', '", "')}`);
+  return ['{',
+    `  "note": "Every hour the baseline's trigger crosses (IST), grouped into distinct windows; tests/e1-trigger.test.mjs recomputes it.",`,
+    `  "world_version": ${JSON.stringify(world.version.id)},`, `  "seed": ${JSON.stringify(world.seed)},`,
+    `  "world_hash": ${JSON.stringify(world.hash)},`, '  "windows": [', windows.join(',\n'), '  ]', '}', ''].join('\n');
+}
 
 export function renderWorldReport(world = buildWorld({ seed: 'baseline' }), sweep = SWEEP_SEEDS) {
   const v = world.version, at = t => ist(t, v.utc_offset_s), nows = possibleNows(world);
@@ -46,14 +58,18 @@ export function renderWorldReport(world = buildWorld({ seed: 'baseline' }), swee
     '| Window | Opens (IST) | Crossing hours | Gap at opening | Re-arms (IST) | Sale week in |',
     '|---|---|---|---|---|---|', ...rows, '', ...censored,
     'The windows are public by construction: anyone with the committed GA4 CSV can recompute them. Development and held-out no-cause cases use disjoint windows (section 8 decision 7). The crossing hours are pinned in `tests/fixtures/e1-trigger/baseline-crossings.json`.', '',
-    'Run `node scripts/run-e1-world-report.mjs` to regenerate; add `--check` to verify the committed report byte for byte.', '',
+    'Run `node scripts/run-e1-world-report.mjs` to regenerate this report and the fixture; add `--check` to verify both byte for byte.', '',
   ].join('\n');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const report = renderWorldReport();
+  const world = buildWorld({ seed: 'baseline' });
+  const files = [[reportPath, renderWorldReport(world)], [crossingsPath, renderCrossingsFixture(world)]];
   if (process.argv.includes('--check')) {
-    if (readFileSync(reportPath, 'utf8') !== report) throw new Error('Committed E1 world report differs; regenerate it');
-    console.log('E1 world report matches.');
-  } else { mkdirSync(new URL('.', reportPath), { recursive: true }); writeFileSync(reportPath, report); console.log(fileURLToPath(reportPath)); }
+    const stale = files.filter(([path, text]) => readFileSync(path, 'utf8') !== text).map(([path]) => fileURLToPath(path));
+    if (stale.length) throw new Error(`Committed E1 world files differ; regenerate them: ${stale.join(', ')}`);
+    console.log('E1 world report and crossings fixture match.');
+  } else {
+    for (const [path, text] of files) { mkdirSync(new URL('.', path), { recursive: true }); writeFileSync(path, text); console.log(fileURLToPath(path)); }
+  }
 }

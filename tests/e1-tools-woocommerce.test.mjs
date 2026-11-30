@@ -118,8 +118,11 @@ test('X-WP-Total is given and counts only what exists as of now; Razorpay lists 
   const statuses = async () => (await walk(call, { after: at(NOW - HOUR), before: at(NOW) })).flatMap(p => p.result.map(r => [r.id, r.status]));
   assert.ok((await statuses()).every(([, status]) => status === 'processing'), 'every order placed by then is paid');
   clock.now = NOW;
-  assert.deepEqual((await statuses()).filter(([, status]) => status === 'pending'), [[lastBefore.woo_id, 'pending']],
-    'the order paid after now is still pending');
+  // Every order placed in the last hour but paid after now is pending: the planted one, and any the draw placed
+  // within a checkout time of now.
+  const paidLater = visible(NOW - HOUR, NOW).filter(o => o.paid_at > NOW).map(o => [o.woo_id, 'pending']);
+  assert.ok(paidLater.some(([id]) => id === lastBefore.woo_id));
+  assert.deepEqual((await statuses()).filter(([, status]) => status === 'pending'), paidLater, 'the orders paid after now are still pending');
   const razorpay = await call('fetch_all_payments', { from: NOW - DAY, to: NOW, cursor: null });
   assert.equal(razorpay.headers, undefined);
   assert.equal(JSON.stringify(razorpay).includes('X-WP'), false);

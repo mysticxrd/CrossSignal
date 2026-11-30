@@ -71,7 +71,15 @@ test('a decoy comes from its cause\'s list, starts within 48 h of it, and its re
   for (const off of [-2 * DAY - 1, -2 * HOUR + 1, 0, 2 * DAY]) {
     assert.throws(() => buildCase({ ...spec, decoy: { ...spec.decoy, starts_at: START + off }, rows }), /refund_664 on plugin_670 starts -48 h to -2 h/);
   }
-  for (const off of [-2 * DAY, -2 * HOUR]) assert.equal(buildCase({ ...spec, decoy: { ...spec.decoy, starts_at: START + off }, rows }).injection.decoy.kind, 'refund_664');
+  // Both edges pass the window rule. At -2 h only the 2 h before #670 hold refundable orders, so a draw may have
+  // too few: the injector then refuses on the count, never on the window.
+  for (const off of [-2 * DAY, -2 * HOUR]) {
+    try {
+      assert.equal(buildCase({ ...spec, decoy: { ...spec.decoy, starts_at: START + off }, rows }).injection.decoy.kind, 'refund_664');
+    } catch (error) {
+      assert.match(error.message, /refund_664 finds fewer than 2 orders to refund in its span/, `${off / HOUR} h`);
+    }
+  }
   assert.throws(() => buildCase({ ...spec, decoy: { kind: 'refund_664' }, rows }), /must start where the trigger can still fire, in whole seconds/);
   assert.ok(Object.isFrozen(DECOYS_FOR.plugin_670) && Object.isFrozen(DECOYS_FOR.plugin_670.refund_664));
 
