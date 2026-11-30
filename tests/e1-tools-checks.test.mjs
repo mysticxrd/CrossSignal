@@ -133,6 +133,8 @@ test('the verdict lint fails a cause name or a judgement word, and passes tool n
   assert.ok(scanForVerdicts({ rows: [{ outage_count: 3 }] }).length > 0, 'a key is read too');
   assert.ok(scanForVerdicts({ note: 'Matches issue #670.' }).length > 0);
   assert.deepEqual(scanForVerdicts({ note: 'Call late_authorizations again.', inr: 670 }, { toolNames: NAMES }), []);
+  assert.deepEqual(scanForVerdicts({ note: 'No order 670 exists as of now (2026-11-18 23:00:00 IST).' }), [], 'an order number is not an issue');
+  assert.ok(scanForVerdicts({ error: { description: 'likely an outage' } }).length > 0, 'an error is read too');
   for (const [key, template] of Object.entries(NOTES)) assert.deepEqual(scanForVerdicts(template), [], key);
 
   const planted = defineTool({ name: 'planted', description: 'A check that judges.', authored: true,

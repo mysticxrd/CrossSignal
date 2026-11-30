@@ -187,7 +187,7 @@ const deepFreeze = value => {
   return value;
 };
 // `authored`: the whole result is written by code, not copied from a record (the checks), so the verdict lint reads
-// all of it; for every other tool it reads the note, which code always writes.
+// all of it; for every other tool it reads the note and the error, which code writes or passes on from a refusal.
 export function defineTool({ name, description, schema, handler, authored = false }) {
   requireThat(/^[a-z][a-z0-9_]{0,63}$/.test(name) && typeof description === 'string' && typeof handler === 'function'
     && typeof authored === 'boolean', `tool ${name}: bad definition`);
@@ -218,7 +218,7 @@ export function createToolset(tools) {
       requireThat(resultBytes(envelope) <= RESULT_BYTE_CAP, `${name}: a ${resultBytes(envelope)}-byte result is over the cap`);
       const leaks = scanForLeaks(envelope, { now });
       requireThat(leaks.length === 0, `${name}: leak: ${leaks.join('; ')}`);
-      const verdicts = scanForVerdicts(tool?.authored ? envelope : { note: envelope.note }, { toolNames: [...byName.keys()] });
+      const verdicts = scanForVerdicts(tool?.authored ? envelope : { error: envelope.error, note: envelope.note }, { toolNames: [...byName.keys()] });
       requireThat(verdicts.length === 0, `${name}: verdict: ${verdicts.join('; ')}`);
       return envelope;
     },

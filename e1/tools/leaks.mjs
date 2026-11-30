@@ -38,11 +38,12 @@ export function scanForLeaks(value, { now }) {
   return findings;
 }
 
-// The verdict lint (section 3 decision 3, ticket 10a): text code writes (every note, and the whole result of a check)
-// names no cause and passes no judgement, so a tool cannot do the agent's reasoning in words. Record text (issues,
-// messages, order notes) is not linted: GitHub's #670 really says "bug". Tool names are cut out first, since
-// late_authorizations holds a cause's name; ids too, as in the leak scan. Numbers are not read, so 670 rupees pass.
-const VERDICT = /anomal|outage|\bbugs?\b|incident|root.?cause|\bcaus(e|es|ed)\b|culprit|suspicious|abnormal|unusual|broken|\blikely\b|probabl|(^|[^\w])(670|664)\b|late.?authori[sz]|webhook.?(disabl|delay)|traffic.?drop|plugin.?(bug|670)|deploy.?break/i;
+// The verdict lint (section 3 decision 3, ticket 10a): text code writes (every note and error, and the whole result of a
+// check) names no cause and passes no judgement, so a tool cannot do the agent's reasoning in words. Record text
+// (issues, messages, order notes) is not linted: GitHub's #670 really says "bug". Tool names are cut out first, since
+// late_authorizations holds a cause's name; ids too, as in the leak scan. An issue is named with its #, so a note
+// echoing order 670, or 670 rupees, passes.
+const VERDICT = /anomal|outage|\bbugs?\b|incident|root.?cause|\bcaus(e|es|ed)\b|culprit|suspicious|abnormal|unusual|broken|\blikely\b|probabl|#\s?(670|664)\b|late.?authori[sz]|webhook.?(disabl|delay)|traffic.?drop|plugin.?(bug|670)|deploy.?break/i;
 
 export function scanForVerdicts(value, { toolNames = [] } = {}) {
   const findings = [];

@@ -61,7 +61,9 @@ function check({ name, description, measure, show = money, zero = ZERO }) {
       if (args.to - args.from >= WEEK) return fail(badRequest('The window must be under 7 days', 'to'), note('check_span', { tool: name, start: 'from', end: 'to' }));
       if (args.from > now) return ok({ window: at, week_before: null, rows: [] }, note('window_future', { ...at, now: ist(now), start: 'from' }));
       const from = args.from, to = Math.min(args.to, now);
-      const first = (await backend.wcListOrders({ after: storeTime(EPOCH), before: storeTime(now), per_page: 1, offset: 0 })).body[0]?.created_at;
+      const oldest = await backend.wcListOrders({ after: storeTime(EPOCH), before: storeTime(now), per_page: 1, offset: 0 });
+      requireThat(oldest.ok, `check: the backend refused an order list: ${oldest.error?.message}`);
+      const first = oldest.body[0]?.created_at;
       const span = { from: ist(from), to: ist(to) };
       const current = await measure(backend, from, to, now);
       const before = first !== undefined && first <= from - WEEK ? await measure(backend, from - WEEK, to - WEEK, now) : null;
@@ -79,7 +81,7 @@ function check({ name, description, measure, show = money, zero = ZERO }) {
 const BANDS = [[600, 'under 10 min'], [3600, '10 to 60 min'], [21600, '1 to 6 h'], [Infinity, 'over 6 h']];
 const band = seconds => BANDS.find(([limit]) => seconds < limit)[1];
 const minutes = seconds => Math.round(seconds / 6) / 10;
-const median = sorted => (sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] : null);
+const median = sorted => (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
 const RAZORPAY_ORDER = /Razorpay OrderId: (order_[0-9A-Za-z]{14})/;
 
 export const CHECK_TOOLS = Object.freeze([
@@ -109,7 +111,9 @@ export const CHECK_TOOLS = Object.freeze([
       const payments = new Map((await drain(backend.fetchAllPayments, from, now)).map(p => [p.order_id, paymentEntity(p)]));
       const records = [];
       for (const order of await orders(backend, from, to)) {
+        // One notes read per order: cheap in memory; a network backend needs another join first.
         const notes = await backend.wcOrderNotes(order.woo_id);
+        requireThat(notes.ok, `check: the backend refused order notes: ${notes.error?.message}`);
         const rzp = notes.body.map(n => RAZORPAY_ORDER.exec(n.note)?.[1]).find(Boolean);
         records.push({ keys: { woocommerce_status: order.status, razorpay_status: payments.get(rzp)?.status ?? 'no payment' }, paise: order.total_paise });
       }

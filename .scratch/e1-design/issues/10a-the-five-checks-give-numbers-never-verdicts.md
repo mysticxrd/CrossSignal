@@ -2,7 +2,7 @@
 
 **Slice of:** 10: Checks, `wait` and the toolset hash
 
-**What to build:** `store_revenue`, `payment_outcomes`, `compare_records`, `late_authorizations` and `webhook_delivery_stats` read the backend for a window of at most 7 days, cut at "now", and for the same window 7 days earlier (spec F9), and answer counts and rupees in rows, with no record ids. The week before is `null` where it starts before the store's first order. A lint in the toolset fails any code-written text (every note and error, and the whole result of a check) that holds a cause name or a judgement word; tool names are cut out first, and record text (issues, messages, order notes) is not linted.
+**What to build:** `store_revenue`, `payment_outcomes`, `compare_records`, `late_authorizations` and `webhook_delivery_stats` read the backend for a window under 7 days, cut at "now", and for the same window 7 days earlier (spec F9), and answer counts and rupees in rows, with no record ids. The week before is `null` where it starts before the store's first order. A lint in the toolset fails any code-written text (every note and error, and the whole result of a check) that holds a cause name or a judgement word; tool names are cut out first, and record text (issues, messages, order notes) is not linted.
 
 **Blocked by:** None (can start immediately).
 
