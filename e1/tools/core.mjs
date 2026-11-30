@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { requireThat } from '../../db/benchmark/contracts.mjs';
 import { canonicalJson } from '../canonical.mjs';
 import { WORLD_VERSION, fromStoreTime } from '../world.mjs';
-import { scanForLeaks } from './leaks.mjs';
+import { scanForLeaks, scanForVerdicts } from './leaks.mjs';
 
 export const PAGE_ROWS = 20;
 // Spec step 3 caps a result at 1.5k tokens; the cap is kept in bytes of the JSON the model is sent. Ticket 02
@@ -39,6 +39,10 @@ export const NOTES = Object.freeze({
   search_query: '{field} must hold up to 256 characters of words, with is:open, is:closed, is:issue or repo:razorpay/razorpay-woocommerce as the only qualifiers and no AND, OR or NOT. Call {tool} again with such a query.',
   cursor_invalid: 'This cursor was not issued for these arguments. Call {tool} again with cursor null, or with the arguments that gave it.',
   unknown_tool: 'There is no such tool. Call one of the listed tools.',
+  // The checks (ticket 10a, spec F9): a window cut at now, beside the same hours 7 days earlier.
+  check: 'Window {from} to {to} IST, cut at now ({now} IST), beside the same hours 7 days earlier; both counted as of now. Counts and rupees only: the list tools give the records.',
+  check_no_history: 'Window {from} to {to} IST, cut at now ({now} IST), counted as of now. The store\'s first order is at {first} IST, so the same hours 7 days earlier are not all on record: week_before is null.',
+  check_span: '{start} to {end} must be under 7 days apart. Call {tool} again with a shorter window.',
 });
 
 export function note(key, vars = {}) {
@@ -182,11 +186,14 @@ const deepFreeze = value => {
   if (value && typeof value === 'object') { Object.values(value).forEach(deepFreeze); Object.freeze(value); }
   return value;
 };
-export function defineTool({ name, description, schema, handler }) {
-  requireThat(/^[a-z][a-z0-9_]{0,63}$/.test(name) && typeof description === 'string' && typeof handler === 'function', `tool ${name}: bad definition`);
+// `authored`: the whole result is written by code, not copied from a record (the checks), so the verdict lint reads
+// all of it; for every other tool it reads the note, which code always writes.
+export function defineTool({ name, description, schema, handler, authored = false }) {
+  requireThat(/^[a-z][a-z0-9_]{0,63}$/.test(name) && typeof description === 'string' && typeof handler === 'function'
+    && typeof authored === 'boolean', `tool ${name}: bad definition`);
   checkStrict(schema, name);
   requireThat(schema.type === 'object', `tool ${name}: arguments must be an object`);
-  return Object.freeze({ name, description, schema: deepFreeze(structuredClone(schema)), handler });
+  return Object.freeze({ name, description, schema: deepFreeze(structuredClone(schema)), handler, authored });
 }
 
 // A backend's not-found refusal, its field renamed to the tool's own argument.
@@ -194,8 +201,9 @@ export const notFoundError = (error, { field, now, ...slots }) => fail({ ...erro
 
 // The in-process registry (section 3 item 12). `call` reads "now" from the backend, the one clock that also decides
 // what the backend answers, validates, runs the handler with { backend, now }, and
-// refuses to hand back a result over the cap or one the leak scanner flags: either throws, which the loop
-// (ticket 15) records as harness_error, a fail, so nothing past either check ever reaches the model.
+// refuses to hand back a result over the cap, one the leak scanner flags, or code-written text the verdict lint flags
+// (ticket 10a): each throws, which the loop (ticket 15) records as harness_error, a fail, so nothing past any of
+// them ever reaches the model.
 export function createToolset(tools) {
   const byName = new Map(tools.map(tool => [tool.name, tool]));
   requireThat(byName.size === tools.length, 'toolset: two tools share a name');
@@ -210,6 +218,8 @@ export function createToolset(tools) {
       requireThat(resultBytes(envelope) <= RESULT_BYTE_CAP, `${name}: a ${resultBytes(envelope)}-byte result is over the cap`);
       const leaks = scanForLeaks(envelope, { now });
       requireThat(leaks.length === 0, `${name}: leak: ${leaks.join('; ')}`);
+      const verdicts = scanForVerdicts(tool?.authored ? envelope : { note: envelope.note }, { toolNames: [...byName.keys()] });
+      requireThat(verdicts.length === 0, `${name}: verdict: ${verdicts.join('; ')}`);
       return envelope;
     },
   });

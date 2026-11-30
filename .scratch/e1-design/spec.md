@@ -126,8 +126,8 @@ ticket. The build order cuts from the bottom (27+), never from 01-20.
 | 07 | A simulator that remembers landed writes | kill after the journal write, before the reply: restart holds the write |
 | 08 | Razorpay and dashboard read tools | doc-fixture shapes; pagination; leak scan |
 | 09 | WooCommerce, GA4, deploy, issue and message tools | `X-WP-Total`; message paging; leak scan |
-| 10 | Checks, `price_orders`, `wait` and the toolset hash | no-cause-words lint; `wait` stops at 7 days; 21 tools |
-| 11 | `propose`: schema, kind of action, rupees | a mixed set fails; pricing formula; asks |
+| 10 | Checks, `wait` and the toolset hash (F9: 10a, 10b) | no-cause-words lint; `wait` stops at 7 days; hash covers every tool |
+| 11 | `propose` and `price_orders`: schema, kind of action, rupees | a mixed set fails; pricing formula; asks; 21 tools |
 | 12 | Grader v1 with oracle, self-test and thin passes | oracle 16/16; planted bad proposals caught; thin flag |
 | 13 | The checklist baseline and the floors | gate 4 with named reasons |
 | 14 | The run log: chain, lock, cardinality | chain verifies; torn last line cut |
@@ -208,3 +208,13 @@ pre-registration hash.
 - **F8, the owner's steps.** Zero data retention on; the word for the probe
   (ticket 02); the 15 Nov Usage-tab figure, which ticket 01's correction
   command settles. None blocks tickets 03-20.
+- **F9, the checks' baseline** (owner, "build", 2026-12-01). Section 3
+  decision 3 compared a check's window with the same window averaged over the
+  prior 3 weeks, but the world holds only 8 days of orders before its first
+  possible "now". A check compares its window with the same window 7 days
+  earlier, as the trigger does (ADR 0008), and gives `week_before: null`
+  where that window starts before the store's first order. Checks give
+  counts and rupees, never record ids. Ticket 10 splits into 10a (checks and
+  the lint) and 10b (`wait`, the case clock and the toolset hash);
+  `price_orders` moves to ticket 11, which shares its pricing, and the
+  toolset reaches 21 tools there. Overrule: `avg-available`.
