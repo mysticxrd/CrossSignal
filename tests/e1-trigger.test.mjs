@@ -4,15 +4,16 @@ import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { crossingHours, crossingWindows, freezeNow, measure, triggerRecord } from '../e1/trigger.mjs';
 import { buildWorld, possibleNows } from '../e1/world.mjs';
-import { MIN_WINDOWS, SWEEP_SEEDS, renderWorldReport, reportPath } from '../scripts/run-e1-world-report.mjs';
+import { MIN_WINDOWS, SWEEP_SEEDS, crossingsPath, renderCrossingsFixture, renderWorldReport, reportPath } from '../scripts/run-e1-world-report.mjs';
 
 const HOUR = 3600, DAY = 86400;
 const rows = loadDaily();
 const world = buildWorld({ seed: 'baseline', rows });
-const fixture = JSON.parse(readFileSync(new URL('./fixtures/e1-trigger/baseline-crossings.json', import.meta.url), 'utf8'));
+const fixture = JSON.parse(readFileSync(crossingsPath, 'utf8'));
 const ist = t => new Date((t + 19800) * 1000).toISOString().slice(0, 16).replace('T', ' ');
 
 test("the baseline's crossing hours match the committed fixture, grouped into distinct windows", () => {
+  assert.equal(readFileSync(crossingsPath, 'utf8'), renderCrossingsFixture(world), 'run node scripts/run-e1-world-report.mjs');
   assert.deepEqual([fixture.world_version, fixture.seed, fixture.world_hash], [world.version.id, world.seed, world.hash]);
   const windows = crossingWindows(world);
   assert.deepEqual(windows.map(w => w.hours.map(ist)), fixture.windows);

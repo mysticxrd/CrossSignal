@@ -149,7 +149,9 @@ test('reads answer as of now: later payments do not exist and later captures hav
   assert.equal(byId.result.status, 'authorized');
   assert.equal(byId.result.captured, false);
   assert.equal(byId.result.amount_refunded, 0);
-  const next = refunded[3].payment;
+  // The first order placed after now: its Razorpay order and payment don't exist yet. The next order in the list
+  // won't do, because a payment comes a random checkout time after its order, so payments need not keep order order.
+  const next = refunded.find(o => o.created_at > p.created_at).payment;
   const missing = await call('fetch_payment', { payment_id: next.id });
   assert.deepEqual(missing.error, { code: 'BAD_REQUEST_ERROR', description: 'The id provided does not exist', field: 'payment_id' });
   assert.match(missing.note, /No payment pay_\w+ exists as of now .*fetch_all_payments/);

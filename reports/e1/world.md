@@ -31,4 +31,4 @@ Window 1 opens at the first possible "now": the trigger may have crossed earlier
 
 The windows are public by construction: anyone with the committed GA4 CSV can recompute them. Development and held-out no-cause cases use disjoint windows (section 8 decision 7). The crossing hours are pinned in `tests/fixtures/e1-trigger/baseline-crossings.json`.
 
-Run `node scripts/run-e1-world-report.mjs` to regenerate; add `--check` to verify the committed report byte for byte.
+Run `node scripts/run-e1-world-report.mjs` to regenerate this report and the fixture; add `--check` to verify both byte for byte.
