@@ -51,7 +51,7 @@ const storeOrders = (sim, from, to) => all(async offset =>
   (await sim.backend.wcListOrders({ after: storeTime(from), before: storeTime(to), per_page: 100, offset })).body);
 
 // What every source says as of now must agree: an order is Processing exactly when it is paid, GA4 counts each day's
-// paid orders and their revenue, every payment auto-captured, and an affected order is paid exactly when one of its
+// paid orders and their revenue, every payment auto-captured unless it failed at payment, and an affected order is paid exactly when one of its
 // deliveries has landed, once the plugin's cron job has acted on it.
 async function sourcesAgree({ world }, sim, now) {
   const orders = await storeOrders(sim, START - DAY, now);
@@ -59,6 +59,10 @@ async function sourcesAgree({ world }, sim, now) {
   const log = await deliveryLog(sim, START - DAY, now);
   for (const order of orders) {
     const built = world.orders.find(o => o.woo_id === order.woo_id), { id, order_id } = built.payment;
+    if (built.payment.status === 'failed') { // a background failure: the webhook cause never touches it
+      assert.equal(order.status, built.failed_at <= now ? 'failed' : 'pending', `${order.woo_id} at ${now}`);
+      continue;
+    }
     assert.equal(order.status, built.paid_at <= now ? 'processing' : 'pending', `${order.woo_id} at ${now}`);
     // The payment follows the order by up to two minutes and auto-captures seconds after it.
     if (built.payment.created_at + 6 <= now) assert.equal((await sim.backend.fetchPayment(id)).body.status, 'captured');

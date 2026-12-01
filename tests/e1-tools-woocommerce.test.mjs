@@ -116,7 +116,9 @@ test('X-WP-Total is given and counts only what exists as of now; Razorpay lists 
   assert.equal(later.headers['X-WP-Total'], visible(NOW - DAY, NOW + 2 * DAY, NOW + 6 * HOUR).length);
   assert.ok(later.headers['X-WP-Total'] > first.headers['X-WP-Total']);
   const statuses = async () => (await walk(call, { after: at(NOW - HOUR), before: at(NOW) })).flatMap(p => p.result.map(r => [r.id, r.status]));
-  assert.ok((await statuses()).every(([, status]) => status === 'processing'), 'every order placed by then is paid');
+  // A background failure's order is Failed once the checkout says so; it may be placed near now, so read it from its record.
+  const failedBy = id => world.orders[id - WORLD_VERSION.first_order_id].failed_at <= NOW + 6 * HOUR;
+  assert.ok((await statuses()).every(([id, status]) => status === (failedBy(id) ? 'failed' : 'processing')), 'every order placed by then is paid or failed at payment');
   clock.now = NOW;
   // Every order placed in the last hour but paid after now is pending: the planted one, and any the draw placed
   // within a checkout time of now.
@@ -200,7 +202,7 @@ test('an order holding all 20 catalog items, every note included, fits the cap',
 test("a case's cause shows in WooCommerce as of now: #670 marks orders failed, with its notes, on plugin 4.8.8", async () => {
   const start = Date.parse('2026-11-18T10:00:00+05:30') / 1000;
   const kase = buildCase({ seed: 'case-670', cause: { kind: 'plugin_670', starts_at: start } });
-  const failed = kase.orders.find(o => o.status === 'failed');
+  const failed = kase.orders.find(o => o.status === 'failed' && o.payment.status !== 'failed');
   const { sim, clock, call } = open(failed.failed_at - 1, kase);
   const read = async () => (await call('wc_get_order', { order_id: failed.woo_id })).result;
   const before = await read();

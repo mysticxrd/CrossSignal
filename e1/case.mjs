@@ -5,7 +5,7 @@
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { freezeNow, measure } from './trigger.mjs';
 import { firstLanded, paymentEvents } from './webhook.mjs';
-import { WORLD_VERSION, backgroundMessages, buildWorld, orderNotes, possibleNows, razorpayId, seededRandom, sortMessages, worldHash, writeMessage } from './world.mjs';
+import { WORLD_VERSION, backgroundMessages, buildWorld, failPayment, orderNotes, possibleNows, razorpayId, seededRandom, sortMessages, worldHash, writeMessage } from './world.mjs';
 
 const DAY = 86400;
 // The trigger's hours run from the world's first IST midnight; IST is 5 h 30 min off UTC, so a unix hour is not one.
@@ -33,8 +33,9 @@ const CAUSES = {
     const v = world.version, c = v.causes.plugin_670, share = new Map(c.webhook_only_pct);
     const affected = [];
     for (const order of world.orders) {
-      // The plugin acts when the payment reaches the store, so the payment's time decides, not the order's.
-      if (order.payment.created_at < starts_at) continue;
+      // The plugin acts when the payment reaches the store, so the payment's time decides, not the order's. A payment
+      // that failed never reaches it.
+      if (order.payment.created_at < starts_at || order.payment.status === 'failed') continue;
       const p = order.payment, viaWebhook = rng() * 100 < share.get(p.method);
       const cron = between(rng, v.store.plugin_cron_s), packed = between(rng, c.merchant_capture_s);
       if (!viaWebhook) { p.captured_at = p.created_at + packed; continue; } // paid by the callback, captured when packed
@@ -54,7 +55,7 @@ const CAUSES = {
     const affected = [];
     for (const order of world.orders) {
       const p = order.payment;
-      if (p.created_at < starts_at) continue;
+      if (p.created_at < starts_at || p.status === 'failed') continue;
       // Every order draws the same three numbers, late or not, so one order's draw never shifts another's.
       const isLate = rng() * 100 < late.get(p.method), callback = between(rng, c.callback_s), after = between(rng, c.authorized_after_s);
       if (!isLate) continue;
@@ -84,6 +85,21 @@ const CAUSES = {
     const healed_at = Math.max(timeline.stalled_until, ...world.orders.filter(o => late.has(o.woo_id)).map(o => o.paid_at));
     return { ...timeline, healed_at, affected_orders: affected };
   },
+  // From the start, for a drawn span, the method's banks decline fail_pct of its payments with the bank's error, and
+  // each order ends Failed as a background failure's does. A payment that failed anyway keeps its own error.
+  upi_outage(world, { starts_at }, rng) {
+    const v = world.version, c = v.causes.upi_outage, f = v.background_failures;
+    const ends_at = starts_at + between(rng, c.span_s), affected = [];
+    for (const order of world.orders) {
+      const p = order.payment;
+      if (p.created_at < starts_at || p.created_at >= ends_at || p.method !== c.method || p.status === 'failed') continue;
+      const fails = rng() * 100 < c.fail_pct, after_s = between(rng, f.failed_after_s), callback_s = between(rng, f.callback_s);
+      if (!fails) continue;
+      failPayment(v, order, { error: c.error, after_s, callback_s });
+      affected.push(order.woo_id);
+    }
+    return { ends_at, affected_orders: affected };
+  },
 };
 
 // The causes a case can inject, for the registries that need one entry per cause (the answer key's rules).
@@ -98,7 +114,7 @@ function webhookOnly(world, cause, rng) {
   const affected = [];
   for (const order of world.orders) {
     const p = order.payment;
-    if (p.created_at < cause.starts_at) continue;
+    if (p.created_at < cause.starts_at || p.status === 'failed') continue;
     const viaWebhook = rng() * 100 < share.get(p.method), cron = between(rng, v.store.plugin_cron_s);
     if (!viaWebhook) continue;
     const landed = firstLanded(v, { cause }, p);
@@ -159,8 +175,9 @@ for (const [cause, decoys] of Object.entries(DECOYS_FOR)) {
 // When an affected customer can first notice a cause, by its kind: a message is written only after it. Each cause
 // has its bank in e1/message-bank.mjs and its time here. Both #670's and a late authorization's customer notice once
 // the order is marked Failed: the checkout tells a late authorization's at once, before the money is authorized. A
-// webhook-only customer notices once the payment goes through and no confirmation follows.
-const NOTICED = { plugin_670: order => order.failed_at, late_authorization: order => order.failed_at,
+// webhook-only customer notices once the payment goes through and no confirmation follows; an outage's, when the
+// checkout says the payment failed.
+const NOTICED = { plugin_670: order => order.failed_at, late_authorization: order => order.failed_at, upi_outage: order => order.failed_at,
   webhook_disabled: order => order.payment.created_at, webhook_delayed: order => order.payment.created_at };
 // When an affected customer's trouble ends by itself, by kind: a delayed order turns paid and its confirmation goes
 // out, so its customer writes nothing from then on.

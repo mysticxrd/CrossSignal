@@ -76,7 +76,7 @@ export function renderWorldReport(world = buildWorld({ seed: 'baseline' }), swee
     `| Seed | \`${world.seed}\` |`,
     `| World hash | \`${world.hash}\` |`,
     `| Days | ${world.days[0].date} to ${world.days.at(-1).date} (GA4 ${v.ga4.from} to ${v.ga4.to}), ${world.days.length} |`,
-    `| Orders | ${world.orders.length} |`,
+    `| Orders | ${world.orders.length}: ${world.orders.filter(o => o.paid_at !== undefined).length} paid, ${world.orders.filter(o => o.status === 'failed').length} failed at payment |`,
     `| Possible "now" hours | ${nows.length}, ${at(nows[0])} to ${at(nows.at(-1))} IST |`, '',
     '## Trigger crossings (Fix F2)', '',
     `The trigger crosses when store revenue paid in the trailing 24 h is at least ${v.trigger_drop_pct}% below the same 24 h ${v.trigger_lookback_days - 1} days earlier, checked every hour on the case clock. A window opens at a crossing and ends when the trailing 24 h is back within ${v.trigger_rearm_pct}% of its comparison; a crossing within 24 h of a window's last crossing hour shares its days and rejoins it.`, '',

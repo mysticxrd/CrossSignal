@@ -6,10 +6,11 @@
 
 // The subscribed events one payment raises, each [event, created_at, entity id]: payment.authorized carries the
 // payment, when it is authorized (a late authorization's comes after its failure), order.paid the Razorpay order,
-// raised when the payment is captured, and refund.created each refund. `payment` is the stored record, hidden days
-// included, so a reader keeps only the events and attempts up to its "now".
+// raised when the payment is captured, and refund.created each refund. A payment that fails for good raises none the
+// webhook subscribes. `payment` is the stored record, hidden days included, so a reader keeps only the events and
+// attempts up to its "now".
 export const paymentEvents = (version, payment) =>
-  [['payment.authorized', payment.authorized_at ?? payment.created_at, payment.id], ['order.paid', payment.captured_at, payment.order_id],
+  [['payment.authorized', payment.authorized_at ?? (payment.status === 'failed' ? undefined : payment.created_at), payment.id], ['order.paid', payment.captured_at, payment.order_id],
     ...(payment.refunds ?? []).map(refund => ['refund.created', refund.created_at, refund.id])]
     .filter(([event, at]) => at !== undefined && version.webhook.events.includes(event));
 // The events that tell the store a payment went through; a refund does not mark an order paid.

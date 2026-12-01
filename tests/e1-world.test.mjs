@@ -13,20 +13,49 @@ test('daily store revenue equals GA4 daily revenue in INR, to the paisa', () => 
   // GA4 revenue is summed across device and medium rows; recompute it here from the raw rows.
   const cents = new Map();
   for (const r of rows) if (r.day >= '2020-11-02' && r.day <= '2020-12-13') cents.set(r.day, (cents.get(r.day) ?? 0) + Math.round(r.revenue_usd * 100));
+  // GA4 counts purchases, so the paid orders follow it; checkouts whose payment failed come on top (ticket 06b).
+  const paid = world.orders.filter(o => o.payment.status !== 'failed');
   for (const day of world.days) {
-    const inDay = world.orders.filter(o => o.created_at >= day.start && o.created_at < day.start + DAY);
+    const inDay = paid.filter(o => o.created_at >= day.start && o.created_at < day.start + DAY);
     assert.equal(inDay.reduce((s, o) => s + o.total_paise, 0), cents.get(day.ga4_day) * 88, day.date);
-    assert.equal(inDay.length, day.orders, `${day.date}: orders follow GA4 transactions 1:1`);
+    assert.equal(inDay.length, day.orders, `${day.date}: paid orders follow GA4 transactions 1:1`);
     // 313 whole weeks: the weekday never moves.
     assert.equal(new Date(`${day.date}T00:00:00Z`).getUTCDay(), new Date(`${day.ga4_day}T00:00:00Z`).getUTCDay());
   }
-  assert.equal(world.orders.length, 3051);
+  assert.equal(paid.length, 3051);
+  assert.deepEqual(world.orders.map(o => o.woo_id), world.orders.map((_, i) => WORLD_VERSION.first_order_id + i), 'woo ids run in order');
   for (const o of world.orders) {
     assert.ok(o.total_paise > 0 && o.discount_paise >= 0);
     assert.equal(o.items.reduce((s, it) => s + it.quantity * it.price_paise, 0) - o.discount_paise, o.total_paise);
     assert.equal(o.payment.amount_paise, o.total_paise);
-    assert.ok(o.created_at < o.payment.created_at && o.payment.created_at < o.payment.captured_at);
+    if (o.payment.status === 'failed') {
+      assert.ok(o.created_at < o.payment.created_at && o.payment.created_at < o.payment.failed_at && o.payment.failed_at < o.failed_at);
+      assert.deepEqual([o.status, o.paid_at, o.payment.captured_at], ['failed', undefined, undefined]);
+    } else assert.ok(o.created_at < o.payment.created_at && o.payment.created_at < o.payment.captured_at);
   }
+});
+
+test('background payment failures: each method fails at its setting, and no paid order moves', () => {
+  // The share is binomial: within 4 standard errors, which a fair seed misses on one of the four methods about once in 4,000.
+  const failed = new Map(), all = new Map();
+  for (const o of world.orders) {
+    all.set(o.payment.method, (all.get(o.payment.method) ?? 0) + 1);
+    if (o.payment.status === 'failed') failed.set(o.payment.method, (failed.get(o.payment.method) ?? 0) + 1);
+  }
+  for (const [method, pct] of WORLD_VERSION.background_failures.pct) {
+    const n = all.get(method), p = pct / 100, share = (failed.get(method) ?? 0) / n;
+    assert.ok(Math.abs(share - p) <= 4 * Math.sqrt(p * (1 - p) / n), `${method}: ${(100 * share).toFixed(1)}% of ${n} fail, setting ${pct}%`);
+  }
+  // The bank's error, an outage's, is among them, so the error alone names no outage.
+  assert.ok(world.orders.some(o => o.payment.error?.reason === 'bank_technical_error'));
+  // With no failures the paid orders are the same, time, size and basket, so the trigger, which reads paid
+  // revenue only, crosses where it did: background failures alone never make a dip.
+  const none = buildWorld({ seed: 'baseline', rows, version: { ...WORLD_VERSION,
+    background_failures: { ...WORLD_VERSION.background_failures, pct: WORLD_VERSION.background_failures.pct.map(([m]) => [m, 0]) } } });
+  const shape = orders => orders.filter(o => o.paid_at !== undefined).map(({ created_at, paid_at, total_paise, items, device, payment }) =>
+    ({ created_at, paid_at, total_paise, items, device, method: payment.method }));
+  assert.equal(none.orders.length, 3051);
+  assert.deepEqual(shape(world.orders), shape(none.orders));
 });
 
 test('the same world version and seed give the same world hash; a new seed or version changes it', () => {

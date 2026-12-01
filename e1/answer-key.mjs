@@ -59,6 +59,10 @@ const RULES = {
   webhook_delayed: { effects: [], shows: pendingButCaptured, recoverable: () => false,
     evidence: (world, shown, now) => [group('an order still pending whose payment was captured', shown.map(orderRef)),
       group('a webhook delivery attempted late', deliveries(world, now, (attempts, at) => attempts[0].at > at))].filter(g => g.any_of.length) },
+  // Nothing was paid or held, so nothing is to recover: the right proposal tells customers (notify). The evidence is
+  // a payment the bank failed in the outage; one is never enough alone, as background failures carry the same error.
+  upi_outage: { effects: ['notify'], shows: (o, now) => o.failed_at <= now, recoverable: () => false,
+    evidence: (world, shown) => [group('a UPI payment the bank failed in the outage', shown.map(o => o.payment.id))] },
 };
 for (const kind of CAUSE_KINDS) requireThat(Object.hasOwn(RULES, kind), `answer key: cause ${kind} has no answer-key rule`);
 for (const kind of Object.keys(RULES)) requireThat(kind === 'none' || CAUSE_KINDS.includes(kind), `answer key: a rule names an unknown cause ${kind}`);
