@@ -38,7 +38,8 @@ export const WORLD_VERSION = freeze({
   // 10: late authorization, a payment's failed attempt, and a 12-minute auto-capture timeout (ticket 05b).
   // 11: the webhook disabled or delayed, and the delivery attempts they make (ticket 05c).
   // 12: background payment failures in every world, and a UPI outage (ticket 06b).
-  id: 'e1-world-12',
+  // 13: a traffic drop (ticket 06c).
+  id: 'e1-world-13',
   // `funnel` maps ga4_run_report's metric names to GA4 CSV columns. The CSV counts sessions that began checkout, not
   // events, so checkouts is that session count. Its add-to-cart column is empty on 18 of the 42 days, so it is left out.
   ga4: { from: '2020-11-02', to: '2020-12-13', orders: 'transaction_ids', revenue: 'revenue_usd',
@@ -187,6 +188,11 @@ export const WORLD_VERSION = freeze({
     // bank's error, and the customers give up, so those orders end Failed as a background failure's does. Nothing is
     // held, so nothing can be recovered; the merchant can only tell customers. Other methods go on as before.
     upi_outage: { method: 'upi', fail_pct: 85, span_s: [36000, 57600], error: BANK_ERROR },
+    // A traffic drop: from the cause's start to the world's end, a drawn drop_pct of the store's visitors never
+    // arrive (a paused ad campaign, a lost search ranking), so their checkouts, paid or failed, are never placed and
+    // GA4's sessions and checkouts from then fall by the same share. Payments behave as in the baseline, so the store, Razorpay
+    // and the webhook agree, and nothing is to recover: the merchant can only look at where the traffic went.
+    traffic_drop: { drop_pct: [35, 60] },
   },
   decoys: {
     // razorpay-woocommerce issue #664 (reported on 4.8.7): a refund.created that arrives before the plugin's cron has
@@ -267,6 +273,12 @@ export function customerFor(version, seed, index) {
     phone: `${6 + (h[3] % 4)}${String(h.readUInt32LE(4) % 1e9).padStart(9, '0')}` };
 }
 
+// The share of a day's traffic that has arrived `elapsed` seconds into it, by the hour weights orders are placed by.
+export function dayShare(version, elapsed) {
+  const hours = version.hours, h = Math.floor(elapsed / 3600), weight = hours.reduce((sum, w) => sum + w, 0);
+  return (hours.slice(0, h).reduce((sum, w) => sum + w, 0) + (h < 24 ? hours[h] * (elapsed % 3600) / 3600 : 0)) / weight;
+}
+
 // GA4 date (YYYY-MM-DD) to its 2026 date and the unix second its IST day starts.
 export function shiftDay(ga4Day, version = WORLD_VERSION) {
   const utc = Date.parse(`${ga4Day}T00:00:00Z`) / 1000 + version.shift_days * DAY;
@@ -324,7 +336,10 @@ function basket(rng, total, catalog) {
   return { items, subtotal_paise: subtotal, discount_paise: subtotal - total };
 }
 
-export function buildWorld({ seed, version = WORLD_VERSION, rows } = {}) {
+// `traffic` ({ starts_at, drop_pct, rng }, a traffic drop's, from e1/case.mjs) takes away drop_pct of the checkouts
+// placed from starts_at, before any gets an id, so the orders left are numbered as a store with fewer visitors
+// numbers them. GA4's funnel counts stay GA4's: e1/analytics.mjs cuts them as of the case clock.
+export function buildWorld({ seed, version = WORLD_VERSION, rows, traffic } = {}) {
   requireThat(seed !== undefined && seed !== null && String(seed) !== '', 'ga4 world: a seed is required');
   const rng = seededRandom(version.id, seed), failRng = seededRandom(version.id, seed, 'failures');
   const days = ga4Days(rows, version);
@@ -342,9 +357,11 @@ export function buildWorld({ seed, version = WORLD_VERSION, rows } = {}) {
     // Stable: ties keep draw order, paid drafts first.
     drafts.push(...[...dayOrders, ...failedDrafts(version, failRng, day, dayOrders)].sort((x, y) => x.created_at - y.created_at));
   }
+  // Every draft from the drop's start draws once, lost or not, so one draft's draw never shifts another's.
+  const placed = traffic ? drafts.filter(d => d.created_at < traffic.starts_at || traffic.rng() * 100 >= traffic.drop_pct) : drafts;
   // The WooCommerce order is placed first; its Razorpay payment follows and is auto-captured seconds later, when the
   // browser callback marks the order paid. A failed draft's payment fails instead, and the order with it.
-  const orders = drafts.map(({ pay_s, capture_s, method, failure, ...o }, index) => {
+  const orders = placed.map(({ pay_s, capture_s, method, failure, ...o }, index) => {
     const payment = { id: razorpayId(version.id, seed, index), order_id: razorpayId(version.id, seed, index, 'order'), method,
       amount_paise: o.total_paise, status: 'captured', created_at: o.created_at + pay_s, captured_at: o.created_at + pay_s + capture_s };
     const order = { index, woo_id: version.first_order_id + index, ...o, payment };

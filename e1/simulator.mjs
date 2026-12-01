@@ -107,7 +107,7 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
   const payments = new Map(orders.map(order => [order.payment.id, order.payment]));
   const razorpayOrders = new Map(orders.map(order => [order.payment.order_id, order]));
   const store = openStore({ version, seed, orders, injection });
-  const analytics = openAnalytics({ version, days, orders: structuredClone(world.orders) });
+  const analytics = openAnalytics({ version, days, orders: structuredClone(world.orders), injection });
   const header = { type: 'header', world_version: version.id, seed, world_hash: hash };
 
   closeSync(openSync(journal, 'a'));

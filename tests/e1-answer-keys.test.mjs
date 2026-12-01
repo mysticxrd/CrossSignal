@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
+import { openAnalytics } from '../e1/analytics.mjs';
 import { answerKey, keyHash } from '../e1/answer-key.mjs';
 import { buildCase, counterfactualCheck } from '../e1/case.mjs';
 import { DEVELOPMENT, NO_CAUSE_SPANS, caseSpec } from '../e1/development.mjs';
@@ -75,7 +76,12 @@ test('every decisive-evidence ref is served by the backend at the frozen "now"',
       else if (ref.startsWith('evt_')) assert.ok(deliveries.has(ref), `${id} ${ref}`);
       else if (source === 'order') assert.equal((await b.wcGetOrder(Number(value))).body.status, 'pending', `${id} ${ref}`);
       else if (source === 'deploy') assert.ok(deploys.has(ref), `${id} ${ref}`);
-      else if (source === 'ga4') assert.equal((await b.ga4Daily({ start_date: value, end_date: value })).body.length, 1, `${id} ${ref}`);
+      else if (source === 'ga4') {
+        const query = { start_date: value, end_date: value };
+        const { body } = await b.ga4Daily(query);
+        assert.equal(body.length, 1, `${id} ${ref}`);
+        if (key.cause === 'traffic_drop') assert.deepEqual(body, openAnalytics(world).daily(query, key.now).body, `${id} ${ref}`);
+      }
       else assert.fail(`${id}: unknown ref ${ref}`);
     }
   }

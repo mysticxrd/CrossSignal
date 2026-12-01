@@ -143,7 +143,7 @@ test('the world is never rebuilt from the run log', () => {
     ['e1/simulator.mjs', ['node:fs', 'node:path', '../db/benchmark/contracts.mjs', './analytics.mjs', './backend.mjs', './canonical.mjs', './durable.mjs', './store.mjs', './webhook.mjs', './world.mjs']],
     ['e1/webhook.mjs', []],
     ['e1/store.mjs', ['node:crypto', './world.mjs']],
-    ['e1/analytics.mjs', []],
+    ['e1/analytics.mjs', ['./world.mjs']],
     ['e1/backend.mjs', ['../db/benchmark/contracts.mjs']],
   ]) {
     const source = readFileSync(file, 'utf8');
