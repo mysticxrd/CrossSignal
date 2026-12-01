@@ -102,6 +102,21 @@ export const MESSAGE_BANK = {
     'Could not complete my order, payment failed. Will try later I guess',
     'Is your payment page down? UPI keeps failing',
   ],
+  // A bad deploy: the customer places the order, and then the pay button does nothing, or the payment step spins
+  // or goes blank, so no payment is made and no money leaves. They write that they could not pay, some asking for
+  // another way; none names a deploy or a device, as the customer cannot see why.
+  bad_deploy: [
+    'Clicked Pay for order #{order} and nothing happens. Tried 3 times.',
+    'Your payment page is not opening after I place the order. Order {order}',
+    'Pay button kaam nahi kar raha. Order place ho gaya par payment nahi ho raha.',
+    'Trying to pay by {method} for order #{order}, the page just keeps loading.',
+    'Is there any other way to pay? Checkout is stuck on the payment step.',
+    'Wanted to buy the {item} but payment screen comes blank. Please fix',
+    'Order {order} shows pending payment but I could not pay at all, nothing opens.',
+    'Payment option nahi khul raha, blank screen aa raha hai.',
+    'Checkout broken? Cannot complete payment of Rs {amount}.',
+    'pay button not working',
+  ],
   webhook_disabled: WEBHOOK_UNHEARD,
   webhook_delayed: WEBHOOK_UNHEARD,
 };

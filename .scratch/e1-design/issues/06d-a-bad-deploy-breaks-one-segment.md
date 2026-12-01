@@ -6,8 +6,8 @@
 
 **Blocked by:** 06a: Answer keys for the 12 cases the world builds, and the no-cause window split
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A bad-deploy case crosses the trigger and passes the counterfactual check; its deploy is served by `listDeploys` at "now".
-- [ ] All 16 development keys recompute byte for byte, and every cause has a case that crosses the trigger.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] A bad-deploy case crosses the trigger and passes the counterfactual check; its deploy is served by `listDeploys` at "now".
+- [x] All 16 development keys recompute byte for byte, and every cause has a case that crosses the trigger.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.

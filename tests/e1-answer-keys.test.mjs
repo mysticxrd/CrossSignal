@@ -6,7 +6,7 @@ import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { openAnalytics } from '../e1/analytics.mjs';
 import { answerKey, keyHash } from '../e1/answer-key.mjs';
-import { buildCase, counterfactualCheck } from '../e1/case.mjs';
+import { CAUSE_KINDS, buildCase, counterfactualCheck } from '../e1/case.mjs';
 import { DEVELOPMENT, NO_CAUSE_SPANS, caseSpec } from '../e1/development.mjs';
 import { openSimulator } from '../e1/simulator.mjs';
 import { crossingWindows } from '../e1/trigger.mjs';
@@ -23,6 +23,8 @@ const built = new Map();
 test('each committed case is its draw, passes the counterfactual check, and its key recomputes byte for byte', () => {
   assert.equal(committed.world_version, baseline.version.id, 'run node scripts/run-e1-world-report.mjs');
   assert.deepEqual(committed.cases.map(c => c.id), DEVELOPMENT.map(e => e.id));
+  // Every cause the world can inject has a development case, and so one that crosses the trigger.
+  assert.deepEqual(CAUSE_KINDS.filter(kind => !committed.cases.some(c => c.key.cause === kind)), []);
   for (const [i, c] of committed.cases.entries()) {
     assert.deepEqual(c.spec, caseSpec(DEVELOPMENT[i], c.attempt, nows), `${c.id}: the spec is its draw at attempt ${c.attempt}`);
     assert.equal(c.rejected.length, c.attempt);

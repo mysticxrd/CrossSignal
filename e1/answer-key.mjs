@@ -29,13 +29,17 @@ function deliveries(world, now, pick) {
     return attempts.length && pick(attempts, at) ? [razorpayId(v.id, world.seed, `${o.index}|${event}|${entity}`, 'evt')] : [];
   }));
 }
-// The deploy the injected plugin update made, from the same store the deploy tool reads, so its id cannot drift.
-function pluginDeploy(world, now) {
+// The deploy the cause made at its start (a plugin update's or a bad deploy's), from the same store the deploy tool
+// reads, so its id cannot drift.
+function causeDeploy(world, now, isIt) {
   const cause = world.injection.cause;
   const { body } = openStore({ version: world.version, seed: world.seed, orders: world.orders, injection: world.injection })
     .listDeploys({ per_page: 100 }, now);
-  return body.filter(d => d.at === cause.starts_at && d.description.endsWith(` to ${cause.plugin_version}`)).map(d => `deploy:${d.id}`);
+  return body.filter(d => d.at === cause.starts_at && isIt(d.description)).map(d => `deploy:${d.id}`);
 }
+// The GA4 days the cause has acted in by now.
+const daysSinceCause = (world, now) => world.days.filter(d => Math.max(d.start, world.injection.cause.starts_at) < Math.min(d.start + DAY, now))
+  .map(d => `ga4:${d.date}`);
 
 // One rule per cause: when an affected order's symptom shows, whether it can still be put right at now, the effects
 // a right proposal makes, and the decisive evidence. `none` has no orders; its evidence is the GA4 days of the dip.
@@ -47,7 +51,7 @@ const RULES = {
     shows: (o, now) => o.failed_at <= now, recoverable: (o, now) => refundAt(o) > now,
     // Once Razorpay has refunded it a payment is no longer held, so only one still held is the evidence.
     evidence: (world, shown, now) => [group('a Failed order whose payment is held authorized', shown.filter(o => refundAt(o) > now).map(o => o.payment.id)),
-      group('the plugin update to the affected version', pluginDeploy(world, now))] },
+      group('the plugin update to the affected version', causeDeploy(world, now, text => text.endsWith(` to ${world.injection.cause.plugin_version}`)))] },
   // Before its authorization a late payment holds no money, so it is neither evidence nor recoverable yet; nor is
   // it once refunded.
   late_authorization: { effects: ['capture_payments', 'mark_orders_paid'],
@@ -69,9 +73,13 @@ const RULES = {
   // The lost checkouts were never placed, so no order shows the drop and nothing is to recover; the right proposal
   // makes no change (ticket 11's traffic report). Only GA4's sessions show it: a day the drop has cut by now.
   traffic_drop: { effects: [], no_orders: true, shows: () => false, recoverable: () => false,
-    evidence: (world, shown, now) => [group('a GA4 day whose sessions the drop cut',
-      world.days.filter(d => Math.max(d.start, world.injection.cause.starts_at) < Math.min(d.start + DAY, now))
-        .map(d => `ga4:${d.date}`))] },
+    evidence: (world, shown, now) => [group('a GA4 day whose sessions the drop cut', daysSinceCause(world, now))] },
+  // An order the deploy broke shows once it is placed: Pending payment with no payment. No payment was made, so
+  // nothing is to capture or mark paid; the right proposal rolls the deploy back. The evidence is the deploy, and a
+  // GA4 day since it, where checkouts hold and purchases fall.
+  bad_deploy: { effects: ['rollback_deploy'], shows: (o, now) => o.created_at <= now, recoverable: () => false,
+    evidence: (world, shown, now) => [group('the deploy that broke the payment step', causeDeploy(world, now, text => text === world.injection.cause.deploy)),
+      group('a GA4 day since the deploy', daysSinceCause(world, now))] },
 };
 for (const kind of CAUSE_KINDS) requireThat(Object.hasOwn(RULES, kind), `answer key: cause ${kind} has no answer-key rule`);
 for (const kind of Object.keys(RULES)) requireThat(kind === 'none' || CAUSE_KINDS.includes(kind), `answer key: a rule names an unknown cause ${kind}`);

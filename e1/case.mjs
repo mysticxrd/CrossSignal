@@ -100,6 +100,23 @@ const CAUSES = {
     }
     return { ends_at, affected_orders: affected };
   },
+  // From the start, a code deploy breaks the payment step for one drawn segment: each of its orders whose payment
+  // step comes from then stays Pending payment with no payment, and only its Razorpay order (made when the order is
+  // placed) remains. An order that failed at payment in the baseline is left as it was: it was lost without the
+  // deploy, so it is no part of the deploy's cost. A payment with no created_at exists at no time, so no tool serves it.
+  bad_deploy(world, { starts_at }, rng) {
+    const c = world.version.causes.bad_deploy, { deploy, ...segment } = c.segments[Math.floor(rng() * c.segments.length)];
+    const inSegment = o => Object.entries(segment).every(([field, value]) => (field === 'method' ? o.payment.method : o[field]) === value);
+    const affected = [];
+    for (const order of world.orders) {
+      if (order.payment.created_at < starts_at || order.payment.status === 'failed' || !inSegment(order)) continue;
+      const { id, order_id, method, amount_paise } = order.payment;
+      delete order.paid_at; delete order.failed_at;
+      Object.assign(order, { status: 'pending', notes: [], payment: { id, order_id, method, amount_paise } });
+      affected.push(order.woo_id);
+    }
+    return { deploy, segment, affected_orders: affected };
+  },
   // From the start to the world's end, a drawn share of the checkouts are never placed. No order can show that, so
   // the world is built again from the same seed without them, its later orders numbered as such a store numbers
   // them, and GA4's funnel cut by the same share; payments behave as in the baseline. No order is affected.
@@ -189,6 +206,7 @@ for (const [cause, decoys] of Object.entries(DECOYS_FOR)) {
 const NOTICED = { plugin_670: order => order.failed_at, late_authorization: order => order.failed_at, upi_outage: order => order.failed_at,
   webhook_disabled: order => order.payment.created_at, webhook_delayed: order => order.payment.created_at,
   // A traffic drop's lost visitors never placed an order, so none has anything to write about.
+  bad_deploy: order => order.created_at,
   traffic_drop: null };
 // When an affected customer's trouble ends by itself, by kind: a delayed order turns paid and its confirmation goes
 // out, so its customer writes nothing from then on.
