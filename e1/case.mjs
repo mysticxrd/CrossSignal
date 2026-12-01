@@ -250,20 +250,26 @@ export const FIXES = Object.freeze({ plugin_670: 'update_plugin', webhook_disabl
 
 // From the fix's time each order whose payment step comes then or later is the baseline's again: the cause never
 // reached it. One the decoy took keeps the decoy's records, since the fix does not stop the decoy. Orders before
-// the fix keep what the cause did, and leave the cause's list only if the fix reached them. Returns the fix record.
-function applyFix(world, cause, { effect, at }, rows) {
+// the fix keep what the cause did, even where the cause acts on them after it (#670's cron, say): the payment's time
+// is the cut, one rule for every cause. The cause's list stays as injected, and the fix record names the orders on
+// it the fix reached. update_plugin names the version it installs. enable_webhook may land before Razorpay has
+// disabled the webhook: a trigger can fire while it is still failing, and the fix stands for making its deliveries
+// land again, whatever the webhook's state.
+function applyFix(world, cause, fix, rows) {
+  const { effect, at } = fix;
   requireThat(cause !== null, `case: ${effect} has no cause to stop`);
   requireThat(Object.hasOwn(FIXES, cause.kind) && FIXES[cause.kind] === effect, `case: ${effect} does not stop ${cause.kind}`);
   requireThat(Number.isInteger(at) && at >= cause.starts_at, `case: a fix lands at a whole second, from the cause's start`);
+  requireThat(effect !== 'update_plugin' || (typeof fix.version === 'string' && fix.version !== cause.plugin_version),
+    'case: update_plugin names a version other than the one the cause installed');
   const baseline = buildWorld({ seed: world.seed, version: world.version, rows }).orders;
-  const decoyOrders = new Set(world.injection?.decoy?.affected_orders ?? []), restored = new Set();
+  const decoyOrders = new Set(world.injection?.decoy?.affected_orders ?? []), affected = new Set(cause.affected_orders), restored = [];
   for (const [i, order] of baseline.entries()) {
     if (order.payment.created_at < at || decoyOrders.has(order.woo_id)) continue;
-    if (JSON.stringify(world.orders[i]) !== JSON.stringify(order)) restored.add(order.woo_id);
+    if (affected.has(order.woo_id)) restored.push(order.woo_id);
     world.orders[i] = order;
   }
-  cause.affected_orders = cause.affected_orders.filter(id => !restored.has(id));
-  return { effect, at, restored_orders: [...restored] };
+  return { effect, at, ...(effect === 'update_plugin' ? { version: fix.version } : {}), restored_orders: restored };
 }
 
 // spec: { seed, cause: { kind, starts_at } | null, decoy: { kind, starts_at } | null,
@@ -287,10 +293,20 @@ export function buildCase({ seed, cause = null, decoy = null, fix = null, versio
     'case: a refund on a paid order needs the store to model Refunded first');
   // With neither, the case is the baseline world, hash and all.
   world.injection = injected.cause || injected.decoy ? injected : null;
-  if (fix !== null) { const record = applyFix(world, injected.cause, fix, rows); world.injection.fix = record; }
   // Messages read the orders as the cause left them; the hash is taken after they are in, so it covers them.
-  if (world.injection) world.messages = sortMessages([...backgroundMessages(version, world.seed, world.days, world.orders),
-    ...causeMessages(world, injected.cause)]);
+  const background = () => backgroundMessages(version, world.seed, world.days, world.orders), causeWrote = causeMessages(world, injected.cause);
+  if (world.injection) world.messages = sortMessages([...background(), ...causeWrote]);
+  if (fix !== null) {
+    const before = background().filter(m => m.created_at < fix.at), record = applyFix(world, injected.cause, fix, rows);
+    world.injection.fix = record;
+    // Before the fix the background is the unfixed case's, and from it the store's as fixed (a key already written
+    // before keeps its first message). The cause's are drawn over its whole list as injected, so none shifts; the
+    // customers the fix reached never had the trouble, so theirs go.
+    const reached = new Set(record.restored_orders.map(wooId => razorpayId(version.id, world.seed, `${injected.cause.kind}|${wooId}`, 'msg')));
+    const seen = new Set(before.map(m => m.id));
+    world.messages = sortMessages([...before, ...background().filter(m => m.created_at >= fix.at && !seen.has(m.id)),
+      ...causeWrote.filter(m => !reached.has(m.id))]);
+  }
   world.hash = worldHash(world);
   return world;
 }
@@ -319,7 +335,7 @@ export function counterfactualCheck(spec, { rows, from, build = buildCase } = {}
   // the comparison week: the cause made it, but the agent could no longer see the cause.
   if (world.injection?.cause?.healed_at <= now) result.failures.push('dip_after_heal');
   if (spec.cause) {
-    result.without_cause = dip(measure(build({ ...spec, cause: null, rows }), now));
+    result.without_cause = dip(measure(build({ ...spec, cause: null, fix: null, rows }), now));
     if (result.without_cause.crosses) result.failures.push('no_cause_still_dips');
   }
   if (spec.decoy) {

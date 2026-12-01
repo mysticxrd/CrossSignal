@@ -25,7 +25,7 @@ const group = (what, refs) => ({ what, any_of: [...new Set(refs)] });
 function deliveries(world, now, pick) {
   const v = world.version, hook = webhookTimeline(v, world.injection);
   return world.orders.filter(o => o.payment.created_at <= now).flatMap(o => paymentEvents(v, o.payment).flatMap(([event, at, entity]) => {
-    const attempts = hook.attempts(at).filter(a => a.at <= now);
+    const attempts = hook.attempts(at, o.payment).filter(a => a.at <= now);
     return attempts.length && pick(attempts, at) ? [razorpayId(v.id, world.seed, `${o.index}|${event}|${entity}`, 'evt')] : [];
   }));
 }

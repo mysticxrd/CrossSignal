@@ -32,7 +32,10 @@ function injectedUpdates(injection, plugin) {
   return [injection?.cause, injection?.decoy].filter(i => i?.plugin_version !== undefined).filter(i => {
     if (!Object.hasOwn(INSTALLS, i.kind)) throw new Error(`store: ${i.kind} installs a plugin version but names no plugin`);
     return INSTALLS[i.kind] === plugin;
-  }).map(i => ({ at: i.starts_at, version: i.plugin_version }));
+  }).map(i => ({ at: i.starts_at, version: i.plugin_version }))
+    // A fix that updates the plugin installs the version it names, over the cause's.
+    .concat(injection?.fix?.effect === 'update_plugin' && INSTALLS[injection.cause.kind] === plugin
+      ? [{ at: injection.fix.at, version: injection.fix.version }] : []);
 }
 
 // GitHub's lexical issue search, cut to what search_plugin_issues takes: words, which must each begin a word of the
@@ -68,6 +71,8 @@ export function openStore({ version, seed, orders, injection = null }) {
     description: `Update ${p.plugin.split('/')[0]} from ${i === 0 ? p.version : p.updates[i - 1].version} to ${u.version}` })));
   // A cause that is a code deploy (a bad deploy's) adds its own, at its start.
   const causeDeploys = [injection?.cause, injection?.decoy].filter(i => i?.deploy !== undefined).map(i => ({ at: i.starts_at, description: i.deploy }));
+  // A fix that rolls the bad deploy back is a deploy of its own, when it lands.
+  if (injection?.fix?.effect === 'rollback_deploy') causeDeploys.push({ at: injection.fix.at, description: `Roll back: ${injection.cause.deploy}` });
   const deploys = [...store.deploys.map(d => ({ at: fromStoreTime(d.at, version.utc_offset_s), description: d.description })), ...pluginDeploys, ...causeDeploys]
     .sort((a, b) => a.at - b.at || (a.description < b.description ? -1 : a.description > b.description ? 1 : 0))
     .map((d, i) => ({ id: store.first_deploy_id + i, ...d,
