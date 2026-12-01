@@ -18,7 +18,7 @@ const segments = WORLD_VERSION.causes.bad_deploy.segments;
 const caseOf = ({ seed, cause, decoy }, over = {}) => buildCase({ seed, cause, decoy, rows, ...over });
 const inSegment = (o, segment) => Object.entries(segment).every(([field, value]) => (field === 'method' ? o.payment.method : o[field]) === value);
 
-test('the deploy breaks the payment step for its segment from its start, and leaves every other order as it was', () => {
+test('the deploy breaks each payment step in its segment from its start, and leaves every other order, and a baseline failure, as it was', () => {
   assert.equal(cases.length, 1);
   for (const { id, spec } of cases) {
     const kase = caseOf(spec), plain = caseOf(spec, { cause: null });
@@ -27,7 +27,8 @@ test('the deploy breaks the payment step for its segment from its start, and lea
     const hit = new Set(affected_orders);
     for (const [i, o] of kase.orders.entries()) {
       const before = plain.orders[i];
-      assert.equal(hit.has(o.woo_id), o.created_at >= starts_at && inSegment(before, segment), `${id}: ${o.woo_id}`);
+      const brokeBy = before.payment.created_at >= starts_at && before.payment.status !== 'failed' && inSegment(before, segment);
+      assert.equal(hit.has(o.woo_id), brokeBy, `${id}: ${o.woo_id}`);
       if (!hit.has(o.woo_id)) { assert.deepEqual(o, before, `${id}: order ${o.woo_id} is as it was`); continue; }
       // Placed, with its Razorpay order, and never paid: no payment was ever created.
       assert.deepEqual([o.status, o.paid_at, o.failed_at, o.notes], ['pending', undefined, undefined, []], `${id}: ${o.woo_id}`);

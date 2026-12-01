@@ -54,6 +54,6 @@ The windows are public by construction: anyone with the committed GA4 CSV can re
 | dev-13 | upi_outage |  | 2026-11-21 23:00 | 19 | ₹1,98,855 | ₹0 |  | 0 | `f27accd8926f` |
 | dev-14 | upi_outage |  | 2026-11-29 11:00 | 28 | ₹2,08,272 | ₹0 |  | 0 | `3083a0f0fa42` |
 | dev-15 | traffic_drop |  | 2026-11-24 17:00 | 0 | ₹0 | ₹0 |  | 0 | `81469e9e997f` |
-| dev-16 | bad_deploy |  | 2026-11-18 00:00 | 57 | ₹3,12,029 | ₹0 |  | 0 | `66becb20d914` |
+| dev-16 | bad_deploy |  | 2026-11-18 00:00 | 52 | ₹2,84,458 | ₹0 |  | 0 | `a6a2d995ea6e` |
 
 Run `node scripts/run-e1-world-report.mjs` to regenerate this report, the fixture and the development keys; add `--check` to verify all three byte for byte.
