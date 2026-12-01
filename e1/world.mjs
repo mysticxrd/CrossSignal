@@ -20,6 +20,9 @@ const freeze = value => {
 // Every cause that turns on the webhook: the share of payments, by method, whose customer never comes back to the
 // browser (a UPI app most often leaves it behind), so only the webhook reaches the store. The plugin's cron job acts
 // on a delivery store.plugin_cron_s later.
+// Razorpay's error when the issuing bank or UPI's switch fails the payment: a background failure's or an outage's.
+const BANK_ERROR = { code: 'BAD_REQUEST_ERROR', description: 'Payment failed due to a technical error at the bank', source: 'bank',
+  step: 'payment_authorization', reason: 'bank_technical_error' };
 const WEBHOOK_ONLY = { webhook_only_pct: [['upi', 55], ['card', 25], ['netbanking', 35], ['wallet', 35]] };
 
 export const WORLD_VERSION = freeze({
@@ -34,7 +37,8 @@ export const WORLD_VERSION = freeze({
   // 9: the plugin repository's issues, which search_plugin_issues serves (ticket 09 part 2).
   // 10: late authorization, a payment's failed attempt, and a 12-minute auto-capture timeout (ticket 05b).
   // 11: the webhook disabled or delayed, and the delivery attempts they make (ticket 05c).
-  id: 'e1-world-11',
+  // 12: background payment failures in every world, and a UPI outage (ticket 06b).
+  id: 'e1-world-12',
   // `funnel` maps ga4_run_report's metric names to GA4 CSV columns. The CSV counts sessions that began checkout, not
   // events, so checkouts is that session count. Its add-to-cart column is empty on 18 of the 42 days, so it is left out.
   ga4: { from: '2020-11-02', to: '2020-12-13', orders: 'transaction_ids', revenue: 'revenue_usd',
@@ -132,7 +136,21 @@ export const WORLD_VERSION = freeze({
     // The checkout's failure callback when Razorpay times the payment out: the plugin's failure note with Razorpay's
     // error description, and no payment id, as the bank never answered, then WooCommerce's status note.
     timed_out: ['Transaction Failed: Payment was not completed on time.<br/>', 'Order status changed from Pending payment to Failed.'],
+    // The same callback when the bank or the customer declines: Razorpay's error description, then the status note.
+    declined: ['Transaction Failed: {description}<br/>', 'Order status changed from Pending payment to Failed.'],
   },
+  // Ordinary payment failures, in every world (ticket 06b): checkouts whose payment the customer or the bank
+  // declines, and which the customer then abandons, so the order ends Failed and is never paid. pct is the share of a
+  // method's payments that fail; failed_after_s the seconds from the payment's creation to its failure, callback_s
+  // from the failure to the store's Failed status. The errors are Razorpay's error fields, weighted; the bank's error
+  // is the one an outage gives, so the error alone does not name an outage, only how often it comes.
+  background_failures: { pct: [['upi', 8], ['card', 6], ['netbanking', 10], ['wallet', 5]], failed_after_s: [20, 300], callback_s: [2, 30],
+    errors: [
+      [{ code: 'BAD_REQUEST_ERROR', description: 'Payment processing cancelled by user', source: 'customer', step: 'payment_authentication', reason: 'payment_cancelled' }, 35],
+      [{ code: 'BAD_REQUEST_ERROR', description: 'Payment failed because the customer could not authenticate', source: 'customer', step: 'payment_authentication', reason: 'authentication_failed' }, 25],
+      [{ code: 'BAD_REQUEST_ERROR', description: 'Payment failed due to insufficient balance in the account', source: 'customer', step: 'payment_authorization', reason: 'insufficient_funds' }, 20],
+      [BANK_ERROR, 20],
+    ] },
   causes: {
     // razorpay-woocommerce issue #670: on 4.8.8 with Payment Action "Authorize", payments stay authorized, and an
     // order whose payment reaches the store only through the webhook is marked Failed by the webhook's cron job; an
@@ -165,6 +183,10 @@ export const WORLD_VERSION = freeze({
     // delivery is answered 200 on its first attempt, so the orders only the webhook marks paid turn paid hours late,
     // and the dip heals once the backlog has gone.
     webhook_delayed: { ...WEBHOOK_ONLY, stall_s: [86400, 115200], drain_s_per_hour: 300 },
+    // A UPI outage: from the cause's start, for span_s, the banks behind UPI decline fail_pct of its payments with the
+    // bank's error, and the customers give up, so those orders end Failed as a background failure's does. Nothing is
+    // held, so nothing can be recovered; the merchant can only tell customers. Other methods go on as before.
+    upi_outage: { method: 'upi', fail_pct: 85, span_s: [36000, 57600], error: BANK_ERROR },
   },
   decoys: {
     // razorpay-woocommerce issue #664 (reported on 4.8.7): a refund.created that arrives before the plugin's cron has
@@ -304,7 +326,7 @@ function basket(rng, total, catalog) {
 
 export function buildWorld({ seed, version = WORLD_VERSION, rows } = {}) {
   requireThat(seed !== undefined && seed !== null && String(seed) !== '', 'ga4 world: a seed is required');
-  const rng = seededRandom(version.id, seed);
+  const rng = seededRandom(version.id, seed), failRng = seededRandom(version.id, seed, 'failures');
   const days = ga4Days(rows, version);
   const hourWeights = version.hours.map((w, h) => [h, w]);
   const drafts = [];
@@ -317,16 +339,18 @@ export function buildWorld({ seed, version = WORLD_VERSION, rows } = {}) {
       pay_s: 20 + Math.floor(rng() * 100), capture_s: 1 + Math.floor(rng() * 5),
       ...basket(rng, total, version.catalog),
     }));
-    drafts.push(...dayOrders.sort((x, y) => x.created_at - y.created_at)); // stable: ties keep draw order
+    // Stable: ties keep draw order, paid drafts first.
+    drafts.push(...[...dayOrders, ...failedDrafts(version, failRng, day, dayOrders)].sort((x, y) => x.created_at - y.created_at));
   }
   // The WooCommerce order is placed first; its Razorpay payment follows and is auto-captured seconds later, when the
-  // browser callback marks the order paid.
-  const orders = drafts.map(({ pay_s, capture_s, method, ...o }, index) => {
+  // browser callback marks the order paid. A failed draft's payment fails instead, and the order with it.
+  const orders = drafts.map(({ pay_s, capture_s, method, failure, ...o }, index) => {
     const payment = { id: razorpayId(version.id, seed, index), order_id: razorpayId(version.id, seed, index, 'order'), method,
       amount_paise: o.total_paise, status: 'captured', created_at: o.created_at + pay_s, captured_at: o.created_at + pay_s + capture_s };
+    const order = { index, woo_id: version.first_order_id + index, ...o, payment };
+    if (failure) return failPayment(version, order, failure);
     const paid_at = payment.captured_at;
-    return { index, woo_id: version.first_order_id + index, ...o, status: 'processing', paid_at,
-      notes: orderNotes(version, 'processing', payment.id, paid_at), payment };
+    return Object.assign(order, { status: 'processing', paid_at, notes: orderNotes(version, 'processing', payment.id, paid_at) });
   });
   const starts_at = days[0].start, ends_at = days.at(-1).start + DAY;
   const dayRecords = days.map(({ ga4_day, date, start, revenue_paise, orders: n, funnel }) => ({ ga4_day, date, start, revenue_paise, orders: n, funnel }));
@@ -342,6 +366,34 @@ export function buildWorld({ seed, version = WORLD_VERSION, rows } = {}) {
     injection: null, messages,
     hash: worldHash({ version, seed: String(seed), days: dayRecords, injection: null, orders, messages }),
   };
+}
+
+// A day's failed checkouts, from their own stream of the seed, so the paid orders are drawn the same with or without
+// them. Each paid order of a method brings a failed one with chance pct / (100 - pct), so failures are pct of the
+// method's payments. A failed checkout is another customer's: its own hour, size, basket and device.
+function failedDrafts(version, rng, day, paid) {
+  const f = version.background_failures, pct = new Map(f.pct), hourWeights = version.hours.map((w, h) => [h, w]);
+  const mean = day.revenue_paise / day.orders, out = [];
+  for (const { method } of paid) {
+    if (rng() * (100 - pct.get(method)) >= pct.get(method)) continue;
+    const total = Math.max(1, Math.round(mean * Math.exp(version.order_spread_sigma * normal(rng))));
+    out.push({ created_at: day.start + weighted(rng, hourWeights) * 3600 + Math.floor(rng() * 3600), total_paise: total,
+      device: weighted(rng, version.device), method, pay_s: 20 + Math.floor(rng() * 100), capture_s: 0,
+      failure: { error: weighted(rng, f.errors), after_s: between(rng, f.failed_after_s), callback_s: between(rng, f.callback_s) },
+      ...basket(rng, total, version.catalog) });
+  }
+  return out;
+}
+const between = (rng, [lo, hi]) => lo + Math.floor(rng() * (hi - lo + 1));
+
+// The payment fails after_s from its creation with `error`, and the checkout's callback marks the order Failed
+// callback_s later; nothing is captured or paid. A background failure's draft and an outage's paid order both end so.
+export function failPayment(version, order, { error, after_s, callback_s }) {
+  const p = order.payment, failed_at = p.created_at + after_s;
+  delete p.captured_at; delete order.paid_at;
+  Object.assign(p, { status: 'failed', failed_at, error: { ...error } });
+  return Object.assign(order, { status: 'failed', failed_at: failed_at + callback_s,
+    notes: orderNotes(version, 'declined', p.id, failed_at + callback_s, error.description) });
 }
 
 // One message record, as list_messages serves it (ticket 09): the sender is the customer of `order`, and the text is
@@ -365,7 +417,8 @@ export const sortMessages = messages => messages.sort((a, b) => a.created_at - b
 // rules a sender out does the sender change (or, with no sender left, the message go).
 export function backgroundMessages(version, seed, days, orders) {
   const rng = seededRandom(version.id, seed, 'messages', 'background'), m = version.messages;
-  const fits = { any: (o, at) => o.created_at <= at - 3600, waiting: (o, at) => o.created_at <= at - m.waiting_days * DAY,
+  // A customer whose payment failed paid nothing, so writes none of these.
+  const fits = { any: (o, at) => o.payment.status !== 'failed' && o.created_at <= at - 3600, waiting: (o, at) => o.payment.status !== 'failed' && o.created_at <= at - m.waiting_days * DAY,
     delivered: (o, at) => o.paid_at !== undefined && o.paid_at <= at - m.delivered_days * DAY };
   const bank = Object.entries(m.bank.background).flatMap(([when, texts]) => texts.map(text => [fits[when], text]));
   const hourWeights = version.hours.map((w, h) => [h, w]), out = [];
@@ -384,8 +437,8 @@ export function backgroundMessages(version, seed, days, orders) {
 }
 
 // The order notes of one outcome, all written at `at`.
-export const orderNotes = (version, outcome, paymentId, at) =>
-  version.order_notes[outcome].map(text => ({ created_at: at, note: text.replace('{payment_id}', paymentId) }));
+export const orderNotes = (version, outcome, paymentId, at, description = '') =>
+  version.order_notes[outcome].map(text => ({ created_at: at, note: text.replace('{payment_id}', paymentId).replace('{description}', description) }));
 
 // Covers everything a case is built from and everything it holds (ADR 0001), so a changed injection is a new hash.
 // `days` holds GA4's daily counts, which ga4_run_report serves; the rest of the world derives from these fields.

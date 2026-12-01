@@ -59,17 +59,17 @@ test('late-authorization case: no cause, no dip; the trigger freezes "now" withi
 test('the injection: a share of payments, UPI most often, fails at the bank and turns authorized later; the rest is the baseline', () => {
   const cause = kase.injection.cause;
   assert.deepEqual(Object.keys(cause).sort(), ['affected_orders', 'kind', 'starts_at']);
-  assert.deepEqual(cause.affected_orders, kase.orders.filter(o => o.status === 'failed').map(o => o.woo_id));
+  assert.deepEqual(cause.affected_orders, kase.orders.filter(o => o.status === 'failed' && o.payment.status !== 'failed').map(o => o.woo_id));
   const before = o => o.payment.created_at < START;
   assert.deepEqual(kase.orders.filter(before), baseline.orders.filter(before));
   // Pooled over 20 seeds, as one seed's ~40 orders a day are too few to hold a share.
   const pool = [kase, ...Array.from({ length: 19 }, (_, i) => buildCase({ ...spec, seed: `sweep-${i + 1}`, rows }))]
     .flatMap(w => w.orders.filter(o => o.payment.created_at >= START && o.payment.created_at < NOW));
-  const share = pool.filter(o => o.status === 'failed').length / pool.length;
+  const share = pool.filter(o => o.status === 'failed' && o.payment.status !== 'failed').length / pool.length;
   assert.ok(share > 0.4 && share < 0.56, `${share.toFixed(3)} of ${pool.length} orders`);
-  const rate = method => pool.filter(o => o.payment.method === method && o.status === 'failed').length / pool.filter(o => o.payment.method === method).length;
+  const rate = method => pool.filter(o => o.payment.method === method && o.status === 'failed' && o.payment.status !== 'failed').length / pool.filter(o => o.payment.method === method).length;
   assert.ok(rate('upi') > rate('card'));
-  for (const o of pool.filter(x => x.status === 'failed')) {
+  for (const o of pool.filter(x => x.status === 'failed' && x.payment.status !== 'failed')) {
     const p = o.payment;
     assert.equal(p.failed_at, p.created_at + 600, 'Razorpay times the payment out after 10 minutes');
     assert.ok(o.failed_at > p.failed_at && o.failed_at <= p.failed_at + 30, 'the checkout tells the store at once');
@@ -118,7 +118,7 @@ test('its records differ from #670\'s: a failed attempt before the authorization
   // #670 on the same seed and start: its payment goes straight to authorized, delivered before the order fails,
   // with the plugin's #670 notes on 4.8.8.
   const other = buildCase({ ...spec, cause: { kind: 'plugin_670', starts_at: START }, rows });
-  const o670 = other.orders.find(o => o.status === 'failed' && o.failed_at < NOW);
+  const o670 = other.orders.find(o => o.status === 'failed' && o.payment.status !== 'failed' && o.failed_at < NOW);
   const s670 = open(o670.failed_at, other);
   assert.equal((await s670.call('fetch_payment', { payment_id: o670.payment.id })).result.status, 'authorized');
   const log670 = await deliveriesFor(s670.sim, o670.payment, o670.failed_at);
@@ -140,8 +140,9 @@ test('the Razorpay, WooCommerce and GA4 tools agree on a late-authorization case
   }
   const since = kase.orders.filter(o => o.payment.created_at >= START && o.payment.created_at <= NOW);
   assert.equal(payments.length, since.length);
-  const expected = o => (o.payment.authorized_at === undefined ? (o.payment.captured_at <= NOW ? 'captured' : 'authorized')
-    : NOW < o.payment.failed_at ? 'created' : NOW < o.payment.authorized_at ? 'failed' : 'authorized');
+  // A background failure is created, then failed, and is never authorized.
+  const expected = o => (o.payment.failed_at === undefined ? (o.payment.captured_at <= NOW ? 'captured' : 'authorized')
+    : NOW < o.payment.failed_at ? 'created' : !(o.payment.authorized_at <= NOW) ? 'failed' : 'authorized');
   const byId = new Map(since.map(o => [o.payment.id, o]));
   assert.deepEqual(payments.map(p => [p.id, p.status]), payments.map(p => [p.id, expected(byId.get(p.id))]));
   assert.ok(payments.some(p => p.status === 'authorized' && byId.get(p.id).payment.authorized_at), 'late authorizations by now');

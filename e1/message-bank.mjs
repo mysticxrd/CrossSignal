@@ -87,6 +87,21 @@ export const MESSAGE_BANK = {
     'Paisa gaya, order failed dikha raha hai. Order {order}',
     'Payment failed but money deducted, pls refund or confirm order.',
   ],
+  // A UPI outage: the payment fails at once or after a short wait, usually with no money taken, and the customer tried
+  // more than once or could not pay at all. Some write that money was debited, as customers do whether or not it was.
+  // None names a cause; a few blame the store.
+  upi_outage: [
+    'UPI payment keeps failing on your site. Tried 3 times. Order #{order}',
+    'Not able to pay by UPI, it says payment failed every time. Please fix',
+    '{method} not working on checkout today?? Wanted to buy the {item}',
+    'Payment failed twice for order {order}. Is there any other way to pay?',
+    'Tried GPay and PhonePe both, payment failed. What is the issue',
+    'UPI se payment nahi ho raha, failed aa raha hai. Order {order}',
+    'Payment failed but Rs {amount} debited?? Order #{order}',
+    'Checkout says bank error when I pay by UPI. Please check',
+    'Could not complete my order, payment failed. Will try later I guess',
+    'Is your payment page down? UPI keeps failing',
+  ],
   webhook_disabled: WEBHOOK_UNHEARD,
   webhook_delayed: WEBHOOK_UNHEARD,
 };

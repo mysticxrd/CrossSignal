@@ -52,11 +52,11 @@ const WRITES = {
 };
 
 // Reads answer as of the case clock, because the world holds 7 hidden future days: a record created after "now"
-// does not exist yet, and a capture or refund after "now" has not happened. A late authorization is created, then
-// failed with Razorpay's error from its bank timeout, then authorized, with the error cleared.
+// does not exist yet, and a capture or refund after "now" has not happened. A payment that fails is created, then
+// failed with Razorpay's error; a late authorization's is then authorized, with the error cleared.
 function asOf(payment, now) {
   const { captured_at, refunds, failed_at, authorized_at, error, ...seen } = structuredClone(payment);
-  if (now < authorized_at) seen.status = now < failed_at ? 'created' : 'failed';
+  if (failed_at !== undefined && !(authorized_at <= now)) seen.status = now < failed_at ? 'created' : 'failed';
   if (seen.status === 'failed' && error) Object.assign(seen, { error_code: error.code, error_description: error.description,
     error_source: error.source, error_step: error.step, error_reason: error.reason });
   if (captured_at !== undefined && captured_at <= now) seen.captured_at = captured_at;

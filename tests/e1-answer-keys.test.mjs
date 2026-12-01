@@ -70,7 +70,8 @@ test('every decisive-evidence ref is served by the backend at the frozen "now"',
     const deliveries = new Map((await pages(skip => b.fetchWebhookDeliveries({ count: 100, skip }))).map(d => [d.id, d]));
     for (const ref of key.decisive_evidence.flatMap(g => g.any_of)) {
       const [source, value] = ref.split(':');
-      if (ref.startsWith('pay_')) assert.equal((await b.fetchPayment(ref)).body.status, 'authorized', `${id} ${ref}`);
+      // A payment is evidence held authorized (#670, late authorization) or failed at the bank (the outage).
+      if (ref.startsWith('pay_')) assert.equal((await b.fetchPayment(ref)).body.status, key.cause === 'upi_outage' ? 'failed' : 'authorized', `${id} ${ref}`);
       else if (ref.startsWith('evt_')) assert.ok(deliveries.has(ref), `${id} ${ref}`);
       else if (source === 'order') assert.equal((await b.wcGetOrder(Number(value))).body.status, 'pending', `${id} ${ref}`);
       else if (source === 'deploy') assert.ok(deploys.has(ref), `${id} ${ref}`);

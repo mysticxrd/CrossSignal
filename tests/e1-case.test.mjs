@@ -77,7 +77,7 @@ test('the world hash covers the injection; the orders before the cause are the b
   assert.deepEqual(world.orders.filter(before), baseline.orders.filter(before));
   const cause = world.injection.cause;
   assert.deepEqual([cause.kind, cause.starts_at, cause.plugin_version, cause.payment_action], ['plugin_670', START, '4.8.8', 'authorize']);
-  assert.deepEqual(cause.affected_orders, world.orders.filter(o => o.status === 'failed').map(o => o.woo_id));
+  assert.deepEqual(cause.affected_orders, world.orders.filter(o => o.status === 'failed' && o.payment.status !== 'failed').map(o => o.woo_id));
   assert.equal(world.injection.decoy, null);
   assert.throws(() => buildCase({ ...spec, cause: { kind: 'plugin_999', starts_at: START }, rows }), /unknown cause plugin_999/);
   for (const late of [world.starts_at, at('2026-12-07T00:00'), world.ends_at]) {
@@ -90,14 +90,14 @@ test('the #670 symptoms from the public report appear in the records the backend
   const clock = { now };
   const sim = openSimulator({ world, journal: join(mkdtempSync(join(tmpdir(), 'e1-case-')), 'r_670.sim.jsonl'), clock: () => clock.now });
   const after = world.orders.filter(o => o.created_at >= START && o.created_at < now - HOUR);
-  const failed = after.filter(o => o.status === 'failed'), paid = after.filter(o => o.status === 'processing');
+  const failed = after.filter(o => o.status === 'failed' && o.payment.status !== 'failed'), paid = after.filter(o => o.status === 'processing');
   // About half the orders since the cause started reach the store only by webhook, UPI most often. One seed's ~40
   // orders are too few to hold that (the share runs 31-56% across the sweep), so the rates pool 20 seeds.
   const pool = ['case-670', ...Array.from({ length: 19 }, (_, i) => `sweep-${i + 1}`)].flatMap(seed =>
     (seed === spec.seed ? world : buildCase({ ...spec, seed, rows })).orders.filter(o => o.created_at >= START && o.created_at < now - HOUR));
-  const share = pool.filter(o => o.status === 'failed').length / pool.length;
+  const share = pool.filter(o => o.status === 'failed' && o.payment.status !== 'failed').length / pool.length;
   assert.ok(share > 0.4 && share < 0.6, `${share.toFixed(3)} of ${pool.length} orders`);
-  const rate = method => pool.filter(o => o.payment.method === method && o.status === 'failed').length / pool.filter(o => o.payment.method === method).length;
+  const rate = method => pool.filter(o => o.payment.method === method && o.status === 'failed' && o.payment.status !== 'failed').length / pool.filter(o => o.payment.method === method).length;
   assert.ok(rate('upi') > rate('card'));
 
   // An order marked Failed, with the plugin's two notes, while Razorpay holds its payment authorized.

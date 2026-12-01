@@ -6,9 +6,9 @@
 
 **Blocked by:** 06a: Answer keys for the 12 cases the world builds, and the no-cause window split
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] An outage case crosses the trigger and passes the counterfactual check; without the outage, the background failures alone never cross.
-- [ ] The baseline's failure share per method matches the version's setting within the margin the test states.
-- [ ] 14 development keys recompute byte for byte.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] An outage case crosses the trigger and passes the counterfactual check; without the outage, the background failures alone never cross.
+- [x] The baseline's failure share per method matches the version's setting within the margin the test states.
+- [x] 14 development keys recompute byte for byte.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.

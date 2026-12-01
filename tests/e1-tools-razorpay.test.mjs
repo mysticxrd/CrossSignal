@@ -18,7 +18,7 @@ const seen = []; // every envelope any test is shown, for the leak check at the 
 // A world with 45 refunds on payments from 10-12 Nov (every third one full, the rest half), plus one refund made
 // after NOW: a stand-in for the causes ticket 05 adds. The hash is recomputed, as a cause's builder will do.
 const world = buildWorld({ seed: 'tools-test' });
-const refunded = world.orders.filter(o => o.created_at >= NOW - 14 * DAY && o.created_at < NOW - 12 * DAY).slice(0, 46);
+const refunded = world.orders.filter(o => o.created_at >= NOW - 14 * DAY && o.created_at < NOW - 12 * DAY && o.payment.status === 'captured').slice(0, 46);
 refunded.forEach((order, i) => {
   const p = order.payment;
   p.refunds = [{ id: razorpayId(world.version.id, world.seed, i, 'rfnd'), amount_paise: i % 3 ? Math.floor(p.amount_paise / 2) : p.amount_paise,
@@ -137,8 +137,8 @@ test('pagination returns every record once, in time order, even when "now" moves
   }
   const inWindow = at => at !== undefined && at >= from && at <= NOW;
   const payments = world.orders.map(o => o.payment);
-  assert.equal(events.length, payments.filter(p => inWindow(p.created_at)).length + payments.filter(p => inWindow(p.captured_at)).length,
-    'one payment.authorized and one order.paid delivery for each payment');
+  assert.equal(events.length, payments.filter(p => p.status !== 'failed' && inWindow(p.created_at)).length + payments.filter(p => inWindow(p.captured_at)).length,
+    'one payment.authorized and one order.paid delivery for each payment that did not fail');
   sim.close();
 });
 
