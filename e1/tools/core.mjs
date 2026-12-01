@@ -43,6 +43,10 @@ export const NOTES = Object.freeze({
   check: 'Window {from} to {to} IST, cut at now ({now} IST), beside the same hours 7 days earlier; both counted as of now. Counts and rupees only: the list tools give the records.',
   check_no_history: 'Window {from} to {to} IST, cut at now ({now} IST), counted as of now. The store\'s first order is at {first} IST, so the same hours 7 days earlier are not all on record: week_before is null.',
   check_span: '{start} to {end} must be under 7 days apart. Call {tool} again with a shorter window.',
+  // wait (ticket 10b): the case clock moves forward, never past its end.
+  wait: 'Waited {hours} h: now is {now} IST, was {from} IST. new_records counts the records created in those hours, by kind; records that already existed may have changed too.',
+  wait_past: 'Waiting {hours} h would pass the end of the case clock at {horizon} IST. Now is {now} IST, so {left} h are left: call wait again with hours from 1 to {left}.',
+  wait_end: 'Now ({now} IST) is the end of the case clock, so no wait is left.',
 });
 
 export function note(key, vars = {}) {
@@ -196,27 +200,45 @@ export function defineTool({ name, description, schema, handler, authored = fals
   return Object.freeze({ name, description, schema: deepFreeze(structuredClone(schema)), handler, authored });
 }
 
+// The toolset version (section 3 item 11): one hash over what decides what the model is shown. The data parts are
+// each tool's name, description, schema and authored flag, in the order the model sees them, the note templates and
+// the caps. Projections are code (orderRow, paymentEntity...), so `sources` adds a hash of each tool module's text:
+// any edit to a module, a comment included, is a new version. That errs towards a needless re-measure, never towards
+// a harness change that goes unmeasured. Measured schema tokens join it when development batch 1 measures them.
+export const CAPS = Object.freeze({ page_rows: PAGE_ROWS, result_token_cap: RESULT_TOKEN_CAP, bytes_per_token: BYTES_PER_TOKEN });
+const sha256 = text => createHash('sha256').update(text).digest('hex');
+export function toolsetHash({ tools, notes = NOTES, caps = CAPS, sources }) {
+  requireThat(tools.length > 0 && sources && Object.keys(sources).length > 0, 'toolsetHash: tools and sources are required');
+  return sha256(canonicalJson({
+    tools: tools.map(({ name, description, schema, authored }) => ({ name, description, schema, authored })),
+    notes, caps,
+    // Line endings are cut to \n so a Windows checkout and CI hash the same text.
+    sources: Object.fromEntries(Object.entries(sources).map(([path, text]) => [path, sha256(text.replace(/\r\n/g, '\n'))])),
+  }));
+}
+
 // A backend's not-found refusal, its field renamed to the tool's own argument.
 export const notFoundError = (error, { field, now, ...slots }) => fail({ ...error, field }, note('not_found', { ...slots, now: ist(now) }));
 
-// The in-process registry (section 3 item 12). `call` reads "now" from the backend, the one clock that also decides
-// what the backend answers, validates, runs the handler with { backend, now }, and
-// refuses to hand back a result over the cap, one the leak scanner flags, or code-written text the verdict lint flags
-// (ticket 10a): each throws, which the loop (ticket 15) records as harness_error, a fail, so nothing past any of
-// them ever reaches the model.
+// The in-process registry (section 3 item 12). `call` reads "now" from the backend, which reads the run's case clock
+// (e1/clock.mjs); when the run passes that clock too, the two must agree. It validates, runs the handler with
+// { backend, now, clock }, and refuses to hand back a result over the cap, one the leak scanner flags as of the clock
+// after the handler (a wait moves it), or code-written text the verdict lint flags (ticket 10a): each throws, which
+// the loop (ticket 15) records as harness_error, a fail, so nothing past any of them ever reaches the model.
 export function createToolset(tools) {
   const byName = new Map(tools.map(tool => [tool.name, tool]));
   requireThat(byName.size === tools.length, 'toolset: two tools share a name');
   return Object.freeze({
     definitions: tools.map(({ name, description, schema }) => ({ name, description, schema })),
-    async call(name, args, { backend }) {
+    async call(name, args, { backend, clock = null }) {
       const now = await backend.now();
       requireThat(Number.isInteger(now), 'toolset: now must be whole case-clock seconds');
+      requireThat(clock === null || clock.now() === now, 'toolset: the backend does not read the run\'s case clock');
       const tool = byName.get(name);
       const envelope = !tool ? fail(badRequest('The tool does not exist'), note('unknown_tool'))
-        : argumentError(tool, args) ?? await tool.handler(args, { backend, now });
+        : argumentError(tool, args) ?? await tool.handler(args, { backend, now, clock });
       requireThat(resultBytes(envelope) <= RESULT_BYTE_CAP, `${name}: a ${resultBytes(envelope)}-byte result is over the cap`);
-      const leaks = scanForLeaks(envelope, { now });
+      const leaks = scanForLeaks(envelope, { now: await backend.now() });
       requireThat(leaks.length === 0, `${name}: leak: ${leaks.join('; ')}`);
       const verdicts = scanForVerdicts(tool?.authored ? envelope : { error: envelope.error, note: envelope.note }, { toolNames: [...byName.keys()] });
       requireThat(verdicts.length === 0, `${name}: verdict: ${verdicts.join('; ')}`);
