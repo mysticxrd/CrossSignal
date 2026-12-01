@@ -6,8 +6,8 @@
 
 **Blocked by:** 11a: `propose` records a proposal, and code names its kind and prices it
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `price_orders` and `propose` price the same orders the same way.
-- [ ] The toolset lists exactly 21 tools.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] `price_orders` and `propose` price the same orders the same way.
+- [x] The toolset lists exactly 21 tools.
+- [x] `npm test` and `npm run lint` pass.

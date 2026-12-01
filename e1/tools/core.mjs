@@ -55,6 +55,8 @@ export const NOTES = Object.freeze({
   recheck_effects: 'recheck_at must be null when effects is not empty. Call {tool} again with recheck_at null, or with no effects.',
   recheck_past: 'recheck_at ({at} IST) must be after now ({now} IST). Call {tool} again with a later recheck_at, or null.',
   proposed: 'Proposal recorded as of now ({now} IST). Code priced it from the targeted orders as they stand now; nothing changes unless a person approves it.',
+  // price_orders (ticket 11b): the same pricing, as a preview.
+  priced: 'Priced as of now ({now} IST), as propose would price these effects; nothing was changed.',
 });
 
 export function note(key, vars = {}) {
