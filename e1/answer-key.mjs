@@ -67,7 +67,7 @@ const RULES = {
 for (const kind of CAUSE_KINDS) requireThat(Object.hasOwn(RULES, kind), `answer key: cause ${kind} has no answer-key rule`);
 for (const kind of Object.keys(RULES)) requireThat(kind === 'none' || CAUSE_KINDS.includes(kind), `answer key: a rule names an unknown cause ${kind}`);
 
-const sumPaise = orders => orders.reduce((total, o) => total + o.total_paise, 0);
+export const sumPaise = orders => orders.reduce((total, o) => total + o.total_paise, 0);
 
 // The key of `world` (a built case) at its frozen `now`. A case whose cause shows no order by now, or whose
 // decisive evidence has an empty group, has no key: the case generator draws again.

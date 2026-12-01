@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+**Slices** (one ticket and one PR each, each built on `origin/main`): 11a: `propose` records a proposal, and code names its kind and prices it · 11b: `price_orders` previews the same pricing, and the toolset reaches 21 tools.
+
 - [ ] A set matching no kind is "mixed" and fails.
 - [ ] The pricing formula matches the answer key's pricing.
 - [ ] Asks never also target an order.

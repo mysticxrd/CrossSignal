@@ -47,6 +47,14 @@ export const NOTES = Object.freeze({
   wait: 'Waited {hours} h: now is {now} IST, was {from} IST. new_records counts the records created in those hours, by kind; records that already existed may have changed too.',
   wait_past: 'Waiting {hours} h would pass the end of the case clock at {horizon} IST. Now is {now} IST, so {left} h are left: call wait again with hours from 1 to {left}.',
   wait_end: 'Now ({now} IST) is the end of the case clock, so no wait is left.',
+  // propose (ticket 11a): rules beyond the schema, then the recorded proposal.
+  arg_most: '{field} may hold at most {max} items. Call {tool} again with no more than {max} in {field}.',
+  arg_length: '{field} may be at most {max} characters. Call {tool} again with {field} shortened.',
+  arg_repeat: '{field} holds {value} more than once. Call {tool} again with it once in {field}.',
+  ask_targeted: 'Order {id} is in asks[{ask}] and in {field} ({type}). Call {tool} again with it in asks or in effects, not both.',
+  recheck_effects: 'recheck_at must be null when effects is not empty. Call {tool} again with recheck_at null, or with no effects.',
+  recheck_past: 'recheck_at ({at} IST) must be after now ({now} IST). Call {tool} again with a later recheck_at, or null.',
+  proposed: 'Proposal recorded as of now ({now} IST). Code priced it from the targeted orders as they stand now; nothing changes unless a person approves it.',
 });
 
 export function note(key, vars = {}) {
@@ -116,13 +124,14 @@ function problem(schema, value, field) {
     }
   }
   if (schema.type === 'array') {
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) return { key: 'arg_most', field, max: schema.maxItems };
     for (const [i, item] of value.entries()) { const found = problem(schema.items, item, `${field}[${i}]`); if (found) return found; }
   }
   return null;
 }
 const ARG_ERRORS = { arg_missing: 'The field is required', arg_extra: 'The request has an extra field', arg_type: 'The field has the wrong type',
   arg_range: 'The field is out of range', arg_pattern: 'The field has the wrong format', arg_date: 'The field has the wrong format',
-  arg_day: 'The field has the wrong format' };
+  arg_day: 'The field has the wrong format', arg_most: 'The field has too many items' };
 function argumentError(tool, args) {
   const found = problem(tool.schema, args, '');
   if (!found) return null;
@@ -219,6 +228,19 @@ export function toolsetHash({ tools, notes = NOTES, caps = CAPS, sources }) {
   }));
 }
 
+// Every property name and string enum value in `schema`, at any depth.
+export function argumentWords(schema) {
+  const words = new Set();
+  const walk = node => {
+    if (!node || typeof node !== 'object') return;
+    if (node.properties) Object.keys(node.properties).forEach(k => words.add(k));
+    (node.enum ?? []).filter(v => typeof v === 'string').forEach(v => words.add(v));
+    Object.values(node).forEach(walk);
+  };
+  walk(schema);
+  return [...words].sort((a, b) => b.length - a.length);
+}
+
 // A backend's not-found refusal, its field renamed to the tool's own argument.
 export const notFoundError = (error, { field, now, ...slots }) => fail({ ...error, field }, note('not_found', { ...slots, now: ist(now) }));
 
@@ -244,7 +266,10 @@ export function createToolset(tools) {
       requireThat(resultBytes(envelope) <= RESULT_BYTE_CAP, `${name}: a ${resultBytes(envelope)}-byte result is over the cap`);
       const leaks = scanForLeaks(envelope, { now: seen });
       requireThat(leaks.length === 0, `${name}: leak: ${leaks.join('; ')}`);
-      const verdicts = scanForVerdicts(tool?.authored ? envelope : { error: envelope.error, note: envelope.note }, { toolNames: [...byName.keys()] });
+      // A refusal may echo the tool's own argument words; a result, and the note beside it, may not.
+      const toolNames = [...byName.keys()], ownWords = tool && envelope.error ? argumentWords(tool.schema) : [];
+      const verdicts = [...scanForVerdicts({ error: envelope.error, note: envelope.note }, { toolNames, ownWords }),
+        ...(tool?.authored ? scanForVerdicts({ result: envelope.result }, { toolNames }) : [])];
       requireThat(verdicts.length === 0, `${name}: verdict: ${verdicts.join('; ')}`);
       return envelope;
     },
