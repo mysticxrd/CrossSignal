@@ -6,9 +6,9 @@
 
 **Blocked by:** 10a: The five checks give numbers, never verdicts
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A wait that lands on the horizon passes; one more hour is refused and the clock does not move.
-- [ ] The new-record counts match the world's records between the two clocks.
-- [ ] The toolset lists every built tool, and its hash changes when any one description, schema, note template or cap changes, and is the same in a fresh process.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] A wait that lands on the horizon passes; one more hour is refused and the clock does not move.
+- [x] The new-record counts match the world's records between the two clocks.
+- [x] The toolset lists every built tool, and its hash changes when any one description, schema, note template or cap changes, and is the same in a fresh process.
+- [x] `npm test` and `npm run lint` pass.
