@@ -86,6 +86,9 @@ const CAUSES = {
   },
 };
 
+// The causes a case can inject, for the registries that need one entry per cause (the answer key's rules).
+export const CAUSE_KINDS = Object.freeze(Object.keys(CAUSES));
+
 // The orders whose payment reaches the store from the cause's start, only by webhook (the customer never came back
 // to the browser, at the method's rate), and late or never. Each is marked paid when the plugin's cron job acts on
 // its first delivery that lands, or stays Pending payment if none does; its payment auto-captures as before. A

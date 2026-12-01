@@ -37,10 +37,11 @@ test('the distinct-window count is written into the committed world report', () 
   assert.equal(readFileSync(reportPath, 'utf8'), report, 'run node scripts/run-e1-world-report.mjs');
   assert.ok(report.includes(`${fixture.windows.flat().length} crossing hours in **${fixture.windows.length} distinct crossing windows**`));
   // The gate takes the fewest windows over the seed sweep, so one seed's hourly draw can't pass it alone. The real
-  // GA4 rhythm gives 5 (1 and 2 Dec are one window), so the gate fails and the report names the fallback.
+  // GA4 rhythm gives 5 (1 and 2 Dec are one window), so the gate fails and the report states the owner's split (F10).
   const fewest = Math.min(...SWEEP_SEEDS.map(seed => crossingWindows(buildWorld({ seed, rows })).length));
   assert.equal(fewest, 5);
-  assert.ok(fewest < MIN_WINDOWS && report.includes(`**Distinct crossing windows: ${fewest}** (the fewest; gate: at least 6, fail: no-cause cases share windows, and the README must say so)`));
+  assert.ok(fewest < MIN_WINDOWS && report.includes(`**Distinct crossing windows: ${fewest}** (the fewest; gate: at least 6, fail)`)
+    && report.includes('**No-cause cases share windows** (Fix F10'));
   assert.ok(report.includes('Window 1 opens at the first possible "now"'));
   assert.ok(report.includes(`\`${world.hash}\``));
 });
