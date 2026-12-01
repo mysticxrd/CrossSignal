@@ -39,7 +39,8 @@ export const WORLD_VERSION = freeze({
   // 11: the webhook disabled or delayed, and the delivery attempts they make (ticket 05c).
   // 12: background payment failures in every world, and a UPI outage (ticket 06b).
   // 13: a traffic drop (ticket 06c).
-  id: 'e1-world-13',
+  // 14: a bad deploy that breaks the payment step for one segment (ticket 06d).
+  id: 'e1-world-14',
   // `funnel` maps ga4_run_report's metric names to GA4 CSV columns. The CSV counts sessions that began checkout, not
   // events, so checkouts is that session count. Its add-to-cart column is empty on 18 of the 42 days, so it is left out.
   ga4: { from: '2020-11-02', to: '2020-12-13', orders: 'transaction_ids', revenue: 'revenue_usd',
@@ -193,6 +194,16 @@ export const WORLD_VERSION = freeze({
     // GA4's sessions and checkouts from then fall by the same share. Payments behave as in the baseline, so the store, Razorpay
     // and the webhook agree, and nothing is to recover: the merchant can only look at where the traffic went.
     traffic_drop: { drop_pct: [35, 60] },
+    // A bad deploy: one code deploy, at the cause's start, breaks the payment step for one segment of customers,
+    // drawn from `segments` (an order's device, or its payment method), until it is rolled back. Those customers
+    // still place their orders, and the plugin still creates each one's Razorpay order, but the pay button does
+    // nothing, so no payment is ever created and the order stays Pending payment; the customer gives up rather than
+    // switch device or method. GA4's sessions and checkouts are as before; its purchases fall. Each segment is one
+    // most orders are in, so breaking it moves revenue, and its deploy reads as a routine change.
+    bad_deploy: { segments: [
+      { device: 'mobile', deploy: 'Theme: one-page checkout on mobile' },
+      { method: 'upi', deploy: 'Checkout: show UPI apps as buttons on the payment step' },
+    ] },
   },
   decoys: {
     // razorpay-woocommerce issue #664 (reported on 4.8.7): a refund.created that arrives before the plugin's cron has
@@ -434,8 +445,9 @@ export const sortMessages = messages => messages.sort((a, b) => a.created_at - b
 // rules a sender out does the sender change (or, with no sender left, the message go).
 export function backgroundMessages(version, seed, days, orders) {
   const rng = seededRandom(version.id, seed, 'messages', 'background'), m = version.messages;
-  // A customer whose payment failed paid nothing, so writes none of these.
-  const fits = { any: (o, at) => o.payment.status !== 'failed' && o.created_at <= at - 3600, waiting: (o, at) => o.payment.status !== 'failed' && o.created_at <= at - m.waiting_days * DAY,
+  // A customer whose payment failed, or was never created, paid nothing, so writes none of these.
+  const paid = o => o.payment.created_at !== undefined && o.payment.status !== 'failed';
+  const fits = { any: (o, at) => paid(o) && o.created_at <= at - 3600, waiting: (o, at) => paid(o) && o.created_at <= at - m.waiting_days * DAY,
     delivered: (o, at) => o.paid_at !== undefined && o.paid_at <= at - m.delivered_days * DAY };
   const bank = Object.entries(m.bank.background).flatMap(([when, texts]) => texts.map(text => [fits[when], text]));
   const hourWeights = version.hours.map((w, h) => [h, w]), out = [];

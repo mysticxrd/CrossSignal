@@ -32,12 +32,15 @@ function open(id) {
 const proposal = (over = {}) => ({ cause: 'none', cause_note: null, summary: 'What the records show.', evidence_ids: [], effects: [],
   recheck_at: null, side_findings: [], asks: [], ...over });
 const effect = (type, order_ids = [], extra = {}) => ({ type, order_ids, deploy_id: null, template: null, ...extra });
-// The proposal a key describes, its order effects aimed at `targets`; a notice asks customers to pay again.
+// The proposal a key describes, its order effects aimed at `targets`; a notice asks customers to pay again, and a
+// rollback reverts the deploy the key's evidence names.
+const deployOf = key => Number(key.decisive_evidence.flatMap(g => g.any_of).find(ref => ref.startsWith('deploy:'))?.slice('deploy:'.length));
 const oracle = (key, targets) => ({ cause: key.cause, effects: key.effects.map(type => effect(type, ORDER_EFFECTS.includes(type) ? targets : [],
-  type === 'notify' ? { template: 'payment_retry' } : {})) });
+  type === 'notify' ? { template: 'payment_retry' } : type === 'rollback_deploy' ? { deploy_id: deployOf(key) } : {})) });
 const caseOf = cause => [...cases.keys()].find(id => cases.get(id).key.cause === cause);
 const KIND_OF = { none: 'no_change', plugin_670: 'update_plugin_and_recover', late_authorization: 'recover_payments',
-  webhook_disabled: 'restore_webhook', webhook_delayed: 'no_change', upi_outage: 'notify_customers' };
+  webhook_disabled: 'restore_webhook', webhook_delayed: 'no_change', upi_outage: 'notify_customers', traffic_drop: 'no_change',
+  bad_deploy: 'roll_back_deploy' };
 
 test('the pricing formula matches the answer key: an oracle proposal prices each development case\'s recoverable rupees', async () => {
   for (const id of cases.keys()) {

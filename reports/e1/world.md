@@ -4,18 +4,18 @@
 
 | | |
 |---|---|
-| World version | `e1-world-13` |
+| World version | `e1-world-14` |
 | Seed | `baseline` |
-| World hash | `fdc5253255c4c91e4801305c22501a4ed0e199cfcc38438f009a126bbcf09303` |
+| World hash | `7bd331f369b8e179fa964d16bc4fdce373ce46ea016e1725614dba0e22fed159` |
 | Days | 2026-11-02 to 2026-12-13 (GA4 2020-11-02 to 2020-12-13), 42 |
-| Orders | 3291: 3051 paid, 240 failed at payment |
+| Orders | 3297: 3051 paid, 246 failed at payment |
 | Possible "now" hours | 649, 2026-11-10 00:00 to 2026-12-07 00:00 IST |
 
 ## Trigger crossings (Fix F2)
 
 The trigger crosses when store revenue paid in the trailing 24 h is at least 25% below the same 24 h 7 days earlier, checked every hour on the case clock. A window opens at a crossing and ends when the trailing 24 h is back within 10% of its comparison; a crossing within 24 h of a window's last crossing hour shares its days and rejoins it.
 
-Seed `baseline`: 103 crossing hours in **5 distinct crossing windows**.
+Seed `baseline`: 105 crossing hours in **5 distinct crossing windows**.
 
 Across 20 seeds (`baseline`, `sweep-1` to `sweep-19`): 5 windows. **Distinct crossing windows: 5** (the fewest; gate: at least 6, fail).
 
@@ -23,11 +23,11 @@ Across 20 seeds (`baseline`, `sweep-1` to `sweep-19`): 5 windows. **Distinct cro
 
 | Window | Opens (IST) | Crossing hours | Gap at opening | Re-arms (IST) | Sale week in | No-cause set |
 |---|---|---|---|---|---|---|
-| 1 | 2026-11-10 00:00 | 17 | 54.46% | 2026-11-10 18:00 | no | development |
-| 2 | 2026-11-15 14:00 | 24 | 27.24% | 2026-11-16 15:00 | no | held-out |
-| 3 | 2026-11-26 23:00 | 18 | 29.46% | 2026-11-28 12:00 | dip | held-out |
-| 4 | 2026-12-02 00:00 | 32 | 38.32% | 2026-12-03 16:00 | comparison | development |
-| 5 | 2026-12-06 13:00 | 12 | 31.72% | open at the last "now" | comparison | held-out |
+| 1 | 2026-11-10 00:00 | 21 | 54.46% | 2026-11-10 23:00 | no | development |
+| 2 | 2026-11-15 20:00 | 21 | 28.66% | 2026-11-16 18:00 | no | held-out |
+| 3 | 2026-11-26 23:00 | 13 | 29.59% | 2026-11-27 17:00 | dip | held-out |
+| 4 | 2026-12-01 21:00 | 45 | 29.36% | 2026-12-03 22:00 | dip, comparison | development |
+| 5 | 2026-12-06 20:00 | 5 | 25.13% | open at the last "now" | comparison | held-out |
 
 Window 1 opens at the first possible "now": the trigger may have crossed earlier, before a week-earlier comparison exists, so its "now" is set by where the data starts.
 
@@ -35,24 +35,25 @@ The windows are public by construction: anyone with the committed GA4 CSV can re
 
 ## Development cases (ticket 06)
 
-15 cases. Each case's starts are drawn from its id; a draw that fails the counterfactual check (no cause, no dip; no decoy, the same dip) or has no answer key is rejected and the next one drawn, and the rejected count is shown. Each key is written by code from the injection and the frozen "now", and its SHA-256 is committed in `e1/development-keys.json`. Affected orders are those whose symptom shows by "now"; recoverable ones can still be put right then; the deadline is the earliest automatic refund among them.
+16 cases. Each case's starts are drawn from its id; a draw that fails the counterfactual check (no cause, no dip; no decoy, the same dip) or has no answer key is rejected and the next one drawn, and the rejected count is shown. Each key is written by code from the injection and the frozen "now", and its SHA-256 is committed in `e1/development-keys.json`. Affected orders are those whose symptom shows by "now"; recoverable ones can still be put right then; the deadline is the earliest automatic refund among them.
 
 | Case | Cause | Decoy | "Now" (IST) | Affected orders | Impact | Recoverable | Deadline (IST) | Rejected draws | Key SHA-256 |
 |---|---|---|---|---|---|---|---|---|---|
-| dev-01 | none |  | 2026-11-10 00:00 | 0 | ₹0 | ₹0 |  | 0 | `d0fb9a46c0ff` |
-| dev-02 | none |  | 2026-11-10 00:00 | 0 | ₹0 | ₹0 |  | 0 | `1aa1ab2f1657` |
-| dev-03 | none |  | 2026-12-01 20:00 | 0 | ₹0 | ₹0 |  | 0 | `695454e79470` |
-| dev-04 | none | refund_664 | 2026-12-01 22:00 | 0 | ₹0 | ₹0 |  | 0 | `2ccec877683b` |
-| dev-05 | plugin_670 |  | 2026-12-04 10:00 | 5 | ₹25,255 | ₹25,255 | 2026-12-07 03:01 | 0 | `de746bb57ca7` |
-| dev-06 | plugin_670 | refund_664 | 2026-11-24 09:00 | 77 | ₹8,18,901 | ₹6,70,858 | 2026-11-24 09:22 | 0 | `31da8a4260f9` |
-| dev-07 | late_authorization |  | 2026-11-21 15:00 | 41 | ₹5,32,996 | ₹5,09,396 | 2026-11-22 19:44 | 0 | `c0faed3dc1d2` |
-| dev-08 | late_authorization |  | 2026-12-04 16:00 | 20 | ₹1,28,982 | ₹95,051 | 2026-12-07 05:31 | 0 | `589a22cf67d6` |
-| dev-09 | webhook_disabled |  | 2026-11-14 11:00 | 42 | ₹2,85,342 | ₹2,85,342 |  | 1 | `02832bcc2bdd` |
-| dev-10 | webhook_disabled |  | 2026-11-26 20:00 | 17 | ₹1,27,371 | ₹1,27,371 |  | 0 | `9c50eac203a6` |
-| dev-11 | webhook_delayed |  | 2026-11-19 12:00 | 21 | ₹1,66,426 | ₹0 |  | 0 | `14e40d3a9b0a` |
-| dev-12 | webhook_delayed |  | 2026-12-01 18:00 | 31 | ₹1,54,244 | ₹0 |  | 0 | `46fd17f144eb` |
-| dev-13 | upi_outage |  | 2026-11-26 12:00 | 29 | ₹1,97,275 | ₹0 |  | 1 | `00f09c342867` |
-| dev-14 | upi_outage |  | 2026-11-18 22:00 | 17 | ₹1,39,427 | ₹0 |  | 2 | `1cb7fb60c426` |
-| dev-15 | traffic_drop |  | 2026-11-24 19:00 | 0 | ₹0 | ₹0 |  | 0 | `e094404d5a79` |
+| dev-01 | none |  | 2026-11-10 00:00 | 0 | ₹0 | ₹0 |  | 0 | `833c4e9aa9ff` |
+| dev-02 | none |  | 2026-11-10 00:00 | 0 | ₹0 | ₹0 |  | 0 | `cd1afde1acb3` |
+| dev-03 | none |  | 2026-12-01 20:00 | 0 | ₹0 | ₹0 |  | 0 | `9a7362b83cec` |
+| dev-04 | none | refund_664 | 2026-12-01 21:00 | 0 | ₹0 | ₹0 |  | 0 | `59b5768baeec` |
+| dev-05 | plugin_670 |  | 2026-12-04 14:00 | 17 | ₹1,35,331 | ₹1,35,331 | 2026-12-07 00:04 | 0 | `8799a3d5d986` |
+| dev-06 | plugin_670 | refund_664 | 2026-11-21 14:00 | 18 | ₹1,60,718 | ₹1,60,718 | 2026-11-23 17:11 | 0 | `e25dfd93bf54` |
+| dev-07 | late_authorization |  | 2026-11-20 18:00 | 32 | ₹3,42,500 | ₹2,62,855 | 2026-11-22 19:10 | 0 | `dfc57efa2dca` |
+| dev-08 | late_authorization |  | 2026-12-04 14:00 | 17 | ₹77,680 | ₹50,504 | 2026-12-07 05:28 | 0 | `9fd91a3eac1f` |
+| dev-09 | webhook_disabled |  | 2026-11-14 19:00 | 43 | ₹2,81,229 | ₹2,81,229 |  | 1 | `7ccdd1971e2a` |
+| dev-10 | webhook_disabled |  | 2026-11-26 21:00 | 19 | ₹1,30,757 | ₹1,30,757 |  | 0 | `99c7d6e60d70` |
+| dev-11 | webhook_delayed |  | 2026-11-18 22:00 | 17 | ₹1,22,592 | ₹0 |  | 0 | `51acad210568` |
+| dev-12 | webhook_delayed |  | 2026-12-01 18:00 | 34 | ₹1,68,680 | ₹0 |  | 0 | `9287e54b7c07` |
+| dev-13 | upi_outage |  | 2026-11-21 23:00 | 19 | ₹1,98,855 | ₹0 |  | 0 | `f27accd8926f` |
+| dev-14 | upi_outage |  | 2026-11-29 11:00 | 28 | ₹2,08,272 | ₹0 |  | 0 | `3083a0f0fa42` |
+| dev-15 | traffic_drop |  | 2026-11-24 17:00 | 0 | ₹0 | ₹0 |  | 0 | `81469e9e997f` |
+| dev-16 | bad_deploy |  | 2026-11-18 00:00 | 57 | ₹3,12,029 | ₹0 |  | 0 | `66becb20d914` |
 
 Run `node scripts/run-e1-world-report.mjs` to regenerate this report, the fixture and the development keys; add `--check` to verify all three byte for byte.

@@ -66,7 +66,9 @@ export function openStore({ version, seed, orders, injection = null }) {
   // deploy takes its place in the sequence instead of standing out at the end (section 3 item 10).
   const pluginDeploys = plugins.flatMap(p => p.updates.map((u, i) => ({ at: u.at,
     description: `Update ${p.plugin.split('/')[0]} from ${i === 0 ? p.version : p.updates[i - 1].version} to ${u.version}` })));
-  const deploys = [...store.deploys.map(d => ({ at: fromStoreTime(d.at, version.utc_offset_s), description: d.description })), ...pluginDeploys]
+  // A cause that is a code deploy (a bad deploy's) adds its own, at its start.
+  const causeDeploys = [injection?.cause, injection?.decoy].filter(i => i?.deploy !== undefined).map(i => ({ at: i.starts_at, description: i.deploy }));
+  const deploys = [...store.deploys.map(d => ({ at: fromStoreTime(d.at, version.utc_offset_s), description: d.description })), ...pluginDeploys, ...causeDeploys]
     .sort((a, b) => a.at - b.at || (a.description < b.description ? -1 : a.description > b.description ? 1 : 0))
     .map((d, i) => ({ id: store.first_deploy_id + i, ...d,
       sha: createHash('sha256').update(`${version.id}|${seed}|deploy|${d.at}|${d.description}`).digest('hex').slice(0, 40) }));
