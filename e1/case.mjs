@@ -100,6 +100,15 @@ const CAUSES = {
     }
     return { ends_at, affected_orders: affected };
   },
+  // From the start to the world's end, a drawn share of the checkouts are never placed. No order can show that, so
+  // the world is built again from the same seed without them, its later orders numbered as such a store numbers
+  // them, and GA4's funnel cut by the same share; payments behave as in the baseline. No order is affected.
+  traffic_drop(world, { starts_at }, rng, { rows }) {
+    const drop_pct = between(rng, world.version.causes.traffic_drop.drop_pct);
+    const { orders } = buildWorld({ seed: world.seed, version: world.version, rows, traffic: { starts_at, drop_pct, rng } });
+    world.orders = orders;
+    return { drop_pct, affected_orders: [] };
+  },
 };
 
 // The causes a case can inject, for the registries that need one entry per cause (the answer key's rules).
@@ -178,7 +187,9 @@ for (const [cause, decoys] of Object.entries(DECOYS_FOR)) {
 // webhook-only customer notices once the payment goes through and no confirmation follows; an outage's, when the
 // checkout says the payment failed.
 const NOTICED = { plugin_670: order => order.failed_at, late_authorization: order => order.failed_at, upi_outage: order => order.failed_at,
-  webhook_disabled: order => order.payment.created_at, webhook_delayed: order => order.payment.created_at };
+  webhook_disabled: order => order.payment.created_at, webhook_delayed: order => order.payment.created_at,
+  // A traffic drop's lost visitors never placed an order, so none has anything to write about.
+  traffic_drop: null };
 // When an affected customer's trouble ends by itself, by kind: a delayed order turns paid and its confirmation goes
 // out, so its customer writes nothing from then on.
 const SETTLED = { webhook_delayed: order => order.paid_at };
@@ -187,7 +198,7 @@ const SETTLED = { webhook_delayed: order => order.paid_at };
 // world's last day, or once the customer's trouble has ended, is never written. Its own stream of the case seed, so
 // the cause's records are the same without it.
 function causeMessages(world, cause) {
-  if (!cause) return [];
+  if (!cause || NOTICED[cause.kind] === null) return [];
   const v = world.version, m = v.messages, bank = m.bank[cause.kind], noticed = NOTICED[cause.kind];
   requireThat(Array.isArray(bank) && typeof noticed === 'function', `case: cause ${cause.kind} has no message bank`);
   const rng = seededRandom(v.id, world.seed, 'messages', cause.kind, cause.starts_at), [lo, hi] = m.cause_delay_s;
@@ -202,7 +213,7 @@ function causeMessages(world, cause) {
   return out;
 }
 
-function inject(world, registry, spec, role) {
+function inject(world, registry, spec, role, context = {}) {
   if (spec === null) return null;
   const injector = registry[spec?.kind];
   requireThat(typeof injector === 'function', `case: unknown ${role} ${spec?.kind}`);
@@ -211,13 +222,13 @@ function inject(world, registry, spec, role) {
   requireThat(Number.isInteger(spec.starts_at) && spec.starts_at >= nows[0] - DAY && spec.starts_at < nows.at(-1),
     `case: the ${role} must start where the trigger can still fire, in whole seconds`);
   const rng = seededRandom(world.version.id, world.seed, role, spec.kind, spec.starts_at);
-  return { ...spec, ...injector(world, spec, rng) };
+  return { ...spec, ...injector(world, spec, rng, context) };
 }
 
 // spec: { seed, cause: { kind, starts_at } | null, decoy: { kind, starts_at } | null }.
 export function buildCase({ seed, cause = null, decoy = null, version = WORLD_VERSION, rows } = {}) {
   const world = buildWorld({ seed, version, rows });
-  const injected = { cause: inject(world, CAUSES, cause, 'cause') };
+  const injected = { cause: inject(world, CAUSES, cause, 'cause', { rows }) };
   if (decoy !== null) {
     const host = cause?.kind ?? 'none';
     requireThat(Object.hasOwn(DECOYS_FOR[host] ?? {}, decoy?.kind), `case: ${decoy?.kind} is not on ${host}'s list of decoys`);

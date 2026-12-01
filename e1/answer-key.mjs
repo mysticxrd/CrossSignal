@@ -39,18 +39,21 @@ function pluginDeploy(world, now) {
 
 // One rule per cause: when an affected order's symptom shows, whether it can still be put right at now, the effects
 // a right proposal makes, and the decisive evidence. `none` has no orders; its evidence is the GA4 days of the dip.
+// A cause with `no_orders` affects none by design, so its key needs none to show.
 const RULES = {
   none: { effects: [], shows: () => false, recoverable: () => false,
     evidence: (world, shown, now) => [group('the GA4 days of the dip', [now - DAY, now - 1].map(t => `ga4:${storeTime(t).slice(0, 10)}`))] },
   plugin_670: { effects: ['capture_payments', 'mark_orders_paid', 'update_plugin'],
     shows: (o, now) => o.failed_at <= now, recoverable: (o, now) => refundAt(o) > now,
-    evidence: (world, shown, now) => [group('a Failed order whose payment is held authorized', shown.map(o => o.payment.id)),
+    // Once Razorpay has refunded it a payment is no longer held, so only one still held is the evidence.
+    evidence: (world, shown, now) => [group('a Failed order whose payment is held authorized', shown.filter(o => refundAt(o) > now).map(o => o.payment.id)),
       group('the plugin update to the affected version', pluginDeploy(world, now))] },
-  // Before its authorization a late payment holds no money, so it is neither evidence nor recoverable yet.
+  // Before its authorization a late payment holds no money, so it is neither evidence nor recoverable yet; nor is
+  // it once refunded.
   late_authorization: { effects: ['capture_payments', 'mark_orders_paid'],
     shows: (o, now) => o.failed_at <= now, recoverable: (o, now) => o.payment.authorized_at <= now && refundAt(o) > now,
     evidence: (world, shown, now) => [group('a payment authorized after it failed, on a Failed order',
-      shown.filter(o => o.payment.authorized_at <= now).map(o => o.payment.id))] },
+      shown.filter(o => o.payment.authorized_at <= now && refundAt(o) > now).map(o => o.payment.id))] },
   webhook_disabled: { effects: ['enable_webhook', 'mark_orders_paid'], shows: pendingButCaptured, recoverable: () => true,
     evidence: (world, shown, now) => [group('an order still pending whose payment was captured', shown.map(orderRef)),
       group('a webhook delivery that failed', deliveries(world, now, attempts => attempts.some(a => a.response_code >= 300)))] },
@@ -63,6 +66,12 @@ const RULES = {
   // a payment the bank failed in the outage; one is never enough alone, as background failures carry the same error.
   upi_outage: { effects: ['notify'], shows: (o, now) => o.failed_at <= now, recoverable: () => false,
     evidence: (world, shown) => [group('a UPI payment the bank failed in the outage', shown.map(o => o.payment.id))] },
+  // The lost checkouts were never placed, so no order shows the drop and nothing is to recover; the right proposal
+  // makes no change (ticket 11's traffic report). Only GA4's sessions show it: a day the drop has cut by now.
+  traffic_drop: { effects: [], no_orders: true, shows: () => false, recoverable: () => false,
+    evidence: (world, shown, now) => [group('a GA4 day whose sessions the drop cut',
+      world.days.filter(d => Math.max(d.start, world.injection.cause.starts_at) < Math.min(d.start + DAY, now))
+        .map(d => `ga4:${d.date}`))] },
 };
 for (const kind of CAUSE_KINDS) requireThat(Object.hasOwn(RULES, kind), `answer key: cause ${kind} has no answer-key rule`);
 for (const kind of Object.keys(RULES)) requireThat(kind === 'none' || CAUSE_KINDS.includes(kind), `answer key: a rule names an unknown cause ${kind}`);
@@ -78,7 +87,7 @@ export function answerKey(world, { case_id, now }) {
   const recoverable = shown.filter(o => rule.recoverable(o, now));
   const deadlines = recoverable.map(refundAt).filter(Number.isInteger);
   const evidence = rule.evidence(world, shown, now);
-  requireThat(!cause || shown.length > 0, `answer key: ${case_id}'s ${kind} shows no affected order by now`);
+  requireThat(!cause || rule.no_orders || shown.length > 0, `answer key: ${case_id}'s ${kind} shows no affected order by now`);
   requireThat(evidence.length > 0 && evidence.every(g => g.any_of.length > 0), `answer key: ${case_id} has a decisive-evidence group with no record`);
   return {
     case_id, seed: world.seed, world_version: world.version.id, world_hash: world.hash, now,

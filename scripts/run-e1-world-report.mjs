@@ -70,7 +70,7 @@ export function renderWorldReport(world = buildWorld({ seed: 'baseline' }), swee
     ? ['Window 1 opens at the first possible "now": the trigger may have crossed earlier, before a week-earlier comparison exists, so its "now" is set by where the data starts.', ''] : [];
   return [
     '# E1 world report: the baseline', '',
-    '**BUILT: the world generator, the trigger, the causes and decoy the cases below inject, and their answer keys. SIMULATED: every order and payment, following GA4\'s real daily revenue. PLANNED: the outage, the bad deploy and the traffic drop, the agent and the checklist baseline.**', '',
+    '**BUILT: the world generator, the trigger, the causes and decoy the cases below inject, and their answer keys. SIMULATED: every order and payment, following GA4\'s real daily revenue. PLANNED: the bad deploy, the agent and the checklist baseline.**', '',
     '| | |', '|---|---|',
     `| World version | \`${v.id}\` |`,
     `| Seed | \`${world.seed}\` |`,

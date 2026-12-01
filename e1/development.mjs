@@ -18,8 +18,8 @@ export const NO_CAUSE_SPANS = Object.freeze({
     span(5, '2026-12-06T00:00:00', '2026-12-07T01:00:00')]),
 });
 
-// 4 no-cause and 2 per lookalike member, the outage included; the bad deploy and the traffic drop join with their
-// causes (tickets 06c-06d). One no-cause and one #670 case carry #664, the one decoy the world has.
+// 4 no-cause, 2 per lookalike member, the outage included, and 1 traffic drop; the bad deploy joins with its cause
+// (ticket 06d). One no-cause and one #670 case carry #664, the one decoy the world has.
 export const DEVELOPMENT = Object.freeze([
   { id: 'dev-01', cause: null, window: 1 }, { id: 'dev-02', cause: null, window: 1 },
   { id: 'dev-03', cause: null, window: 4 }, { id: 'dev-04', cause: null, window: 4, decoy: 'refund_664' },
@@ -28,6 +28,7 @@ export const DEVELOPMENT = Object.freeze([
   { id: 'dev-09', cause: 'webhook_disabled' }, { id: 'dev-10', cause: 'webhook_disabled' },
   { id: 'dev-11', cause: 'webhook_delayed' }, { id: 'dev-12', cause: 'webhook_delayed' },
   { id: 'dev-13', cause: 'upi_outage' }, { id: 'dev-14', cause: 'upi_outage' },
+  { id: 'dev-15', cause: 'traffic_drop' },
 ].map(Object.freeze));
 export const MAX_DRAWS = 40;
 

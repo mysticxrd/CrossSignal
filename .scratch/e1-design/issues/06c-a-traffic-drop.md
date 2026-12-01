@@ -6,8 +6,8 @@
 
 **Blocked by:** 06a: Answer keys for the 12 cases the world builds, and the no-cause window split
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A traffic-drop case crosses the trigger and passes the counterfactual check, and GA4 sessions fall where orders do.
-- [ ] 15 development keys recompute byte for byte.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] A traffic-drop case crosses the trigger and passes the counterfactual check, and GA4 sessions fall where orders do.
+- [x] 15 development keys recompute byte for byte.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.
