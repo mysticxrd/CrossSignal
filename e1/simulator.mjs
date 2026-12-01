@@ -175,7 +175,7 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
   const deliveries = (now, last) => orders.filter(order => order.payment.created_at <= Math.min(now, last ?? now)).flatMap(order =>
     paymentEvents(version, order.payment).map(([event, at, entity_id]) => ({
       id: razorpayId(version.id, seed, `${order.index}|${event}|${entity_id}`, 'evt'), event, entity_id, created_at: at,
-      attempts: hook.attempts(at).filter(attempt => attempt.at <= now),
+      attempts: hook.attempts(at, order.payment).filter(attempt => attempt.at <= now),
     })).filter(delivery => delivery.attempts.length > 0));
   const ok = body => ({ ok: true, http: 200, body: structuredClone(body) });
 

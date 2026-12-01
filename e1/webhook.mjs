@@ -16,20 +16,23 @@ export const paymentEvents = (version, payment) =>
 // The events that tell the store a payment went through; a refund does not mark an order paid.
 const PAID_BY = ['payment.authorized', 'order.paid'];
 
-// { enabledAt(now), attempts(at) }: attempts lists every attempt, as { at, response_code }, Razorpay ever makes for
-// an event created at `at`, hidden days included; a reader keeps those up to its "now". An event no attempt is made
+// { enabledAt(now), attempts(at, payment) }: attempts lists every attempt, as { at, response_code }, Razorpay ever
+// makes for an event created at `at` by `payment`, hidden days included; a reader keeps those up to its "now". An event no attempt is made
 // for (the webhook was disabled first) has none. A later event is never first tried before an earlier one, so the log
 // as of any now is a prefix of the log by created_at, and a page cursor stays valid as the clock moves (simulator.mjs).
 export function webhookTimeline(version, injection) {
   const cause = injection?.cause;
   const delivered = at => [{ at, response_code: 200 }];
   if (cause?.kind === 'webhook_disabled') {
-    // Each failed event is retried on the schedule until the webhook is disabled; the first attempt is at once.
-    const { retry_after_s } = version.causes.webhook_disabled;
+    // Each failed event is retried on the schedule until the webhook is disabled; the first attempt is at once. Once
+    // a fix enables it again (case.mjs applyFix), a payment from then is delivered at once, as in the baseline. The
+    // fix cuts by the payment's time, as it does the orders, so the log and the store agree; Razorpay does not send
+    // again an event raised while the webhook was disabled.
+    const { retry_after_s } = version.causes.webhook_disabled, enabledFrom = injection.fix?.at ?? Infinity;
     return {
-      enabledAt: now => now < cause.disabled_at,
-      attempts: at => (at < cause.starts_at ? delivered(at) : retry_after_s.map(s => at + s).filter(t => t < cause.disabled_at)
-        .map(t => ({ at: t, response_code: cause.response_code }))),
+      enabledAt: now => now < cause.disabled_at || now >= enabledFrom,
+      attempts: (at, payment) => (at < cause.starts_at || payment.created_at >= enabledFrom ? delivered(at)
+        : retry_after_s.map(s => at + s).filter(t => t < cause.disabled_at).map(t => ({ at: t, response_code: cause.response_code }))),
     };
   }
   if (cause?.kind === 'webhook_delayed') {
@@ -49,6 +52,6 @@ export function webhookTimeline(version, injection) {
 // that it answered 2xx, or undefined if none ever lands.
 export function firstLanded(version, injection, payment) {
   const hook = webhookTimeline(version, injection);
-  const landed = paymentEvents(version, payment).filter(([event]) => PAID_BY.includes(event)).flatMap(([, at]) => hook.attempts(at)).filter(a => a.response_code < 300);
+  const landed = paymentEvents(version, payment).filter(([event]) => PAID_BY.includes(event)).flatMap(([, at]) => hook.attempts(at, payment)).filter(a => a.response_code < 300);
   return landed.length ? Math.min(...landed.map(a => a.at)) : undefined;
 }

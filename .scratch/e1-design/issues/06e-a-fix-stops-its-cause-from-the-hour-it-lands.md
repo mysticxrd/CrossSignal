@@ -6,9 +6,9 @@
 
 **Blocked by:** 06a: Answer keys for the 12 cases the world builds, and the no-cause window split
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] For each fixable cause, payments after the fix hour equal the baseline's, and those before it equal the unfixed case's.
-- [ ] A fix on a cause it does not stop is refused.
-- [ ] With no fix, every development key and world hash is unchanged.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] For each fixable cause, payments after the fix hour equal the baseline's, and those before it equal the unfixed case's.
+- [x] A fix on a cause it does not stop is refused.
+- [x] With no fix, every development key and world hash is unchanged.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.
