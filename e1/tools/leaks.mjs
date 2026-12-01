@@ -45,9 +45,13 @@ export function scanForLeaks(value, { now }) {
 // echoing order 670, or 670 rupees, passes.
 const VERDICT = /anomal|outage|\bbugs?\b|incident|root.?cause|\bcaus(e|es|ed)\b|culprit|suspicious|abnormal|unusual|broken|\blikely\b|probabl|#\s?(670|664)\b|late.?authori[sz]|webhook.?(disabl|delay)|traffic.?drop|plugin.?(bug|670)|deploy.?break/i;
 
-export function scanForVerdicts(value, { toolNames = [] } = {}) {
+// `ownWords` are whole words cut the same way: the called tool's argument names and enum values, which a refusal
+// echoes back (propose's `cause` field and its cause names) and which tell the model nothing its schema did not.
+export function scanForVerdicts(value, { toolNames = [], ownWords = [] } = {}) {
   const findings = [];
-  const clean = text => toolNames.reduce((t, name) => t.split(name).join(' '), text).replace(IDS, ' ');
+  const word = w => new RegExp(`(?<![A-Za-z0-9_])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_])`, 'g');
+  const cut = (text, words) => words.reduce((t, w) => t.replace(word(w), ' '), text);
+  const clean = text => cut(toolNames.reduce((t, name) => t.split(name).join(' '), text), ownWords).replace(IDS, ' ');
   const walk = (node, path) => {
     if (typeof node === 'string' && VERDICT.test(clean(node))) findings.push(`${path}: "${node}" names a cause or a judgement`);
     if (!node || typeof node !== 'object') return;

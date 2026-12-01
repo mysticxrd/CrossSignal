@@ -179,11 +179,11 @@ test('wait validates hours 1-24 and needs a reason', async () => {
 const NAMES = ['fetch_all_payments', 'fetch_payment', 'fetch_order_payments', 'fetch_all_refunds', 'webhook_deliveries',
   'capture_settings', 'wc_list_orders', 'wc_get_order', 'wc_system_status', 'ga4_run_report', 'list_deploys',
   'search_plugin_issues', 'list_messages', 'store_revenue', 'payment_outcomes', 'compare_records', 'late_authorizations',
-  'webhook_delivery_stats', 'wait'];
+  'webhook_delivery_stats', 'wait', 'propose'];
 
-test('the toolset lists every tool built so far, 19 until ticket 11 adds price_orders and propose', () => {
+test('the toolset lists every tool built so far, 20 until ticket 11b adds price_orders', () => {
   assert.deepEqual([...TOOLSET.definitions.map(t => t.name)].sort(), [...NAMES].sort());
-  assert.equal(TOOLS.length, 19);
+  assert.equal(TOOLS.length, 20);
   // The hashed modules are every module in the folder: a new one cannot be left out of the hash.
   const folder = readdirSync(join(import.meta.dirname, '..', 'e1', 'tools')).filter(file => file.endsWith('.mjs'));
   assert.deepEqual(Object.keys(TOOL_SOURCES).sort(), folder.map(file => `e1/tools/${file}`).sort());
