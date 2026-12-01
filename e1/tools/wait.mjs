@@ -4,7 +4,7 @@
 // Deadlines are never given: the agent derives them from created_at and capture_settings. The counts come through
 // the backend, as of the new "now", so they count only what exists then.
 import { requireThat } from '../../db/benchmark/contracts.mjs';
-import { storeTime } from '../world.mjs';
+import { WORLD_VERSION, storeTime } from '../world.mjs';
 import { badRequest, defineTool, fail, ist, note, ok } from './core.mjs';
 
 const HOUR = 3600, PAGE = 100;
@@ -30,10 +30,13 @@ export async function newRecords(backend, before, after) {
   const inWindow = at => at > before && at <= after;
   const orders = await backend.wcListOrders({ after: storeTime(from), before: storeTime(to), per_page: 1, offset: 0 });
   requireThat(orders.ok, `wait: the backend refused a count: ${orders.error?.message}`);
+  // A real WooCommerce sends the header as text.
+  const placed = Number(orders.headers['X-WP-Total']);
+  requireThat(Number.isInteger(placed) && placed >= 0, `wait: X-WP-Total is not a count: ${orders.headers['X-WP-Total']}`);
   return {
     payments: (await window('fetchAllPayments')).length,
     refunds: (await window('fetchAllRefunds')).length,
-    orders: orders.headers['X-WP-Total'],
+    orders: placed,
     deploys: (await allRows(skip => backend.listDeploys({ per_page: PAGE, offset: skip }), body => body)).filter(d => inWindow(d.at)).length,
     plugin_issues: (await allRows(skip => backend.searchIssues({ q: 'is:issue', per_page: PAGE, offset: skip }), body => body.items))
       .filter(i => inWindow(i.created_at)).length,
@@ -44,7 +47,7 @@ export async function newRecords(backend, before, after) {
 export const WAIT_TOOLS = Object.freeze([
   defineTool({
     name: 'wait',
-    description: 'Move the case clock forward 1 to 24 hours, as if waiting, then answer the new now (unix seconds) and how many payments, refunds, orders, deploys, plugin issues and messages were created in those hours. Records that already existed may have changed too; read them again to see. The case clock ends 7 days after the case began, and a wait past that is refused with the hours left.',
+    description: `Move the case clock forward 1 to 24 hours, as if waiting, then answer the new now (unix seconds) and how many payments, refunds, orders, deploys, plugin issues and messages were created in those hours. Records that already existed may have changed too; read them again to see. The case clock ends ${WORLD_VERSION.future_days} days after the case began, and a wait past that is refused with the hours left.`,
     schema: {
       type: 'object', additionalProperties: false, required: ['hours', 'reason'],
       properties: {

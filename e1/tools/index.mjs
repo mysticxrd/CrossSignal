@@ -1,7 +1,7 @@
 // E1's toolset (section 3 decision 2): every tool built so far, in the order the model is shown them, and the one
 // hash that versions them (section 3 item 11). 19 tools here; ticket 11 adds price_orders and propose, which bring
 // it to the spec's 21 (F4). The hash goes in every run log's header and in the pre-registration.
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHECK_TOOLS } from './checks.mjs';
@@ -17,8 +17,10 @@ export const TOOLS = Object.freeze([...RAZORPAY_TOOLS, ...WOOCOMMERCE_TOOLS, ...
   ...CHECK_TOOLS, ...WAIT_TOOLS]);
 export const TOOLSET = createToolset(TOOLS);
 
-// Every module in this folder, this one included, by its path from the repository root.
+// The toolset's modules, this one included, by their path from the repository root. A fixed list, so a stray local
+// file cannot change the hash; a test checks it against the folder, so a new module cannot be left out.
+export const TOOL_MODULES = Object.freeze(['checks', 'core', 'ga4', 'github', 'index', 'leaks', 'messages', 'razorpay', 'wait', 'woocommerce']);
 const here = fileURLToPath(new URL('.', import.meta.url));
-export const TOOL_SOURCES = Object.freeze(Object.fromEntries(readdirSync(here).filter(file => file.endsWith('.mjs')).sort()
-  .map(file => [`e1/tools/${file}`, readFileSync(join(here, file), 'utf8')])));
+export const TOOL_SOURCES = Object.freeze(Object.fromEntries(TOOL_MODULES
+  .map(name => [`e1/tools/${name}.mjs`, readFileSync(join(here, `${name}.mjs`), 'utf8')])));
 export const TOOLSET_HASH = toolsetHash({ tools: TOOLS, sources: TOOL_SOURCES });

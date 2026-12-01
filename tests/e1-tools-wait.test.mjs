@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -10,7 +10,7 @@ import { buildCase } from '../e1/case.mjs';
 import { openCaseClock } from '../e1/clock.mjs';
 import { openSimulator } from '../e1/simulator.mjs';
 import { freezeNow } from '../e1/trigger.mjs';
-import { CAPS, NOTES, toolsetHash } from '../e1/tools/core.mjs';
+import { CAPS, NOTES, createToolset, defineTool, note, ok, toolsetHash } from '../e1/tools/core.mjs';
 import { TOOLS, TOOLSET, TOOLSET_HASH, TOOL_SOURCES } from '../e1/tools/index.mjs';
 import { WAIT_TOOLS, newRecords } from '../e1/tools/wait.mjs';
 import { fromStoreTime, possibleNows } from '../e1/world.mjs';
@@ -149,8 +149,20 @@ test('a record wait counts can be read at the new now, and the one before cannot
 test('wait needs the run\'s clock, and the backend must read that clock', async () => {
   const { world, now, sim } = open('plugin_670');
   await assert.rejects(TOOLSET.call('wait', { hours: 1, reason: 'no clock' }, { backend: sim.backend }), /must pass its case clock/);
-  const other = openCaseClock({ world, now: now + HOUR });
+  const other = { now: () => now + HOUR };
   await assert.rejects(TOOLSET.call('fetch_payment', { payment_id: world.orders[0].payment.id }, { backend: sim.backend, clock: other }),
+    /does not read the run's case clock/);
+  sim.close();
+});
+
+test('the clocks must still agree after a handler, so a result is never scanned as of a time the run did not reach', async () => {
+  const { world, now, sim: unused } = open('plugin_670');
+  unused.close();
+  let backendNow = now;
+  const sim = openSimulator({ world, journal: join(mkdtempSync(join(tmpdir(), 'e1-wait-')), 'r_s.sim.jsonl'), clock: () => backendNow });
+  const stray = defineTool({ name: 'stray', description: 'Moves the backend\'s clock only.', schema: { type: 'object', properties: {},
+    required: [], additionalProperties: false }, handler: async () => { backendNow += HOUR; return ok({}, note('wait_end', { now: 'x' })); } });
+  await assert.rejects(createToolset([stray]).call('stray', {}, { backend: sim.backend, clock: { now: () => now } }),
     /does not read the run's case clock/);
   sim.close();
 });
@@ -172,7 +184,9 @@ const NAMES = ['fetch_all_payments', 'fetch_payment', 'fetch_order_payments', 'f
 test('the toolset lists every tool built so far, 19 until ticket 11 adds price_orders and propose', () => {
   assert.deepEqual([...TOOLSET.definitions.map(t => t.name)].sort(), [...NAMES].sort());
   assert.equal(TOOLS.length, 19);
-  assert.ok(Object.keys(TOOL_SOURCES).includes('e1/tools/wait.mjs') && Object.keys(TOOL_SOURCES).includes('e1/tools/core.mjs'));
+  // The hashed modules are every module in the folder: a new one cannot be left out of the hash.
+  const folder = readdirSync(join(import.meta.dirname, '..', 'e1', 'tools')).filter(file => file.endsWith('.mjs'));
+  assert.deepEqual(Object.keys(TOOL_SOURCES).sort(), folder.map(file => `e1/tools/${file}`).sort());
 });
 
 test('the toolset hash changes when any one description, schema, note template, cap or module changes', () => {

@@ -203,8 +203,10 @@ export function defineTool({ name, description, schema, handler, authored = fals
 // The toolset version (section 3 item 11): one hash over what decides what the model is shown. The data parts are
 // each tool's name, description, schema and authored flag, in the order the model sees them, the note templates and
 // the caps. Projections are code (orderRow, paymentEntity...), so `sources` adds a hash of each tool module's text:
-// any edit to a module, a comment included, is a new version. That errs towards a needless re-measure, never towards
-// a harness change that goes unmeasured. Measured schema tokens join it when development batch 1 measures them.
+// any edit to a module, a comment included, is a new version, which errs towards a needless re-measure. Code outside
+// e1/tools that shapes a result (world.mjs's store-time and IST conversions, the simulator) is not covered here: it
+// belongs to the world, which the run log's header versions apart by world version and world hash. Measured schema
+// tokens join this hash when development batch 1 measures them.
 export const CAPS = Object.freeze({ page_rows: PAGE_ROWS, result_token_cap: RESULT_TOKEN_CAP, bytes_per_token: BYTES_PER_TOKEN });
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 export function toolsetHash({ tools, notes = NOTES, caps = CAPS, sources }) {
@@ -237,8 +239,10 @@ export function createToolset(tools) {
       const tool = byName.get(name);
       const envelope = !tool ? fail(badRequest('The tool does not exist'), note('unknown_tool'))
         : argumentError(tool, args) ?? await tool.handler(args, { backend, now, clock });
+      const seen = await backend.now();
+      requireThat(clock === null || clock.now() === seen, 'toolset: the backend does not read the run\'s case clock');
       requireThat(resultBytes(envelope) <= RESULT_BYTE_CAP, `${name}: a ${resultBytes(envelope)}-byte result is over the cap`);
-      const leaks = scanForLeaks(envelope, { now: await backend.now() });
+      const leaks = scanForLeaks(envelope, { now: seen });
       requireThat(leaks.length === 0, `${name}: leak: ${leaks.join('; ')}`);
       const verdicts = scanForVerdicts(tool?.authored ? envelope : { error: envelope.error, note: envelope.note }, { toolNames: [...byName.keys()] });
       requireThat(verdicts.length === 0, `${name}: verdict: ${verdicts.join('; ')}`);
