@@ -243,8 +243,32 @@ function inject(world, registry, spec, role, context = {}) {
   return { ...spec, ...injector(world, spec, rng, context) };
 }
 
-// spec: { seed, cause: { kind, starts_at } | null, decoy: { kind, starts_at } | null }.
-export function buildCase({ seed, cause = null, decoy = null, version = WORLD_VERSION, rows } = {}) {
+// The fix that stops each fixable cause (spec fix F7). Late authorization, the outage and the traffic drop are the
+// bank's, the network's or the visitors' doing, and the delayed webhook heals by itself: no write of the merchant's
+// stops them, so they run their course whatever is fixed.
+export const FIXES = Object.freeze({ plugin_670: 'update_plugin', webhook_disabled: 'enable_webhook', bad_deploy: 'rollback_deploy' });
+
+// From the fix's time each order whose payment step comes then or later is the baseline's again: the cause never
+// reached it. One the decoy took keeps the decoy's records, since the fix does not stop the decoy. Orders before
+// the fix keep what the cause did, and leave the cause's list only if the fix reached them. Returns the fix record.
+function applyFix(world, cause, { effect, at }, rows) {
+  requireThat(cause !== null, `case: ${effect} has no cause to stop`);
+  requireThat(Object.hasOwn(FIXES, cause.kind) && FIXES[cause.kind] === effect, `case: ${effect} does not stop ${cause.kind}`);
+  requireThat(Number.isInteger(at) && at >= cause.starts_at, `case: a fix lands at a whole second, from the cause's start`);
+  const baseline = buildWorld({ seed: world.seed, version: world.version, rows }).orders;
+  const decoyOrders = new Set(world.injection?.decoy?.affected_orders ?? []), restored = new Set();
+  for (const [i, order] of baseline.entries()) {
+    if (order.payment.created_at < at || decoyOrders.has(order.woo_id)) continue;
+    if (JSON.stringify(world.orders[i]) !== JSON.stringify(order)) restored.add(order.woo_id);
+    world.orders[i] = order;
+  }
+  cause.affected_orders = cause.affected_orders.filter(id => !restored.has(id));
+  return { effect, at, restored_orders: [...restored] };
+}
+
+// spec: { seed, cause: { kind, starts_at } | null, decoy: { kind, starts_at } | null,
+//   fix: { effect, at } | null }. A fix is the executor's (ticket 18): a case with none is unchanged, hash and all.
+export function buildCase({ seed, cause = null, decoy = null, fix = null, version = WORLD_VERSION, rows } = {}) {
   const world = buildWorld({ seed, version, rows });
   const injected = { cause: inject(world, CAUSES, cause, 'cause', { rows }) };
   if (decoy !== null) {
@@ -263,6 +287,7 @@ export function buildCase({ seed, cause = null, decoy = null, version = WORLD_VE
     'case: a refund on a paid order needs the store to model Refunded first');
   // With neither, the case is the baseline world, hash and all.
   world.injection = injected.cause || injected.decoy ? injected : null;
+  if (fix !== null) { const record = applyFix(world, injected.cause, fix, rows); world.injection.fix = record; }
   // Messages read the orders as the cause left them; the hash is taken after they are in, so it covers them.
   if (world.injection) world.messages = sortMessages([...backgroundMessages(version, world.seed, world.days, world.orders),
     ...causeMessages(world, injected.cause)]);
