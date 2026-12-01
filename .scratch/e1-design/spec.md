@@ -122,7 +122,7 @@ ticket. The build order cuts from the bottom (27+), never from 01-20.
 | 03 | A GA4 world with 7 real future days | revenue follows GA4; same seed, same hash; every "now" has 7 future days |
 | 04 | The trigger freezes "now" and writes the trigger record | crossing hours fixture; distinct-window count; byte-identical copies |
 | 05 | Payment causes: #670, late authorization, webhook, messages, decoys | counterfactual; #670 symptoms appear |
-| 06 | Other causes and the 16 development answer keys | every cause crosses the trigger; counterfactual on all 16 |
+| 06 | Other causes and the 16 development answer keys (F10: 06a-06e) | every cause crosses the trigger; counterfactual on all 16 |
 | 07 | A simulator that remembers landed writes | kill after the journal write, before the reply: restart holds the write |
 | 08 | Razorpay and dashboard read tools | doc-fixture shapes; pagination; leak scan |
 | 09 | WooCommerce, GA4, deploy, issue and message tools | `X-WP-Total`; message paging; leak scan |
@@ -218,3 +218,20 @@ pre-registration hash.
   the lint) and 10b (`wait`, the case clock and the toolset hash);
   `price_orders` moves to ticket 11, which shares its pricing, and the
   toolset reaches 21 tools there. Overrule: `avg-available`.
+- **F10, shared no-cause windows** (owner, "build", 2026-12-01). The 7-day
+  trigger crosses in 5 distinct windows over GA4 to 13 Dec, short of F2's 6.
+  No-cause cases share windows, as section 8 decision 7 planned: development
+  freezes "now" in windows 1 and 4, held-out in 2, 3 and 5 (two of them in or
+  beside the sale week); the world report states the split, and ticket 26's
+  clustered check counts each window once. Answer keys are written by code
+  from the injection and the frozen "now": affected orders whose symptom shows
+  by then, the effects a right proposal makes (ticket 11 derives the kind of
+  action), rupees, the earliest automatic-refund deadline, the decoy's orders,
+  and decisive evidence as groups of record refs. Each development case's
+  starts are drawn from its id; failed draws are rejected and counted. The
+  outage counts as a lookalike member, so it gets 2 development cases. Ticket
+  06 splits into 06a (keys for the 12 cases the world builds, and the split),
+  06b (the outage, with background payment failures: the baseline has none, so
+  any failure would give a cause away), 06c (traffic drop), 06d (bad deploy)
+  and 06e (a fix stops its cause, F7). Overrule: `B` (read GA4 to 27 Dec),
+  `C` (to 30 Jan), `outage-one`.
