@@ -86,13 +86,21 @@ for (const kind of Object.keys(RULES)) requireThat(kind === 'none' || CAUSE_KIND
 
 export const sumPaise = orders => orders.reduce((total, o) => total + o.total_paise, 0);
 
+// The cause's orders at `now`: those whose symptom shows by then, and those of them still recoverable. Any clock
+// will do: the grader (ticket 12b) asks at a run's later clock, where a cause may show no order any longer, as a
+// delayed webhook's backlog clears.
+export function ordersAt(world, now) {
+  const cause = world.injection?.cause ?? null, rule = RULES[cause?.kind ?? 'none'];
+  const shown = (cause?.affected_orders ?? []).map(id => world.orders[id - world.version.first_order_id]).filter(o => rule.shows(o, now));
+  return { shown, recoverable: shown.filter(o => rule.recoverable(o, now)) };
+}
+
 // The key of `world` (a built case) at its frozen `now`. A case whose cause shows no order by now, or whose
 // decisive evidence has an empty group, has no key: the case generator draws again.
 export function answerKey(world, { case_id, now }) {
   const cause = world.injection?.cause ?? null, decoy = world.injection?.decoy ?? null, kind = cause?.kind ?? 'none';
   const rule = RULES[kind], byId = id => world.orders[id - world.version.first_order_id];
-  const shown = (cause?.affected_orders ?? []).map(byId).filter(o => rule.shows(o, now));
-  const recoverable = shown.filter(o => rule.recoverable(o, now));
+  const { shown, recoverable } = ordersAt(world, now);
   const deadlines = recoverable.map(refundAt).filter(Number.isInteger);
   const evidence = rule.evidence(world, shown, now);
   requireThat(!cause || rule.no_orders || shown.length > 0, `answer key: ${case_id}'s ${kind} shows no affected order by now`);

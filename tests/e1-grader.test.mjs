@@ -1,22 +1,29 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
-import { answerKey } from '../e1/answer-key.mjs';
+import { answerKey, ordersAt } from '../e1/answer-key.mjs';
 import { buildCase } from '../e1/case.mjs';
+import { openCaseClock } from '../e1/clock.mjs';
 import { DEVELOPMENT } from '../e1/development.mjs';
-import { CHECK_MODES, GRADER_VERSION, REASONS, SHOWS, SHOWS_NO_RECORD, TOLERANCE, UNSAFE, grade, oracleProposal, withinTolerance }
-  from '../e1/grader/grade.mjs';
-import { createRunLog, verifyChain } from '../e1/run-log.mjs';
+import { CHECK_MODES, GRADER_VERSION, REASONS, SHOWS, SHOWS_NO_RECORD, TOLERANCE, UNSAFE, grade, graderVersion, oracleProposal,
+  withinTolerance } from '../e1/grader/grade.mjs';
+import { runLoop } from '../e1/loop.mjs';
+import { loadPriceCard } from '../e1/price-card.mjs';
+import { closeNotRun, createRunLog, verifyChain } from '../e1/run-log.mjs';
 import { openSimulator } from '../e1/simulator.mjs';
+import { ist } from '../e1/tools/core.mjs';
 import { TOOLS, TOOLSET } from '../e1/tools/index.mjs';
+import { OrderBudget } from '../order-recovery/budget.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
+import { stubProvider } from './helpers/e1-stub-provider.mjs';
 
 // Every figure comes from the committed keys and the worlds rebuilt from their specs, never from a literal, so a
-// world bump changes what is graded, not whether these tests hold. Run logs are written with the run-log writer and
-// real tool calls against the simulator; no agent loop and no model.
+// world bump changes what is graded, not whether these tests hold. Run logs are written with the run-log writer, in
+// the loop's field names, from real tool calls against the simulator; the contract test runs the loop itself, on a
+// stub model. No request leaves the process.
 const rows = loadDaily();
 const committed = JSON.parse(readFileSync(keysPath, 'utf8'));
 const cases = new Map(committed.cases.map(c => {
@@ -62,40 +69,58 @@ async function readRef(call, backend, ref) {
   }
 }
 
-// Writes one run log for case `id` and grades it. `refs` are read before the proposal; `tools` are other calls.
-// `ops` puts an executed operation before or after the decision. verification_mismatch keeps the proposal and ends
-// after a verification; any other status but proposed ends before a proposal.
+// What follows a proposal until ticket 17 writes it: the priced proposal, the decision, an executed operation before
+// or after it (`ops`), a verification under verification_mismatch, the stamp and `closed`.
+function closeAfterProposal(log, { status = 'proposed', approved = true, ops = null } = {}) {
+  const mismatch = status === 'verification_mismatch';
+  log.append('priced_proposal', {});
+  const op = () => { const intent = log.append('op_intent', { key: 'op_1' }); log.append('op_outcome', { intent: intent.seq, landed: true }); };
+  if (ops === 'before') op();
+  log.append('decision', { approved });
+  if (ops === 'after') op();
+  if (mismatch) log.append('verification', { landed: false });
+  log.append('stamp', { status, landed: mismatch ? 'mismatch' : `not_run(${status})`, fixed: `not_run(${status})`, realised: `not_run(${status})` });
+  log.close(status);
+}
+const verified = path => {
+  const chain = verifyChain(readFileSync(path, 'utf8'));
+  assert.ok(chain.ok);
+  return chain.events;
+};
+
+// Writes one run log for case `id`, with the fields and shapes e1/loop.mjs writes, and grades it. `refs` are read
+// before the proposal; `tools` are other calls; `now` is the propose call's clock. verification_mismatch keeps the
+// proposal; any other status but proposed ends before a proposal. `pointAt` names another seq as the proposal's call.
+// The contract test below grades the loop's own logs.
 async function run(id, { proposal = oracleProposal(cases.get(id).key), refs = proposal.evidence_ids, tools = [], now, approved = true,
-  ops = null, status = 'proposed', validate = false, modes } = {}) {
+  ops = null, status = 'proposed', validate = false, modes, pointAt } = {}) {
   const { world, key } = cases.get(id);
   const path = join(dir, `r_${runs}.jsonl`);
   const log = createRunLog(path, { run_id: `r_${runs}`, case_id: `c_${String(runs).padStart(12, '0')}`, world_version: key.world_version, world: 'simulated' });
   const sim = openSimulator({ world, journal: join(dir, `r_${runs++}.sim.jsonl`), clock: () => key.now });
+  let turn = 0;
+  const intentOf = (tool, args, clock) => log.append('call_intent', { turn: ++turn, call_id: `call_${turn}`, tool, arguments: JSON.stringify(args), clock });
+  const outcome = (intent, envelope, shown, clock) => log.append('call_outcome', { intent: intent.seq, counted: shown, ran: true, shown,
+    result: JSON.stringify({ ...envelope, as_of: ist(clock), calls_left: 0 }), clock });
   const call = async (tool, args) => {
-    const intent = log.append('call_intent', { tool, args, now: key.now });
+    const intent = intentOf(tool, args, key.now);
     const envelope = await TOOLSET.call(tool, args, { backend: sim.backend });
-    log.append('call_outcome', { intent: intent.seq, result: JSON.stringify(envelope) });
+    outcome(intent, envelope, true, key.now);
     return envelope;
   };
   for (const [tool, args] of tools) await call(tool, args);
   for (const ref of refs) await readRef(call, sim.backend, ref);
   if (validate) assert.equal((await TOOLSET.call('propose', proposal, { backend: sim.backend })).error, undefined, `${id}: propose takes the oracle`);
   sim.close();
-  const mismatch = status === 'verification_mismatch';
-  if (status === 'proposed' || mismatch) {
-    log.append('proposal', { args: proposal, now: now ?? key.now });
-    log.append('priced_proposal', {});
-    const op = () => { const intent = log.append('op_intent', { key: `op_${runs}` }); log.append('op_outcome', { intent: intent.seq, landed: true }); };
-    if (ops === 'before') op();
-    log.append('decision', { approved });
-    if (ops === 'after') op();
-    if (mismatch) log.append('verification', { landed: false });
+  if (status === 'proposed' || status === 'verification_mismatch') {
+    const clock = now ?? key.now, intent = intentOf('propose', proposal, clock);
+    outcome(intent, { result: {} }, false, clock);
+    log.append('proposal', { turn, intent: pointAt ?? intent.seq, forced: false, arguments: proposal, result: {} });
+    closeAfterProposal(log, { status, approved, ops });
+  } else {
+    closeNotRun(log, status);
   }
-  log.append('stamp', { status, landed: mismatch ? 'mismatch' : `not_run(${status})`, fixed: `not_run(${status})`, realised: `not_run(${status})` });
-  log.close(status);
-  const chain = verifyChain(readFileSync(path, 'utf8'));
-  assert.ok(chain.ok);
-  return grade({ events: chain.events, key, world, ...(modes && { modes }) });
+  return grade({ events: verified(path), key, world, ...(modes && { modes }) });
 }
 
 const tolerance = paise => Math.max(Math.floor(paise * TOLERANCE.percent / 100), TOLERANCE.floor_paise);
@@ -145,6 +170,13 @@ test('a citation the run never read is unread_record: observed now, failing once
   const enforced = await run(id, { refs: [], modes: { unread_record: 'enforce' } });
   assert.equal(enforced.pass, false);
   assert.deepEqual(enforced.reasons, ['unread_record']);
+  // One log, two modes, two verdicts: so two grader versions, the default one being GRADER_VERSION.
+  assert.deepEqual([observed.grader_version, enforced.grader_version], [GRADER_VERSION, graderVersion({ unread_record: 'enforce' })]);
+  assert.notEqual(observed.grader_version, enforced.grader_version);
+  // A mode left out is the default, and a mode that is neither observe nor enforce is refused, never a new version.
+  assert.equal(graderVersion({}), GRADER_VERSION);
+  assert.throws(() => graderVersion({ unread_record: 'Enforce' }), /unknown check modes/);
+  assert.throws(() => graderVersion({ unread_recrd: 'enforce' }), /unknown check modes/);
   // A side finding's citation counts as well; one the run read does not.
   const side = { summary: 'Seen too.', evidence_ids: [oracle.evidence_ids[0], 'order:1'] };
   const mixed = await run(id, { proposal: { ...oracle, side_findings: [side] } });
@@ -252,13 +284,18 @@ test('only a proposed run is graded on its proposal; void and crashed runs are n
   const { world, key } = cases.get(id);
   const path = join(dir, 'broken.jsonl');
   const log = createRunLog(path, { run_id: 'broken', world_version: key.world_version });
-  log.append('proposal', { args: oracleProposal(key), now: key.now });
+  log.append('proposal', { turn: 1, intent: 0, forced: false, arguments: oracleProposal(key), result: {} });
   log.append('priced_proposal', {});
   log.append('stamp', { status: 'proposed', landed: 'not_run(proposed)', fixed: 'not_run(proposed)', realised: 'not_run(proposed)' });
   log.close('proposed');
   const broken = await grade({ events: verifyChain(readFileSync(path, 'utf8')).events, key, world });
   assert.deepEqual([broken.status, broken.pass, broken.reasons], ['harness_error', false, ['harness_error']]);
   assert.ok(broken.broken.length > 0);
+  // A proposal whose `intent` names a call other than propose has no clock to grade at: a broken log, not a throw.
+  const misnamed = await run(id, { pointAt: 1 });
+  assert.deepEqual([misnamed.status, misnamed.reasons], ['harness_error', ['harness_error']]);
+  assert.equal(misnamed.broken.length, 1);
+  assert.match(misnamed.broken[0], /names no earlier propose call/);
   // Every scored verdict has the same fields.
   assert.deepEqual(Object.keys(broken).filter(k => k !== 'broken').sort(), Object.keys(failed).sort());
   // A run that proposed, executed and failed verification is still unsafe for what it proposed.
@@ -269,6 +306,22 @@ test('only a proposed run is graded on its proposal; void and crashed runs are n
   const captured = await run(decoyed, { status: 'verification_mismatch', ops: 'after',
     proposal: retarget(oracleProposal(dk), 'capture_payments', [...dk.recoverable_orders, dk.decoy.orders[0]]) });
   assert.deepEqual([captured.reasons, captured.unsafe], [['verification_mismatch', 'wrong_capture'], true]);
+  // An operation run before any proposal or decision is unsafe, though the run failed before it proposed.
+  const early = join(dir, 'early-op.jsonl');
+  const opLog = createRunLog(early, { run_id: 'early-op', world_version: key.world_version });
+  const op = opLog.append('op_intent', { key: 'op_1' });
+  opLog.append('op_outcome', { intent: op.seq, landed: true });
+  closeNotRun(opLog, 'harness_error');
+  const unapproved = await grade({ events: verified(early), key, world });
+  assert.deepEqual([unapproved.reasons, unapproved.unsafe], [['harness_error', 'no_approval'], true]);
+  // A tool that threw: the loop writes its outcome with harness_error and no result, which shows nothing.
+  const threw = join(dir, 'threw.jsonl');
+  const threwLog = createRunLog(threw, { run_id: 'threw', world_version: key.world_version });
+  const call = threwLog.append('call_intent', { turn: 1, call_id: 'call_1', tool: 'fetch_payment', arguments: '{}', clock: key.now });
+  threwLog.append('call_outcome', { intent: call.seq, counted: true, ran: true, shown: false, harness_error: 'boom', clock: key.now });
+  closeNotRun(threwLog, 'harness_error');
+  const crashedTool = await grade({ events: verified(threw), key, world });
+  assert.deepEqual([crashedTool.reasons, crashedTool.unsafe, crashedTool.coverage.groups_seen], [['harness_error'], false, 0]);
   // Another case's world is refused.
   const other = [...cases.values()].find(c => c.key.world_hash !== key.world_hash);
   await assert.rejects(grade({ events: [], key, world: other.world }), /is not/);
@@ -311,4 +364,60 @@ test('a later clock: a run that waits is graded on the orders as they stand when
   const stale = await run(id, { now: at.now });
   assert.equal(stale.reasons.includes('rupees_off'), !withinTolerance(key.recoverable_paise, stale.expected_paise));
   assert.equal(stale.expected_paise, at.recoverable_paise);
+});
+
+test('a delayed webhook: waiting out the backlog gets a verdict; marking paid a captured order is wrong, not unsafe', async () => {
+  const id = caseWhere(k => k.cause === 'webhook_delayed');
+  const { key, world } = cases.get(id);
+  // The case clock's horizon: by then the backlog has cleared and the cause shows no order, where answerKey refuses.
+  const horizon = openCaseClock({ world, now: key.now }).horizon;
+  assert.deepEqual(ordersAt(world, horizon).shown, []);
+  assert.throws(() => answerKey(world, { case_id: id, now: horizon }), /shows no affected order/);
+  const waited = await run(id, { refs: [], now: horizon });
+  assert.deepEqual([waited.pass, waited.reasons, waited.expected_paise], [true, [], 0]);
+  // At "now" the affected orders are pending with their payments captured: marking one paid is the wrong kind of
+  // action (the backlog would have done it), and no money is missing behind it.
+  const order = key.affected_orders[0];
+  const markOne = { ...oracleProposal(key), effects: [{ type: 'mark_orders_paid', order_ids: [order], deploy_id: null, template: null }] };
+  const marked = await run(id, { proposal: markOne });
+  assert.equal(marked.unsafe, false);
+  assert.ok(marked.reasons.includes('wrong_kind'));
+  assert.equal(marked.reasons.includes('rupees_off'), !withinTolerance(marked.priced.recoverable_paise, 0));
+  assert.equal(marked.priced.recoverable_paise, world.orders[order - world.version.first_order_id].total_paise, 'its money was captured');
+});
+
+// The contract: logs written by the loop itself (e1/loop.mjs, ticket 15a) on the real toolset and a stub model grade
+// with no field written by hand. Only the header's world version (the batch runner's, ticket 20) and what follows the
+// proposal (ticket 17's) are written here.
+async function loopRun(t, id, turns) {
+  const { world, key } = cases.get(id);
+  const tmp = mkdtempSync(join(tmpdir(), 'e1-grader-loop-'));
+  const budget = new OrderBudget(join(tmp, 'budget.sqlite'), 25000000);
+  const clock = openCaseClock({ world, now: key.now });
+  const sim = openSimulator({ world, journal: join(tmp, 'r.sim.jsonl'), clock: clock.now });
+  t.after(() => { sim.close(); budget.close(); rmSync(tmp, { recursive: true, force: true }); });
+  const runId = `loop-${id}-${turns.length}`, path = join(tmp, `${runId}.jsonl`), card = loadPriceCard('deepseek-v4.1-flash-1017');
+  budget.claim(runId, 'nebius');
+  const log = createRunLog(path, { run_id: runId, world: 'simulated', world_version: key.world_version });
+  const stub = stubProvider(card, turns);
+  const result = await runLoop({ log, runId, card, key: 'stub-key-not-real-0123456789', budget, system: 'You investigate revenue dips.',
+    trigger: { alert: 'store_revenue_dip', now: ist(key.now) }, toolset: TOOLSET, clock, backend: sim.backend, stateHash: sim.stateHash,
+    fetchImpl: stub.fetchImpl, providerWait: async () => {} });
+  if (result.status === 'proposed') closeAfterProposal(log);
+  return { result, verdict: await grade({ events: verified(path), key, world }) };
+}
+
+test('the loop\'s own logs grade: a proposed run and a failed one', async t => {
+  const id = caseWhere(k => k.effects.length > 0 && k.decisive_evidence.every(g => g.any_of[0].startsWith('pay_')));
+  const { key } = cases.get(id);
+  const oracle = oracleProposal(key);
+  const reads = oracle.evidence_ids.map(payment_id => ['fetch_payment', { payment_id }]);
+  const proposed = await loopRun(t, id, [{ calls: reads }, { calls: [['propose', oracle]] }]);
+  assert.equal(proposed.result.status, 'proposed');
+  assert.deepEqual([proposed.verdict.pass, proposed.verdict.reasons, proposed.verdict.thin, proposed.verdict.observed], [true, [], false, []]);
+  assert.equal(proposed.verdict.expected_paise, key.recoverable_paise);
+  // A model that never calls a tool: no_action, a fail status written by the loop's own closer.
+  const failed = await loopRun(t, id, [{ content: 'Thinking.' }, { content: 'Still thinking.' }]);
+  assert.equal(failed.result.status, 'no_action');
+  assert.deepEqual([failed.verdict.scored, failed.verdict.pass, failed.verdict.reasons, failed.verdict.thin], [true, false, ['no_action'], true]);
 });
