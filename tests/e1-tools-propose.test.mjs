@@ -189,6 +189,8 @@ test('the cause names are 8 plus other, and cover every cause the world injects'
   assert.ok(CAUSE_NAMES.includes('none'));
   for (const kind of CAUSE_KINDS) assert.ok(CAUSE_NAMES.includes(kind), kind);
   assert.deepEqual(PROPOSE_TOOLS[0].schema.properties.cause.enum, [...CAUSE_NAMES, 'other']);
+  // Every name has its expected kind here before a world injects it, so a cause landing (06c-06d) cannot turn main red.
+  assert.deepEqual(Object.keys(KIND_OF).sort(), [...CAUSE_NAMES].sort());
 });
 
 test('a refusal may echo the called tool\'s own argument words, but only as whole words', async () => {
