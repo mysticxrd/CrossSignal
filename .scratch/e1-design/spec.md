@@ -138,9 +138,9 @@ ticket. The build order cuts from the bottom (27+), never from 01-20.
 | 19 | The verifier stamps landed, and `verify:e1` | green in under 2 min |
 | 20 | A batch runner that never runs a run twice | concurrent start refuses; rerun skips closed runs |
 | → | **Development batch 1 (paid, on the owner's word)** | |
-| 21 | Annotation view and query CLI | round trip |
+| 21 | Annotation view and query CLI | plain page; round trip |
 | 22 | Watch, realised rupees and the confusion table | post-sale proof case; webhook control case |
-| 23 | The judge, its controls and log | ≥9/10 on controls (fixtures) |
+| 23 | The judge, its controls and log | ≥9/10 on controls (fixtures); TPR/TNR on the owner's labels |
 | 24 | Stub-model replay and `replay --check` | byte-for-byte reproduction |
 | 25 | Property tests and the rest of the fault table | fixed seed list |
 | 26 | Statistics and the pre-registration file | known answers; clustered check; threshold in the hash |
