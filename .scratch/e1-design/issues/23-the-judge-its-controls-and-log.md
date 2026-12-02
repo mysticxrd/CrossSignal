@@ -1,11 +1,12 @@
 # 23: The judge, its controls and log
 
-**What to build:** GLM-5.3-Flash judges summaries with three binary calls under `judge:` ledger ids; it never sees the key.
+**What to build:** GLM-5.3-Flash judges summaries with three binary calls under `judge:` ledger ids; it never sees the key. Its agreement with the owner's labels is reported beside its control score (section 9 decision 10).
 
-**Blocked by:** 20: A batch runner that never runs a run twice
+**Blocked by:** 20: A batch runner that never runs a run twice; 21: Annotation view and query CLI (the labels file the agreement reads)
 
 **Status:** ready-for-agent
 
 - [ ] >=9/10 on the 20 control fixtures.
+- [ ] Given the owner's `faithful` labels (ticket 21's `annotate --faithful`) for batch 1's 20 judged runs, the report shows TPR and TNR, each with its counts (e.g. 4/5), and every disagreement by run id. The fallback to `zai-org/GLM-5.3` stays the owner's call on these numbers.
 - [ ] A judge call over the ceiling leaves the run not judged.
 - [ ] `npm test` and `npm run lint` pass.
