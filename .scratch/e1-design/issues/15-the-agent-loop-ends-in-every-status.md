@@ -4,11 +4,11 @@
 
 **Blocked by:** 01: The E1 provider settles with cached tokens; 10: Checks, `price_orders`, `wait` and the toolset hash; 14: The run log: chain, lock, cardinality
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Slices** (one ticket and one PR each, each built on `origin/main`): 15a: The loop ends in `proposed` or a fail status · 15b: Provider trouble voids the run, and backoff stays off the agent's clock.
 
-- [ ] Stub runs end in every pass, fail and void status.
-- [ ] A run slowed only by 429 backoff is void, not `run_timeout`.
-- [ ] `wait` and `propose` alone in their turn, or refused.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] Stub runs end in every pass, fail and void status.
+- [x] A run slowed only by 429 backoff is void, not `run_timeout`.
+- [x] `wait` and `propose` alone in their turn, or refused.
+- [x] `npm test` and `npm run lint` pass.

@@ -1,23 +1,28 @@
-// Ticket 15a: the agent loop (spec section 1 step 3; section 4 decisions 2, 4, 5 and 7; ADR 0004). One model-driven
+// Tickets 15a and 15b: the agent loop (spec section 1 step 3; section 4 decisions 2, 4, 5 and 7; ADR 0004). One model-driven
 // loop: code sends, runs the calls the model asks for and keeps the caps, and never orders the steps or judges
 // whether the evidence is enough (owner, 2026-11-26). A turn may hold up to 5 read calls, run in the order listed;
 // `wait` and `propose` must each be alone in their turn, or they are refused. A valid proposal ends the run and is
 // sent to no model. At 30 calls the next send is a forced proposal: tools cut to `propose` and `tool_choice` naming
-// it. An intent line is on disk before every send and every call (section 7 decision 1), so a crash leaves it
-// dangling and the crash closer (run-log.mjs) closes the file `crashed`.
+// it; the same happens when the run's money left is below the next send's reservation plus a forced proposal's.
+// An intent line is on disk before every send and every call (section 7 decision 1), so a crash leaves it dangling
+// and the crash closer (run-log.mjs) closes the file `crashed`.
 //
-// A send that throws is not caught here: the run log stays open and the crash closer closes it. Ticket 15b turns
-// provider trouble into void statuses and keeps backoff off the agent's clock (spec F6).
+// Provider trouble voids the run (ticket 15b), citing every attempt. Two clocks (spec F6): agent time counts model
+// and tool time only, and 15 minutes of it fails the run as `run_timeout`; the provider's backoff stays off it, and
+// 30 minutes of wall time voids the run as `provider_unavailable`. A send error the loop doesn't know is not
+// caught: the run log stays open and the crash closer closes it.
 import { performance } from 'node:perf_hooks';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { canonicalJson } from './canonical.mjs';
+import { reserveMicros } from './price-card.mjs';
 import { sendE1 } from './provider.mjs';
 import { e1Request } from './request.mjs';
-import { closeNotRun, sha256 } from './run-log.mjs';
+import { VOID_STATUSES, closeNotRun, sha256 } from './run-log.mjs';
 import { ist } from './tools/core.mjs';
 
 // The loop's settings, a part of the harness version beside the prompt version and the toolset version (GLOSSARY).
 export const LOOP_CAPS = Object.freeze({ calls: 30, reads_per_turn: 5, proposal_attempts: 2, nudges: 1, send_bytes: 300000,
-  output_tokens: 8192 });
+  output_tokens: 8192, run_micros: 500000, agent_ms: 15 * 60000, wall_ms: 30 * 60000, send_ms: 180000 });
 // What the loop itself tells the model. Fixed text, as the toolset's notes are; slots take tool names and numbers.
 export const LOOP_NOTES = Object.freeze({
   alone: '{tool} must be alone in its turn, so it was not run. Call it again in a turn of its own.',
@@ -25,8 +30,9 @@ export const LOOP_NOTES = Object.freeze({
   cap: 'No calls are left, so this one was not run. Call propose.',
   not_json: 'The arguments are not a JSON object. Call {tool} again with arguments that fit its schema.',
   nudge: 'Your last reply called no tool. Every reply must call at least one of the listed tools.',
-  forced_nudge: 'Your last reply did not call propose. No calls are left: this reply may call only propose.',
+  forced_nudge: 'Your last reply did not call propose. This reply may call only propose.',
   forced: 'No calls are left: this reply may call only propose.',
+  forced_money: 'The run\'s budget is nearly spent: this reply may call only propose.',
 });
 export const LOOP_SETTINGS = Object.freeze({ caps: LOOP_CAPS, notes: LOOP_NOTES, alone: ['propose', 'wait'], reasoning_passed_back: false });
 export const LOOP_HASH = sha256(canonicalJson(LOOP_SETTINGS));
@@ -41,12 +47,35 @@ const asNebius = ({ name, description, schema }) => ({ type: 'function', functio
 // the loop cut for a cap (the 6th read of a turn, or one past the 30th) was never made, so it is not counted.
 export const countCalls = events => events.filter(e => e.type === 'call_outcome' && e.counted).length;
 
+// The void status for a send's error (section 4 decision 7; spec F6), or null for one the loop doesn't know, which
+// it leaves to the crash closer. Every HTTP failure is the provider's, whatever its status: retries spent on 429/5xx,
+// or a status no retry helps. A ledger busy or locked past its 5 s timeout, or one whose accounting no longer
+// matches, is `ledger_unavailable`; any other SQLite error (a constraint, an unclaimed run) is a harness bug and crashes.
+const PROVIDER_ERRORS = new Set(['provider_http_failure', 'request_timeout', 'invalid_provider_json', 'incomplete_provider_output',
+  'provider_candidate_mismatch', 'provider_usage_uncheckable', 'provider_response_size_limit', 'provider_secret_echo']);
+export function voidStatus(error) {
+  const name = error?.message;
+  if (PROVIDER_ERRORS.has(name) || (error instanceof TypeError && /fetch failed/.test(name))) return 'provider_unavailable';
+  if (name === 'provider_model_mismatch') return 'model_version_changed';
+  if (name === 'spend_ceiling_reached' || name === 'reservation_bound_broken') return name;
+  if ((error?.code === 'ERR_SQLITE_ERROR' && [5, 6].includes(error.errcode)) || name === 'spend_accounting_mismatch') return 'ledger_unavailable';
+  return null;
+}
+
 // Runs one run's loop on an open run log (its header written) and returns { status, ... }. `proposed` leaves the
 // log open for approval (ticket 17); every fail status writes the stamp and `closed`. `budget` is the shared ledger
-// with this run already claimed; `ms` is a monotonic clock in milliseconds, for the log's wall-time fields only.
+// with this run already claimed; `ms` is a monotonic clock in milliseconds, for the two time caps and the log's
+// wall-time fields, never for anything the model sees.
 export async function runLoop({ log, runId, card, key, budget, system, trigger, toolset, backend, clock, stateHash = null,
-  fetchImpl, providerWait, ms = () => performance.now(), caps = LOOP_CAPS }) {
+  fetchImpl, providerWait = sleep, ms = () => performance.now(), caps = LOOP_CAPS }) {
   const start = ms(), at = () => Math.round(ms() - start);
+  // Agent time (F6): each send's latency less the backoff it waited, plus each call's tool time.
+  let agentMs = 0, spent = 0, forcedBy = null;
+  const late = () => (agentMs >= caps.agent_ms ? 'run_timeout' : ms() - start >= caps.wall_ms ? 'provider_unavailable' : null);
+  const times = () => ({ agent_ms: Math.round(agentMs), wall_ms: at() });
+  // What this run's attempts hold in the ledger: the answered attempt's settled cost when the ledger took it, and
+  // otherwise the reservation, which an unsettled attempt keeps.
+  const charge = (made, settled) => { for (const a of made) spent += settled && a === made.at(-1) ? a.settledMicros : a.reservedMicros; };
   const allTools = toolset.definitions.map(asNebius);
   const proposeOnly = allTools.filter(t => t.function.name === 'propose');
   const history = [];
@@ -54,29 +83,71 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
   // the trigger record and every later message are logged once, in the send that first carries them.
   let sent = 0, calls = 0, nudges = 0, attempts = 0, turn = 0, forced = false, logged = 1;
   const end = (status, fields = {}) => {
-    closeNotRun(log, status, { calls, turns: turn, ...fields });
-    return { status, calls, turns: turn, ...fields };
+    // "Settled within the run cap" is checked after the run (section 7 decision 12): forced proposals are reserved
+    // for, but a nudge or a malformed retry after one can still cross it. A void status already says the run is unusable.
+    const over = spent > caps.run_micros && !VOID_STATUSES.has(status) ? 'reservation_bound_broken' : status;
+    const all = { calls, turns: turn, ...times(), spent_micros: spent, ...fields };
+    closeNotRun(log, over, all);
+    return { status: over, ...all };
   };
 
   for (;;) {
     turn += 1;
-    const body = e1Request({ card, system, trigger, history, outputCap: caps.output_tokens, tools: forced ? proposeOnly : allTools,
+    const overdue = late();
+    if (overdue) return end(overdue);
+    const request = () => e1Request({ card, system, trigger, history, outputCap: caps.output_tokens, tools: forced ? proposeOnly : allTools,
       toolChoice: forced ? { type: 'function', function: { name: 'propose' } } : 'required' });
-    const payload = JSON.stringify(body);
+    let body = request(), payload = JSON.stringify(body);
+    // Section 7 decision 12: the proposal is forced unless the money left covers this send and one forced proposal
+    // after it, each reserved at this send's size. Once forced, the forced send goes regardless.
+    if (!forced && caps.run_micros - spent < 2 * reserveMicros(card, Buffer.byteLength(payload), caps.output_tokens)) {
+      forced = true; forcedBy = 'money';
+      history.push({ role: 'user', content: LOOP_NOTES.forced_money });
+      body = request(); payload = JSON.stringify(body);
+    }
     const bytes = Buffer.byteLength(payload);
     // Spec step 3: more than 300k bytes in one send is a fail, found before anything is sent or reserved.
     if (bytes > caps.send_bytes) return end('context_overflow', { request_bytes: bytes });
     sent += 1;
-    const intent = log.append('send_intent', { turn, send: sent, forced, request_sha256: sha256(payload), request_bytes: bytes,
-      new_messages: body.messages.slice(logged), clock: clock.now(), t_ms: at() });
+    const intent = log.append('send_intent', { turn, send: sent, forced, ...(forced && { forced_by: forcedBy }),
+      request_sha256: sha256(payload), request_bytes: bytes, new_messages: body.messages.slice(logged), clock: clock.now(), t_ms: at() });
     logged = body.messages.length;
     const before = ms();
-    const result = await sendE1({ body, card, key, budget, runId, send: sent, fetchImpl, wait: providerWait,
-      persist: async answer => {
-        for (const a of answer.attempts) log.append('send_attempt', attemptFields(intent.seq, a));
-        log.append('send_outcome', { intent: intent.seq, turn, response: answer.raw, settled_micros: answer.attempts.at(-1).settledMicros,
-          latency_ms: Math.round(ms() - before), t_ms: at() });
-      } });
+    let waited = 0, persisted = false;
+    // Backoff is timed as it happens, so agent time leaves it out however long Retry-After asks for.
+    const wait = async (...args) => {
+      const began = ms();
+      try { await providerWait(...args); } finally { waited += ms() - began; }
+    };
+    let result;
+    try {
+      result = await sendE1({ body, card, key, budget, runId, send: sent, fetchImpl, wait,
+        timeoutMs: Math.max(1, Math.min(caps.send_ms, caps.wall_ms - (ms() - start))),
+        persist: async answer => {
+          for (const a of answer.attempts) log.append('send_attempt', attemptFields(intent.seq, a));
+          log.append('send_outcome', { intent: intent.seq, turn, response: answer.raw, settled_micros: answer.attempts.at(-1).settledMicros,
+            latency_ms: Math.round(ms() - before), backoff_ms: Math.round(waited), t_ms: at() });
+          persisted = true;
+        } });
+    } catch (error) {
+      const status = voidStatus(error);
+      if (status === null) throw error;
+      // The void cites every attempt, unless the answer was already logged and only the ledger's settle failed. A
+      // broken reservation bound keeps the answer it came with as the send's outcome.
+      const made = error.attempts ?? [];
+      if (!persisted) for (const a of made) log.append('send_attempt', attemptFields(intent.seq, a));
+      if (error.result && !persisted) {
+        log.append('send_outcome', { intent: intent.seq, turn, response: error.result.raw, settled_micros: null,
+          latency_ms: Math.round(ms() - before), backoff_ms: Math.round(waited), t_ms: at() });
+      }
+      charge(made, false);
+      agentMs += ms() - before - waited;
+      return end(status, { error: error.message, send: intent.seq, attempts: made.length });
+    }
+    charge(result.attempts, true);
+    // The time caps are checked before each send and each call, not here: a reply that arrives after a cap is paid
+    // for, so a lone valid proposal in it still counts, while any read it asks for is not run.
+    agentMs += ms() - before - waited;
     const message = result.message, asked = message.tool_calls ?? [];
     // Reasoning stays in the run log only (ticket 02, finding 4): the assistant turn goes back without it. A turn
     // with no calls goes back with text, never null, since an OpenAI-style API may refuse an empty assistant turn.
@@ -102,8 +173,11 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
         const outcome = await answer(call, lone ? null : refusal('alone', { tool: name }), { counted: false, proposal: lone });
         if (outcome.harnessError) return end('harness_error', { error: outcome.harnessError });
         if (outcome.proposed) {
-          log.append('proposal', { turn, intent: outcome.intent, forced, arguments: outcome.args, result: outcome.envelope });
-          return { status: 'proposed', calls, turns: turn, forced, proposal: outcome.args, priced: outcome.envelope.result };
+          log.append('proposal', { turn, intent: outcome.intent, forced, ...(forced && { forced_by: forcedBy }), arguments: outcome.args,
+            result: outcome.envelope });
+          if (spent > caps.run_micros) return end('reservation_bound_broken');
+          return { status: 'proposed', calls, turns: turn, forced, forced_by: forcedBy, proposal: outcome.args,
+            priced: outcome.envelope.result, ...times(), spent_micros: spent };
         }
         // One proposal attempt a turn, however many propose calls it holds. A propose refused for not being alone
         // counts too: it is not counted as a call, so without this a model repeating it would never end the run.
@@ -119,13 +193,15 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
       } else if (name !== 'wait' && reads >= caps.reads_per_turn) {
         await answer(call, refusal('turn_full', { max: caps.reads_per_turn }), { counted: false });
       } else {
+        const overtime = late();
+        if (overtime) return end(overtime);
         if (name !== 'wait') reads += 1;
         const outcome = await answer(call, null, { counted: true });
         if (outcome.harnessError) return end('harness_error', { error: outcome.harnessError });
       }
     }
     if (calls >= caps.calls && !forced) {
-      forced = true;
+      forced = true; forcedBy = 'calls';
       history.push({ role: 'user', content: LOOP_NOTES.forced });
     }
   }
@@ -147,7 +223,8 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
     const byLoop = refused ?? (valid ? null : refusal('not_json', { tool: known ? name : 'the tool' }));
     let envelope = byLoop;
     if (envelope === null) {
-      try { envelope = await toolset.call(name, args, { backend, clock }); } catch (error) {
+      try { envelope = await toolset.call(name, args, { backend, clock }); agentMs += ms() - began; } catch (error) {
+        agentMs += ms() - began;
         // A throwing tool is a harness error (section 4): its outcome is written, so no intent is left dangling.
         log.append('call_outcome', { intent: intent.seq, counted, ran: true, shown: false, harness_error: String(error?.message ?? error),
           clock: clock.now(), latency_ms: Math.round(ms() - began), t_ms: at() });
