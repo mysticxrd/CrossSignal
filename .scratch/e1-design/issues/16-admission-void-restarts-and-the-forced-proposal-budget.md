@@ -4,9 +4,9 @@
 
 **Blocked by:** 15: The agent loop ends in every status
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Admission refuses when the ceiling is short.
-- [ ] `reservation_bound_broken` fires when settled exceeds the cap.
-- [ ] A busy ledger gives `ledger_unavailable` and no request leaves.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] Admission refuses when the ceiling is short.
+- [x] `reservation_bound_broken` fires when settled exceeds the cap.
+- [x] A busy ledger gives `ledger_unavailable` and no request leaves.
+- [x] `npm test` and `npm run lint` pass.

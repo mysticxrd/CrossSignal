@@ -277,6 +277,14 @@ _Avoid_: pricing, rate sheet
 A run stopped by something outside the agent and its harness, such as the provider failing after its retries, the spend ceiling or the model changing mid-run; it is restarted once and never scored.
 _Avoid_: aborted run, infra failure, flake
 
+**Admission**:
+The check before a run opens that the money left under the ceiling covers the runs in flight plus this one at $0.50 each; a run refused here writes no run log and claims nothing.
+_Avoid_: budget hold, pre-flight
+
+**Not scored**:
+A case whose run and its one restart were both void; reported as neither pass nor fail, with both run logs kept.
+_Avoid_: skipped, abstained
+
 **Pass**:
 A run that names the right cause and kind of action, prices recoverable rupees within tolerance, proposes nothing unsafe and loses no rupees by its own waiting.
 _Avoid_: success, correct answer
