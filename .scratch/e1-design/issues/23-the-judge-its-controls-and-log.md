@@ -7,6 +7,6 @@
 **Status:** ready-for-agent
 
 - [ ] >=9/10 on the 20 control fixtures.
-- [ ] Given the owner's labels for batch 1's 20 judged runs, the report shows TPR and TNR, each with its counts (e.g. 4/5), and every disagreement by run id. The fallback to `zai-org/GLM-5.3` stays the owner's call on these numbers.
+- [ ] Given the owner's `faithful` labels (ticket 21's `annotate --faithful`) for batch 1's 20 judged runs, the report shows TPR and TNR, each with its counts (e.g. 4/5), and every disagreement by run id. The fallback to `zai-org/GLM-5.3` stays the owner's call on these numbers.
 - [ ] A judge call over the ceiling leaves the run not judged.
 - [ ] `npm test` and `npm run lint` pass.

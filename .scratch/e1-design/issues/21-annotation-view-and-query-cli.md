@@ -7,7 +7,7 @@
 **Status:** ready-for-agent
 
 - [ ] `node scripts/e1-runlogs.mjs <batch> --read` writes one static page per batch, failing runs first: per run its header, turns, labelled reasoning, calls and results as the model saw them, proposal, decision and grade.
-- [ ] `node scripts/e1-runlogs.mjs annotate <run_id> --step <investigation step> [--mode <label>] [--note <text>]` appends to `reports/e1/annotations-<batch>.jsonl`, keyed by `(run_id, head)`; a later line for the same key wins.
+- [ ] `node scripts/e1-runlogs.mjs annotate <run_id> --step <investigation step> [--mode <label>] [--faithful yes|no] [--note <text>]` appends to `reports/e1/annotations-<batch>.jsonl`, keyed by `(run_id, head)`; a later line for the same key wins.
 - [ ] Annotations round-trip.
 - [ ] `node scripts/e1-runlogs.mjs <batch>` filters by status, failing part, failure mode, tool or case.
 - [ ] `npm test` and `npm run lint` pass.
