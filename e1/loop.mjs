@@ -53,9 +53,13 @@ export const countCalls = events => events.filter(e => e.type === 'call_outcome'
 // matches, is `ledger_unavailable`; any other SQLite error (a constraint, an unclaimed run) is a harness bug and crashes.
 const PROVIDER_ERRORS = new Set(['provider_http_failure', 'request_timeout', 'invalid_provider_json', 'incomplete_provider_output',
   'provider_candidate_mismatch', 'provider_usage_uncheckable', 'provider_response_size_limit', 'provider_secret_echo']);
+// Node's fetch (undici) fails a connection with TypeError('fetch failed'), and a body cut off mid-read with
+// TypeError('terminated'); both carry an undici socket or connect error as their cause.
+const transportFailure = error => error instanceof TypeError
+  && (['fetch failed', 'terminated'].includes(error.message) || /^(UND_ERR|ECONN|ETIMEDOUT|EPIPE)/.test(error.cause?.code ?? ''));
 export function voidStatus(error) {
   const name = error?.message;
-  if (PROVIDER_ERRORS.has(name) || (error instanceof TypeError && /fetch failed/.test(name))) return 'provider_unavailable';
+  if (PROVIDER_ERRORS.has(name) || transportFailure(error)) return 'provider_unavailable';
   if (name === 'provider_model_mismatch') return 'model_version_changed';
   if (name === 'spend_ceiling_reached' || name === 'reservation_bound_broken') return name;
   if ((error?.code === 'ERR_SQLITE_ERROR' && [5, 6].includes(error.errcode)) || name === 'spend_accounting_mismatch') return 'ledger_unavailable';
@@ -122,7 +126,8 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
     let result;
     try {
       result = await sendE1({ body, card, key, budget, runId, send: sent, fetchImpl, wait,
-        timeoutMs: Math.max(1, Math.min(caps.send_ms, caps.wall_ms - (ms() - start))),
+        // AbortSignal.timeout takes whole milliseconds only, and performance.now() is fractional.
+        timeoutMs: Math.max(1, Math.floor(Math.min(caps.send_ms, caps.wall_ms - (ms() - start)))),
         persist: async answer => {
           for (const a of answer.attempts) log.append('send_attempt', attemptFields(intent.seq, a));
           log.append('send_outcome', { intent: intent.seq, turn, response: answer.raw, settled_micros: answer.attempts.at(-1).settledMicros,
