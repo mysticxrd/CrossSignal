@@ -166,6 +166,15 @@ export function closeCrashed(path, { status = 'crashed', takeStale = true } = {}
   return log.close(kept ? kept.status : status, { dangling: danglingIntents(events), torn });
 }
 
+// Ends a run that never reached a proposal or execution (ticket 15): a stamp with every tier not run, then `closed`.
+export function closeNotRun(log, status, fields = {}) {
+  if (status === 'proposed' || status === 'verification_mismatch' || !STATUSES.has(status)) {
+    throw new Error(`${status} is not a status a run ends with before its proposal`);
+  }
+  log.append('stamp', { status, ...Object.fromEntries(TIERS.map(tier => [tier, `not_run(${status})`])) });
+  return log.close(status, fields);
+}
+
 const count = (events, type) => events.filter(e => e.type === type).length;
 
 // Section 7 decision 16. Returns every broken rule; an empty list means the log may reach the grader, and a

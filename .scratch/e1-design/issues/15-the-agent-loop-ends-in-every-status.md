@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+**Slices** (one ticket and one PR each, each built on `origin/main`): 15a: The loop ends in `proposed` or a fail status · 15b: Provider trouble voids the run, and backoff stays off the agent's clock.
+
 - [ ] Stub runs end in every pass, fail and void status.
 - [ ] A run slowed only by 429 backoff is void, not `run_timeout`.
 - [ ] `wait` and `propose` alone in their turn, or refused.
