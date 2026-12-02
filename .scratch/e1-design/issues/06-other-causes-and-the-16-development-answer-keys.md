@@ -4,11 +4,11 @@
 
 **Blocked by:** 05: Payment causes: #670, late authorization, webhook, messages, decoys
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Slices** (one ticket and one PR each, each built on `origin/main`; spec F10): 06a: Answer keys for the 12 cases the world builds, and the no-cause window split · 06b: A UPI or bank outage, with background payment failures · 06c: A traffic drop · 06d: A bad deploy breaks one segment · 06e: A fix stops its cause from the hour it lands.
 
-- [ ] Every cause's injection crosses the trigger.
-- [ ] The counterfactual check passes on all 16 development cases.
-- [ ] Answer-key hashes are committed.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] Every cause's injection crosses the trigger.
+- [x] The counterfactual check passes on all 16 development cases.
+- [x] Answer-key hashes are committed.
+- [x] `npm test` and `npm run lint` pass.
