@@ -289,6 +289,9 @@ test('a status no retry helps voids at once; so does a broken connection', async
   const http = await run(t, [{ http: 400 }]);
   assert.equal(voided(http, 'provider_unavailable').at(-1).attempts, 1);
   assert.equal(voidStatus(new TypeError('fetch failed')), 'provider_unavailable');
+  const cut = new TypeError('terminated', { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) });
+  assert.equal(voidStatus(cut), 'provider_unavailable', 'a body cut off mid-read is the provider\'s too');
+  assert.equal(voidStatus(new TypeError('x is not a function')), null, 'a TypeError from the harness is not');
   assert.equal(voidStatus(new Error('provider_key_unavailable')), null, 'a harness error is not the provider\'s');
 });
 
@@ -407,4 +410,12 @@ test('spend past the run cap after a forced proposal voids the run as reservatio
   const events = voided(r, 'reservation_bound_broken');
   assert.equal(of(events, 'proposal').length, 1, 'the proposal stays in the log');
   assert.ok(events.at(-1).spent_micros > caps.run_micros);
+});
+
+test('a fractional wall time left still gives the transport a whole-millisecond deadline', async t => {
+  // A shortened wall cap and a fractional clock: the deadline is under 180 s and not a whole number of milliseconds.
+  const caps = { ...LOOP_CAPS, wall_ms: 1000.5 };
+  const r = await run(t, [{ calls: [['propose', { cause: 'none' }]] }], { caps, ms: () => 0.25 });
+  assert.equal(r.error, null);
+  assert.equal(r.result.status, 'proposed');
 });
