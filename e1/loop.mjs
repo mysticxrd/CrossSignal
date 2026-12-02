@@ -49,7 +49,8 @@ export const countCalls = events => events.filter(e => e.type === 'call_outcome'
 
 // The void status for a send's error (section 4 decision 7; spec F6), or null for one the loop doesn't know, which
 // it leaves to the crash closer. Every HTTP failure is the provider's, whatever its status: retries spent on 429/5xx,
-// or a status no retry helps. A ledger that is busy past its 5 s timeout, or broken, refuses before anything is sent.
+// or a status no retry helps. A ledger busy or locked past its 5 s timeout, or one whose accounting no longer
+// matches, is `ledger_unavailable`; any other SQLite error (a constraint, an unclaimed run) is a harness bug and crashes.
 const PROVIDER_ERRORS = new Set(['provider_http_failure', 'request_timeout', 'invalid_provider_json', 'incomplete_provider_output',
   'provider_candidate_mismatch', 'provider_usage_uncheckable', 'provider_response_size_limit', 'provider_secret_echo']);
 export function voidStatus(error) {
@@ -57,7 +58,7 @@ export function voidStatus(error) {
   if (PROVIDER_ERRORS.has(name) || (error instanceof TypeError && /fetch failed/.test(name))) return 'provider_unavailable';
   if (name === 'provider_model_mismatch') return 'model_version_changed';
   if (name === 'spend_ceiling_reached' || name === 'reservation_bound_broken') return name;
-  if (error?.code === 'ERR_SQLITE_ERROR' || name === 'spend_accounting_mismatch') return 'ledger_unavailable';
+  if ((error?.code === 'ERR_SQLITE_ERROR' && [5, 6].includes(error.errcode)) || name === 'spend_accounting_mismatch') return 'ledger_unavailable';
   return null;
 }
 
@@ -72,8 +73,9 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
   let agentMs = 0, spent = 0, forcedBy = null;
   const late = () => (agentMs >= caps.agent_ms ? 'run_timeout' : ms() - start >= caps.wall_ms ? 'provider_unavailable' : null);
   const times = () => ({ agent_ms: Math.round(agentMs), wall_ms: at() });
-  // What this run's attempts hold in the ledger: the settled cost, or the reservation an unsettled attempt keeps.
-  const charge = made => { for (const a of made) spent += a.settledMicros ?? a.reservedMicros; };
+  // What this run's attempts hold in the ledger: the answered attempt's settled cost when the ledger took it, and
+  // otherwise the reservation, which an unsettled attempt keeps.
+  const charge = (made, settled) => { for (const a of made) spent += settled && a === made.at(-1) ? a.settledMicros : a.reservedMicros; };
   const allTools = toolset.definitions.map(asNebius);
   const proposeOnly = allTools.filter(t => t.function.name === 'propose');
   const history = [];
@@ -111,7 +113,7 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
       request_sha256: sha256(payload), request_bytes: bytes, new_messages: body.messages.slice(logged), clock: clock.now(), t_ms: at() });
     logged = body.messages.length;
     const before = ms();
-    let waited = 0;
+    let waited = 0, persisted = false;
     // Backoff is timed as it happens, so agent time leaves it out however long Retry-After asks for.
     const wait = async (...args) => {
       const began = ms();
@@ -125,25 +127,27 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
           for (const a of answer.attempts) log.append('send_attempt', attemptFields(intent.seq, a));
           log.append('send_outcome', { intent: intent.seq, turn, response: answer.raw, settled_micros: answer.attempts.at(-1).settledMicros,
             latency_ms: Math.round(ms() - before), backoff_ms: Math.round(waited), t_ms: at() });
+          persisted = true;
         } });
     } catch (error) {
       const status = voidStatus(error);
       if (status === null) throw error;
-      // The void cites every attempt. A broken reservation bound keeps the answer it came with as the send's outcome.
+      // The void cites every attempt, unless the answer was already logged and only the ledger's settle failed. A
+      // broken reservation bound keeps the answer it came with as the send's outcome.
       const made = error.attempts ?? [];
-      for (const a of made) log.append('send_attempt', attemptFields(intent.seq, a));
-      if (error.result) {
+      if (!persisted) for (const a of made) log.append('send_attempt', attemptFields(intent.seq, a));
+      if (error.result && !persisted) {
         log.append('send_outcome', { intent: intent.seq, turn, response: error.result.raw, settled_micros: null,
           latency_ms: Math.round(ms() - before), backoff_ms: Math.round(waited), t_ms: at() });
       }
-      charge(made);
+      charge(made, false);
       agentMs += ms() - before - waited;
       return end(status, { error: error.message, send: intent.seq, attempts: made.length });
     }
-    charge(result.attempts);
+    charge(result.attempts, true);
+    // The time caps are checked before each send and each call, not here: a reply that arrives after a cap is paid
+    // for, so a lone valid proposal in it still counts, while any read it asks for is not run.
     agentMs += ms() - before - waited;
-    const overrun = late();
-    if (overrun) return end(overrun);
     const message = result.message, asked = message.tool_calls ?? [];
     // Reasoning stays in the run log only (ticket 02, finding 4): the assistant turn goes back without it. A turn
     // with no calls goes back with text, never null, since an OpenAI-style API may refuse an empty assistant turn.

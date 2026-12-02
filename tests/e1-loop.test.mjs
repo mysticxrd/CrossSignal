@@ -325,6 +325,23 @@ test('usage past the reservation voids the run as reservation_bound_broken, with
   assert.equal(outcome.settled_micros, null);
   assert.equal(outcome.response.id, 'stub-1');
   assert.equal(of(events, 'call_intent').length, 0);
+  assert.equal(r.budget.usedMicros(), events.at(-1).spent_micros, 'the run counts the reservation the ledger keeps');
+});
+
+test('a settle that fails after the answer is logged voids as ledger_unavailable, logging each attempt once', async t => {
+  const r = await run(t, [{ calls: [['read_a', { x: 1 }]] }], { onBudget: budget => {
+    budget.settle = () => { throw new Error('spend_accounting_mismatch'); };
+  } });
+  const events = voided(r, 'ledger_unavailable');
+  assert.equal(of(events, 'send_attempt').length, 1);
+  assert.equal(of(events, 'send_outcome').length, 1);
+  assert.equal(r.budget.usedMicros(), events.at(-1).spent_micros);
+});
+
+test('a ledger error that is a harness bug crashes instead of voiding', () => {
+  const constraint = Object.assign(new Error('FOREIGN KEY constraint failed'), { code: 'ERR_SQLITE_ERROR', errcode: 787 });
+  assert.equal(voidStatus(constraint), null);
+  assert.equal(voidStatus(Object.assign(new Error('database is locked'), { code: 'ERR_SQLITE_ERROR', errcode: 5 })), 'ledger_unavailable');
 });
 
 // A fake monotonic clock: each request takes `modelMs` of model time, and each backoff takes `waitMs` of waiting.
@@ -344,6 +361,14 @@ test('15 minutes of model and tool time fails the run as run_timeout', async t =
   assert.deepEqual(cardinality(events), []);
   assert.equal(events.at(-1).agent_ms, 18 * 60000);
   assert.equal(of(events, 'call_intent').length, 2, 'the third reply\'s call never runs');
+});
+
+test('a lone valid proposal that arrives after the agent-time cap still counts', async t => {
+  const slow = slowClock({ modelMs: 16 * 60000 });
+  const stub = stubProvider(card, [{ calls: [['propose', { cause: 'none' }]] }]);
+  const r = await run(t, [], { fetchImpl: slow.wrap(stub.fetchImpl), ms: slow.ms, providerWait: slow.providerWait });
+  assert.equal(r.result.status, 'proposed');
+  assert.equal(r.result.agent_ms, 16 * 60000);
 });
 
 test('a run slowed only by 429 backoff is void, not run_timeout', async t => {
