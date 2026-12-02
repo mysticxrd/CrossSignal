@@ -289,6 +289,10 @@ _Avoid_: key evidence, required reads
 The share of a case's decisive evidence a run actually saw, reported beside pass and never part of it, so a miss can be traced to not looking or to misreading.
 _Avoid_: recall, retrieval score
 
+**Thin pass**:
+A passing run that was never shown a record from every group of the case's decisive evidence, judged from the results it saw and not from what it cited; it still passes, and the headline says so when thin passes exceed 10%.
+_Avoid_: lucky pass, shallow pass
+
 **Failure mode**:
 A named way runs go wrong, found by reading run logs rather than imagined beforehand.
 _Avoid_: bug class, error type

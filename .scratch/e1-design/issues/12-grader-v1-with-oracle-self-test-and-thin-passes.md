@@ -4,10 +4,10 @@
 
 **Blocked by:** 06: Other causes and the 16 development answer keys; 11: `propose`: schema, kind of action, rupees
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The oracle passes all 16 development cases.
-- [ ] Every planted bad proposal is caught, including the 9.9%/10.1% edge.
-- [ ] A right-cause run that never read the decisive record gives pass = true, thin = true.
-- [ ] A citation never read is `unread_record`.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] The oracle passes all 16 development cases.
+- [x] Every planted bad proposal is caught, including the 9.9%/10.1% edge.
+- [x] A right-cause run that never read the decisive record gives pass = true, thin = true.
+- [x] A citation never read is `unread_record`.
+- [x] `npm test` and `npm run lint` pass.
