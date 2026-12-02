@@ -36,7 +36,7 @@ async function approved(t, c = capturing, { by = null, edit = p => p } = {}) {
   const header = { run_id: 'r_approval', case_id: 'c_000000000001', world_version: c.key.world_version, world: 'simulated' };
   const path = join(dir, 'r.jsonl'), log = createRunLog(path, header);
   const proposal = oracleProposal(c.key);
-  const priced = edit(await pricedProposal(proposal, { backend: sim.backend }));
+  const priced = await edit(await pricedProposal(proposal, { backend: sim.backend }), sim);
   const decision = await decide({ log, header, priced, backend: sim.backend, stateHash: sim.stateHash, by: by ?? fixedRule(priced) });
   const events = () => verifyChain(readFileSync(path, 'utf8')).events;
   return { sim, log, proposal, priced, decision, events, at };
@@ -58,6 +58,7 @@ test('the priced proposal holds code\'s figures, and the fixed rule approves it 
   assert.deepEqual([approval.provenance, approval.priced_proposal, approval.log_head], ['fixed_rule', pricedEvent.seq, decisionEvent.prev]);
   assert.equal(approval.proposal_hash, hash(proposal));
   assert.equal(approval.target_state_hash, hash(await targetState(proposal, sim.backend)));
+  assert.equal(approval.target_state_hash, priced.target_state_hash);
   assert.equal(approval.world_state_hash, sim.stateHash());
   assert.deepEqual(await checkApproval({ events: events(), proposal, backend: sim.backend }), { ok: true, approval: decisionEvent.approval });
 });
@@ -87,6 +88,19 @@ test('a targeted record that changes after approval gives targets_changed; the c
   const payment = await paymentOf(sim.backend, proposal.effects.find(e => e.type === 'capture_payments').order_ids[0]);
   assert.equal((await sim.backend.capturePayment({ payment_id: payment.id, amount_paise: payment.amount_paise })).ok, true);
   assert.deepEqual(await checkApproval({ events: events(), proposal, backend: sim.backend }), { ok: false, refusal: 'targets_changed' });
+});
+
+test('a yes to figures the world has moved past is a no from code', async t => {
+  // Priced, then someone else captures one targeted payment before the yes: the approver saw other figures.
+  const edit = async (p, sim) => {
+    const payment = await paymentOf(sim.backend, p.proposal.effects.find(e => e.type === 'capture_payments').order_ids[0]);
+    assert.equal((await sim.backend.capturePayment({ payment_id: payment.id, amount_paise: payment.amount_paise })).ok, true);
+    return p;
+  };
+  const { sim, proposal, decision, events } = await approved(t, capturing, { edit });
+  assert.deepEqual(decision, { approved: false, provenance: 'code', reason: 'targets_changed' });
+  assert.deepEqual(await checkApproval({ events: events(), proposal, backend: sim.backend }), { ok: false, refusal: 'not_approved' });
+  assert.deepEqual(events().map(e => e.type), ['header', 'priced_proposal', 'decision']);
 });
 
 test('at its expiry an approval runs nothing', async t => {
@@ -126,12 +140,14 @@ test('a person who does not confirm an escalation has not approved it; the fixed
   const person = confirmed => ({ provenance: 'person', approver: 'merchant', approved: true, confirmed });
   const { priced: { escalations } } = await approved(t, capturing, { edit });
   assert.ok(escalations.includes('orders'));
-  const cases = [[person([]), { ok: false, refusal: 'escalation_unconfirmed' }], [person(escalations.slice(1)), { ok: false, refusal: 'escalation_unconfirmed' }],
-    [person(escalations), true], [null, true]];
-  for (const [by, expected] of cases) {
+  for (const confirmed of [[], escalations.slice(1)]) {
+    const { sim, proposal, decision, events } = await approved(t, capturing, { by: person(confirmed), edit });
+    assert.deepEqual(decision, { approved: false, provenance: 'code', reason: 'escalation_unconfirmed' });
+    assert.deepEqual(await checkApproval({ events: events(), proposal, backend: sim.backend }), { ok: false, refusal: 'not_approved' });
+  }
+  for (const by of [person(escalations), null]) {
     const { sim, proposal, events } = await approved(t, capturing, { by, edit });
-    const result = await checkApproval({ events: events(), proposal, backend: sim.backend });
-    assert.deepEqual(expected === true ? result.ok : result, expected);
+    assert.equal((await checkApproval({ events: events(), proposal, backend: sim.backend })).ok, true);
   }
 });
 
@@ -143,7 +159,9 @@ test('nothing the loop or the toolset loads can reach approval', () => {
   const walk = file => {
     if (seen.has(file)) return;
     seen.add(file);
-    for (const [, spec] of readFileSync(file, 'utf8').matchAll(/^(?:import|export)\s[^;]*?from\s+'(\.[^']+)'/gms)) walk(resolve(dirname(file), spec));
+    // Static imports and re-exports, bare imports and dynamic import(), in either quote.
+    const specs = /(?:\bfrom\s*|\bimport\s*\(?\s*)(['"])(\.[^'"]+)\1/g;
+    for (const [, , spec] of readFileSync(file, 'utf8').matchAll(specs)) walk(resolve(dirname(file), spec));
   };
   walk(join(root, 'e1/loop.mjs'));
   walk(join(root, 'e1/tools/index.mjs'));

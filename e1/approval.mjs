@@ -78,7 +78,8 @@ export async function pricedProposal(proposal, { backend, gapPaise = null }) {
   const to = await recipients(proposal.effects, backend);
   const expiry = await expiryOf(proposal.effects, backend, now);
   const figures = { captured_paise: sumPaise(capturing), orders: ids(proposal.effects).length, notices: to.length };
-  return { proposal, proposal_hash: hash(proposal), now, ...priced, ...figures, recipient_set_hash: hash(to), gap_paise: gapPaise,
+  return { proposal, proposal_hash: hash(proposal), now, ...priced, ...figures, recipient_set_hash: hash(to),
+    target_state_hash: hash(await targetState(proposal, backend)), gap_paise: gapPaise,
     expiry, ...policyFlags({ ...figures, recoverable_paise: priced.recoverable_paise, gap_paise: gapPaise, now, expiry }),
     policy_version: POLICY_VERSION };
 }
@@ -90,26 +91,27 @@ const withoutLogFields = event => Object.fromEntries(Object.entries(event).filte
 // Writes `priced_proposal`, then the decision on it, and returns the decision event's fields. `header` is the run
 // log's header; `stateHash` is the simulator's world-state hash, recorded and never checked (section 5 decision 2).
 // `by` is { provenance: 'person' | 'fixed_rule', approver, approved, confirmed, reason }: a yes confirms the
-// escalations in `confirmed`, a no keeps an optional reason. A proposal already expired gets a no from code: it is
-// graded and never executed.
+// escalations in `confirmed`, a no keeps an optional reason. Code turns a yes into a no, with its reason, when the
+// proposal has expired (it is graded and never executed), when its targets moved since it was priced (the approver
+// saw other figures), or when an escalation is left unconfirmed. Every read happens before the first line is
+// written, so a failure leaves no priced proposal without its decision.
 export async function decide({ log, header, priced, backend, stateHash = null, by }) {
   requireThat(['person', 'fixed_rule'].includes(by.provenance), `approval: unknown provenance ${by.provenance}`);
+  const now = await backend.now(), targets = hash(await targetState(priced.proposal, backend));
+  const confirmed = [...(by.confirmed ?? [])].sort(), world = stateHash ? stateHash() : null;
+  const blocked = !by.approved ? null : now >= priced.expiry ? 'expired' : targets !== priced.target_state_hash ? 'targets_changed'
+    : !priced.escalations.every(x => confirmed.includes(x)) ? 'escalation_unconfirmed' : null;
   const pricedEvent = log.append('priced_proposal', priced);
-  const now = await backend.now();
-  if (!by.approved || now >= priced.expiry) {
-    const fields = { approved: false, provenance: by.approved ? 'code' : by.provenance, reason: by.approved ? 'expired' : by.reason ?? null };
-    log.append('decision', fields);
-    return fields;
-  }
-  const approval = {
-    proposal_hash: priced.proposal_hash, priced_hash: hash(priced), priced_proposal: pricedEvent.seq, log_head: log.head,
-    run_id: header.run_id, case_id: header.case_id ?? null, world_version: header.world_version ?? null,
-    harness_version: header.harness_version ?? null, policy_version: priced.policy_version,
-    target_state_hash: hash(await targetState(priced.proposal, backend)), world_state_hash: stateHash ? stateHash() : null,
-    recipient_set_hash: priced.recipient_set_hash, nonce: nonceOf(header.run_id, log.head), expiry: priced.expiry, approved_at: now,
-    approver: by.approver, provenance: by.provenance, confirmed_escalations: [...(by.confirmed ?? [])].sort(),
-  };
-  const fields = { approved: true, approval };
+  const fields = !by.approved ? { approved: false, provenance: by.provenance, reason: by.reason ?? null }
+    : blocked ? { approved: false, provenance: 'code', reason: blocked }
+      : { approved: true, approval: {
+        proposal_hash: priced.proposal_hash, priced_hash: hash(priced), priced_proposal: pricedEvent.seq, log_head: log.head,
+        run_id: header.run_id, case_id: header.case_id ?? null, world_version: header.world_version ?? null,
+        harness_version: header.harness_version ?? null, policy_version: priced.policy_version,
+        target_state_hash: priced.target_state_hash, world_state_hash: world, recipient_set_hash: priced.recipient_set_hash,
+        // Deterministic, so a stub-model replay writes the same bytes; single use comes from the log, not the nonce.
+        nonce: nonceOf(header.run_id, log.head), expiry: priced.expiry, approved_at: now,
+        approver: by.approver ?? null, provenance: by.provenance, confirmed_escalations: confirmed } };
   log.append('decision', fields);
   return fields;
 }
@@ -121,8 +123,10 @@ export const fixedRule = priced => ({ provenance: 'fixed_rule', approver: 'fixed
 // What the executor calls before its first operation, with the run log's events so far and the proposal it is about
 // to run, against the backend as of now: { ok: true, approval } or { ok: false, refusal }. Refusals:
 // `not_approved` (no yes), `proposal_changed` (the proposal or the logged priced proposal no longer hashes to what
-// was approved), `approval_mismatch` (the record does not name this run log's priced proposal and head),
-// `approval_used` (an operation already ran under it), `expired`, `escalation_unconfirmed`, `targets_changed`.
+// was approved), `approval_mismatch` (the record does not name this run log's priced proposal and head, or another
+// policy version), `approval_used` (an operation already ran under it), `expired`, `escalation_unconfirmed`,
+// `targets_changed`. It guards the start of an execution: resuming after a crash, where this proposal's own landed
+// operations have changed its targets, is the executor's (ticket 18), which reconciles before it goes on.
 export async function checkApproval({ events, proposal, backend }) {
   const refuse = refusal => ({ ok: false, refusal });
   const pricedEvent = events.find(e => e.type === 'priced_proposal'), decision = events.find(e => e.type === 'decision');
@@ -133,7 +137,7 @@ export async function checkApproval({ events, proposal, backend }) {
   }
   const header = events.find(e => e.type === 'header');
   if (approval.priced_proposal !== pricedEvent.seq || approval.log_head !== decision.prev || approval.run_id !== header?.run_id
-    || approval.nonce !== nonceOf(header.run_id, decision.prev)) return refuse('approval_mismatch');
+    || approval.nonce !== nonceOf(header.run_id, decision.prev) || approval.policy_version !== POLICY_VERSION) return refuse('approval_mismatch');
   if (events.some(e => e.type === 'op_intent' && e.seq > decision.seq)) return refuse('approval_used');
   if (await backend.now() >= approval.expiry) return refuse('expired');
   if (!priced.escalations.every(x => approval.confirmed_escalations.includes(x))) return refuse('escalation_unconfirmed');
