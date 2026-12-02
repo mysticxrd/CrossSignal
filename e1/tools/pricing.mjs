@@ -43,13 +43,20 @@ const RAZORPAY_ORDER = /^Razorpay OrderId: (order_[0-9A-Za-z]{14})$/;
 export async function orderState(backend, wooId) {
   const order = await backend.wcGetOrder(wooId);
   if (!order.ok) return null;
+  const payment = await paymentOf(backend, wooId);
+  return { woo_id: wooId, status: order.body.status, total_paise: order.body.total_paise, payment_status: payment?.status ?? null };
+}
+
+// The latest Razorpay payment of an existing WooCommerce order as the backend shows it now, or null before one
+// exists. The approval record (ticket 17) reads it too, for the capture deadline and the target state.
+export async function paymentOf(backend, wooId) {
   const notes = await backend.wcOrderNotes(wooId);
   requireThat(notes.ok, `pricing: the backend refused the notes of order ${wooId}`);
   const razorpayOrder = notes.body.map(n => RAZORPAY_ORDER.exec(n.note)?.[1]).find(Boolean);
   requireThat(razorpayOrder !== undefined, `pricing: order ${wooId} has no Razorpay order note`);
   const payments = await backend.fetchOrderPayments(razorpayOrder);
   requireThat(payments.ok, `pricing: the backend refused the payments of ${razorpayOrder}`);
-  return { woo_id: wooId, status: order.body.status, total_paise: order.body.total_paise, payment_status: payments.body.items.at(-1)?.status ?? null };
+  return payments.body.items.at(-1) ?? null;
 }
 
 // What one order brings in if the proposal runs on it now: its total when it ends paid with its payment captured,
