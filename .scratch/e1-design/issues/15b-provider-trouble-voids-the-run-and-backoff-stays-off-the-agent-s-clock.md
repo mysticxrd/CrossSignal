@@ -6,9 +6,9 @@
 
 **Blocked by:** 15a: The loop ends in `proposed` or a fail status
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Stub runs end in `run_timeout` and every void status, and each closed log passes `cardinality`.
-- [ ] A run slowed only by 429 backoff is void, not `run_timeout`.
-- [ ] The proposal is forced when the run's money left is short.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] Stub runs end in `run_timeout` and every void status, and each closed log passes `cardinality`.
+- [x] A run slowed only by 429 backoff is void, not `run_timeout`.
+- [x] The proposal is forced when the run's money left is short.
+- [x] `npm test` and `npm run lint` pass.

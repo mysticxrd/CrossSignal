@@ -1,7 +1,8 @@
 // A stub Nebius for the agent loop (ticket 15): it scripts the model's turns, one per request, and records every
 // request body. No request leaves the process, so no key is real and nothing is spent. A turn is
 // { calls: [[name, args], ...], content } (args a JSON value, or a raw string to send as it is) or { http, retryAfter }
-// for a provider error. Usage is a third of the request's bytes, which the reservation's byte bound always covers.
+// for a provider error. Usage is a third of the request's bytes, which the reservation's byte bound always covers,
+// unless the turn sets `inflate`, a factor on the prompt tokens that can break the bound.
 export function stubProvider(card, turns) {
   const requests = [];
   let next = 0;
@@ -16,7 +17,7 @@ export function stubProvider(card, turns) {
     }
     const toolCalls = (turn.calls ?? []).map(([name, args], i) => ({ id: `call_${next}_${i}`, type: 'function',
       function: { name, arguments: typeof args === 'string' ? args : JSON.stringify(args) } }));
-    const prompt = Math.ceil(Buffer.byteLength(init.body) / 3);
+    const prompt = Math.ceil(Buffer.byteLength(init.body) / 3) * (turn.inflate ?? 1);
     return new Response(JSON.stringify({
       id: `stub-${next}`, model: turn.model ?? card.model,
       usage: { prompt_tokens: prompt, completion_tokens: 40, total_tokens: prompt + 40,

@@ -148,6 +148,10 @@ _Avoid_: step (alone), phase, state
 The single proposal a run is made to give when it reaches its call cap or spending cap; graded like any other and counted apart.
 _Avoid_: fallback answer, timeout answer
 
+**Agent time**:
+A run's model and tool time, leaving out the provider's backoff; 15 minutes of it fails the run, while 30 minutes of wall time voids it.
+_Avoid_: run time, elapsed time
+
 ## Approval
 
 **Priced proposal**:

@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { closeSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { openCaseClock } from '../e1/clock.mjs';
-import { LOOP_CAPS, LOOP_NOTES, countCalls, runLoop } from '../e1/loop.mjs';
-import { loadPriceCard } from '../e1/price-card.mjs';
+import { LOOP_CAPS, LOOP_NOTES, countCalls, runLoop, voidStatus } from '../e1/loop.mjs';
+import { loadPriceCard, reserveMicros } from '../e1/price-card.mjs';
 import { extendsPrefix } from '../e1/request.mjs';
 import { cardinality, closeCrashed, createRunLog, verifyChain } from '../e1/run-log.mjs';
 import { openSimulator } from '../e1/simulator.mjs';
@@ -48,12 +49,15 @@ function stubClock() {
 }
 
 // One run: a fresh ledger (this run claimed) and run log, the stub provider scripted with `turns`.
-async function run(t, turns, { toolset = STUB_TOOLSET(), system = 'You investigate revenue dips.', ...over } = {}) {
+// `ceiling` is the ledger's; `onBudget(budget, file)` may hold the ledger busy before the run starts.
+async function run(t, turns, { toolset = STUB_TOOLSET(), system = 'You investigate revenue dips.', ceiling = 25000000, onBudget,
+  ...over } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'e1-loop-'));
-  const budget = new OrderBudget(join(dir, 'budget.sqlite'), 25000000);
+  const budget = new OrderBudget(join(dir, 'budget.sqlite'), ceiling);
   t.after(() => { budget.close(); rmSync(dir, { recursive: true, force: true }); });
   const runId = 'e1-loop-test';
   budget.claim(runId, 'nebius');
+  onBudget?.(budget, join(dir, 'budget.sqlite'));
   const path = join(dir, `${runId}.jsonl`);
   const log = createRunLog(path, { run_id: runId, world: 'simulated' });
   const stub = stubProvider(card, turns);
@@ -221,9 +225,9 @@ test('a refusal names only a tool the toolset defines, and -0 reaches the tool a
   assert.ok(Object.is(zero.seen.result.x, 0));
 });
 
-test('a send that throws leaves its intent dangling, and the crash closer closes the log', async t => {
-  const r = await run(t, [{ http: 400 }]);
-  assert.equal(r.error.message, 'provider_http_failure');
+test('a send error the loop does not know leaves its intent dangling, and the crash closer closes the log', async t => {
+  const r = await run(t, [], { fetchImpl: async () => { throw new Error('stub: the harness broke'); } });
+  assert.equal(r.error.message, 'stub: the harness broke');
   const events = r.events();
   assert.equal(events.at(-1).type, 'send_intent');
   // The writer dies: its file handle goes and its lock is cleared, as the crash closer's takeStale does for a dead pid.
@@ -258,4 +262,124 @@ test('on the real toolset and a built world: reads, a wait that moves the case c
 test('the loop reads no wall clock into a request and never reads the run-log folder (section 7 decision 4)', () => {
   const source = readFileSync('e1/loop.mjs', 'utf8');
   assert.doesNotMatch(source, /Date\.now|new Date|Math\.random|e1-runlogs|readFileSync/);
+});
+
+// 15b: provider trouble voids the run, citing its attempts, and backoff stays off the agent's clock (spec F6).
+const voided = (r, status) => {
+  assert.equal(r.result.status, status);
+  const events = r.events();
+  assert.deepEqual(cardinality(events), [], 'a void log may still reach the grader, which leaves it out');
+  assert.equal(events.at(-1).status, status);
+  return events;
+};
+
+test('429/5xx with the retries spent voids the run as provider_unavailable, each attempt logged with its backoff', async t => {
+  const waits = [];
+  const r = await run(t, [{ http: 429, retryAfter: 7 }, { http: 503 }, { http: 503 }],
+    { providerWait: async delay => { waits.push(delay); } });
+  const events = voided(r, 'provider_unavailable');
+  assert.deepEqual(of(events, 'send_attempt').map(a => [a.attempt, a.http_status, a.backoff_ms]), [[1, 429, 7000], [2, 503, 2000], [3, 503, undefined]]);
+  assert.deepEqual(waits, [7000, 2000]);
+  assert.equal(events.at(-1).attempts, 3);
+  assert.equal(events.at(-1).error, 'provider_http_failure');
+  assert.equal(r.budget.usedMicros(), events.at(-1).spent_micros, 'unanswered attempts keep their reservations');
+});
+
+test('a status no retry helps voids at once; so does a broken connection', async t => {
+  const http = await run(t, [{ http: 400 }]);
+  assert.equal(voided(http, 'provider_unavailable').at(-1).attempts, 1);
+  assert.equal(voidStatus(new TypeError('fetch failed')), 'provider_unavailable');
+  assert.equal(voidStatus(new Error('provider_key_unavailable')), null, 'a harness error is not the provider\'s');
+});
+
+test('the ceiling voids the run as spend_ceiling_reached, and nothing is sent', async t => {
+  const r = await run(t, [], { ceiling: 1000 });
+  const events = voided(r, 'spend_ceiling_reached');
+  assert.equal(r.stub.requests.length, 0);
+  assert.equal(of(events, 'send_attempt').length, 0);
+});
+
+test('a different model id voids the run as model_version_changed', async t => {
+  const r = await run(t, [{ calls: [['read_a', { x: 1 }]], model: 'deepseek-ai/DeepSeek-V4.1-Flash-1104' }]);
+  const events = voided(r, 'model_version_changed');
+  assert.equal(of(events, 'call_intent').length, 0, 'nothing the other model asked for runs');
+});
+
+test('a busy ledger voids the run as ledger_unavailable, and nothing is sent', async t => {
+  // Another writer holds the ledger; this run's connection gives up at once instead of after 5 s.
+  let other;
+  const r = await run(t, [], { onBudget: (budget, file) => {
+    budget.db.exec('PRAGMA busy_timeout=0');
+    other = new DatabaseSync(file);
+    other.exec('BEGIN IMMEDIATE');
+  } });
+  other.exec('ROLLBACK'); other.close();
+  voided(r, 'ledger_unavailable');
+  assert.equal(r.stub.requests.length, 0);
+});
+
+test('usage past the reservation voids the run as reservation_bound_broken, with the answer kept', async t => {
+  const r = await run(t, [{ calls: [['read_a', { x: 1 }]], inflate: 1000 }]);
+  const events = voided(r, 'reservation_bound_broken');
+  const [outcome] = of(events, 'send_outcome');
+  assert.equal(outcome.settled_micros, null);
+  assert.equal(outcome.response.id, 'stub-1');
+  assert.equal(of(events, 'call_intent').length, 0);
+});
+
+// A fake monotonic clock: each request takes `modelMs` of model time, and each backoff takes `waitMs` of waiting.
+function slowClock({ modelMs, waitMs = 0 }) {
+  let now = 0;
+  const wrap = stub => async (...args) => { now += modelMs; return stub(...args); };
+  return { ms: () => now, wrap, providerWait: async () => { now += waitMs; } };
+}
+
+test('15 minutes of model and tool time fails the run as run_timeout', async t => {
+  const slow = slowClock({ modelMs: 6 * 60000 });
+  const turns = [{ calls: [['read_a', { x: 1 }]] }, { calls: [['read_a', { x: 2 }]] }, { calls: [['read_a', { x: 3 }]] }];
+  const stub = stubProvider(card, turns);
+  const r = await run(t, [], { fetchImpl: slow.wrap(stub.fetchImpl), ms: slow.ms, providerWait: slow.providerWait });
+  const events = r.events();
+  assert.equal(r.result.status, 'run_timeout');
+  assert.deepEqual(cardinality(events), []);
+  assert.equal(events.at(-1).agent_ms, 18 * 60000);
+  assert.equal(of(events, 'call_intent').length, 2, 'the third reply\'s call never runs');
+});
+
+test('a run slowed only by 429 backoff is void, not run_timeout', async t => {
+  // Each send meets two 429s; every attempt takes a minute of model time and every backoff 8 minutes of waiting.
+  const slow = slowClock({ modelMs: 60000, waitMs: 8 * 60000 });
+  const busy = { http: 429, retryAfter: 30 };
+  const turns = [busy, busy, { calls: [['read_a', { x: 1 }]] }, busy, busy, { calls: [['read_a', { x: 2 }]] }];
+  const stub = stubProvider(card, turns);
+  const r = await run(t, [], { fetchImpl: slow.wrap(stub.fetchImpl), ms: slow.ms, providerWait: slow.providerWait });
+  const events = voided(r, 'provider_unavailable');
+  assert.deepEqual([events.at(-1).agent_ms, events.at(-1).wall_ms], [6 * 60000, 38 * 60000], 'agent time leaves the 32 minutes of backoff out');
+  assert.deepEqual(of(events, 'send_outcome').map(o => o.backoff_ms), [16 * 60000, 16 * 60000]);
+});
+
+test('the proposal is forced when the run\'s money left is short', async t => {
+  // The first request's size sets a cap that covers it and one forced proposal, so the second send is forced.
+  const probe = await run(t, [{ calls: [['propose', { cause: 'none' }]] }]);
+  const first = reserveMicros(card, Buffer.byteLength(JSON.stringify(probe.stub.requests[0])), LOOP_CAPS.output_tokens);
+  const caps = { ...LOOP_CAPS, run_micros: 2 * first + 1 };
+  const r = await run(t, [{ calls: [['read_a', { x: 1 }]] }, { calls: [['propose', { cause: 'none' }]] }], { caps });
+  assert.equal(r.result.status, 'proposed');
+  assert.deepEqual([r.result.forced, r.result.forced_by], [true, 'money']);
+  assert.deepEqual(r.stub.requests[1].tools.map(tool => tool.function.name), ['propose']);
+  assert.deepEqual(r.stub.requests[1].messages.at(-1), { role: 'user', content: LOOP_NOTES.forced_money });
+  const events = r.events();
+  assert.deepEqual(of(events, 'send_intent').map(e => e.forced_by), [undefined, 'money']);
+  assert.equal(of(events, 'proposal')[0].forced_by, 'money');
+});
+
+test('spend past the run cap after a forced proposal voids the run as reservation_bound_broken', async t => {
+  const probe = await run(t, [{ calls: [['propose', { cause: 'none' }]] }]);
+  const first = reserveMicros(card, Buffer.byteLength(JSON.stringify(probe.stub.requests[0])), LOOP_CAPS.output_tokens);
+  // Forced from the first send; two 503s each keep a full reservation, so the run ends past its cap.
+  const caps = { ...LOOP_CAPS, run_micros: first + 1 };
+  const r = await run(t, [{ http: 503 }, { http: 503 }, { calls: [['propose', { cause: 'none' }]] }], { caps });
+  const events = voided(r, 'reservation_bound_broken');
+  assert.equal(of(events, 'proposal').length, 1, 'the proposal stays in the log');
+  assert.ok(events.at(-1).spent_micros > caps.run_micros);
 });
