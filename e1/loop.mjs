@@ -25,11 +25,13 @@ export const LOOP_NOTES = Object.freeze({
   cap: 'No calls are left, so this one was not run. Call propose.',
   not_json: 'The arguments are not a JSON object. Call {tool} again with arguments that fit its schema.',
   nudge: 'Your last reply called no tool. Every reply must call at least one of the listed tools.',
+  forced_nudge: 'Your last reply did not call propose. No calls are left: this reply may call only propose.',
   forced: 'No calls are left: this reply may call only propose.',
 });
 export const LOOP_SETTINGS = Object.freeze({ caps: LOOP_CAPS, notes: LOOP_NOTES, alone: ['propose', 'wait'], reasoning_passed_back: false });
 export const LOOP_HASH = sha256(canonicalJson(LOOP_SETTINGS));
 
+// A tool name goes into a note only when the toolset defines it; the model's own text never reaches a fixed note.
 const fill = (key, slots = {}) => LOOP_NOTES[key].replace(/\{(\w+)\}/g, (_, slot) => String(slots[slot]));
 const refusal = (key, slots) => ({ error: { code: 'BAD_REQUEST_ERROR', description: 'The call was not run' }, note: fill(key, slots) });
 // Nebius's tool shape for each toolset definition, in the toolset's order.
@@ -76,16 +78,20 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
           latency_ms: Math.round(ms() - before), t_ms: at() });
       } });
     const message = result.message, asked = message.tool_calls ?? [];
-    // Reasoning stays in the run log only (ticket 02, finding 4): the assistant turn goes back without it.
-    history.push({ role: 'assistant', content: message.content ?? null, ...(asked.length > 0 && { tool_calls: asked }) });
+    // Reasoning stays in the run log only (ticket 02, finding 4): the assistant turn goes back without it. A turn
+    // with no calls goes back with text, never null, since an OpenAI-style API may refuse an empty assistant turn.
+    history.push({ role: 'assistant', content: message.content ?? (asked.length > 0 ? null : ''),
+      ...(asked.length > 0 && { tool_calls: asked }) });
 
     // A reply that calls nothing, or a forced reply that does not call propose, gets one nudge a run, then fails.
+    // `finish_reason` is logged with the nudge: `length` means the reply hit the output cap before it called a tool.
     if (!asked.some(c => !forced || c.function?.name === 'propose')) {
       for (const call of asked) await answer(call, refusal('cap'), { counted: false });
-      if (nudges >= caps.nudges) return end('no_action');
+      if (nudges >= caps.nudges) return end('no_action', { finish_reason: result.finishReason });
       nudges += 1;
-      log.append('nudge', { turn, text: LOOP_NOTES.nudge, t_ms: at() });
-      history.push({ role: 'user', content: LOOP_NOTES.nudge });
+      const text = forced ? LOOP_NOTES.forced_nudge : LOOP_NOTES.nudge;
+      log.append('nudge', { turn, text, finish_reason: result.finishReason, t_ms: at() });
+      history.push({ role: 'user', content: text });
       continue;
     }
 
@@ -94,11 +100,13 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
       const name = call.function?.name, lone = asked.length === 1;
       if (name === 'propose') {
         const outcome = await answer(call, lone ? null : refusal('alone', { tool: name }), { counted: false, proposal: lone });
+        if (outcome.harnessError) return end('harness_error', { error: outcome.harnessError });
         if (outcome.proposed) {
           log.append('proposal', { turn, intent: outcome.intent, forced, arguments: outcome.args, result: outcome.envelope });
           return { status: 'proposed', calls, turns: turn, forced, proposal: outcome.args, priced: outcome.envelope.result };
         }
-        // One proposal attempt a turn, however many propose calls it holds.
+        // One proposal attempt a turn, however many propose calls it holds. A propose refused for not being alone
+        // counts too: it is not counted as a call, so without this a model repeating it would never end the run.
         if (!proposalTried) {
           proposalTried = true; attempts += 1;
           log.append('proposal_retry', { turn, attempt: attempts, intent: outcome.intent, t_ms: at() });
@@ -131,10 +139,12 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
     const began = ms();
     if (counted) calls += 1;
     let args = null;
-    try { args = JSON.parse(raw); } catch { /* refused below */ }
+    // -0 becomes 0: the run log holds only plain JSON values, and the proposal event logs these arguments.
+    try { args = JSON.parse(raw, (k, v) => (Object.is(v, -0) ? 0 : v)); } catch { /* refused below */ }
     const valid = args !== null && typeof args === 'object' && !Array.isArray(args);
     // `ran`: the toolset ran the call; false when the loop refused it (not alone, a cap, arguments that are not JSON).
-    const byLoop = refused ?? (valid ? null : refusal('not_json', { tool: name }));
+    const known = toolset.definitions.some(d => d.name === name);
+    const byLoop = refused ?? (valid ? null : refusal('not_json', { tool: known ? name : 'the tool' }));
     let envelope = byLoop;
     if (envelope === null) {
       try { envelope = await toolset.call(name, args, { backend, clock }); } catch (error) {

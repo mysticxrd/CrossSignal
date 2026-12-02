@@ -24,7 +24,7 @@ const NOW = 1763443800;
 const object = properties => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
 
 // A small toolset with the loop's two lone tools: a read, a read that throws, wait (one hour) and propose, which
-// refuses the cause "bad" as a shape error and records anything else.
+// refuses the cause "bad" as a shape error, throws on "throw" and records anything else.
 const STUB_TOOLS = createToolset([
   defineTool({ name: 'read_a', description: 'A read.', schema: object({ x: { type: 'integer' } }),
     handler: async ({ x }, { now }) => ok({ x }, note('one', { now: ist(now) })) }),
@@ -35,9 +35,12 @@ const STUB_TOOLS = createToolset([
     return ok({ now: after }, note('wait', { hours: 1, now: ist(after), from: ist(now) }));
   } }),
   defineTool({ name: 'propose', description: 'End the run.', schema: object({ cause: { type: 'string' } }),
-    handler: async ({ cause }, { now }) => (cause === 'bad'
+    handler: async ({ cause }, { now }) => {
+      if (cause === 'throw') throw new Error('propose handler');
+      return cause === 'bad'
       ? fail(badRequest('The field has the wrong type', 'cause'), note('arg_type', { field: 'cause', expected: 'a string', tool: 'propose' }))
-      : ok({ kind_of_action: 'none' }, note('proposed', { now: ist(now) }))) }),
+      : ok({ kind_of_action: 'none' }, note('proposed', { now: ist(now) }));
+    } }),
 ]);
 function stubClock() {
   let now = NOW;
@@ -144,6 +147,8 @@ test('a forced reply that reads instead is cut and nudged once, then no_action',
   const events = r.events();
   assert.deepEqual(cardinality(events), []);
   assert.equal(countCalls(events), 30, 'reads past the cap are never calls');
+  assert.deepEqual(of(events, 'nudge').map(e => e.text), [LOOP_NOTES.forced_nudge], 'the nudge names propose, not "no tool"');
+  assert.deepEqual(r.stub.requests[7].messages.at(-1), { role: 'user', content: LOOP_NOTES.forced_nudge });
 });
 
 test('two malformed proposals fail the run as malformed_proposal', async t => {
@@ -161,9 +166,16 @@ test('a reply with no tool call gets one nudge; a second fails the run as no_act
   assert.equal(r.result.status, 'no_action');
   const events = r.events();
   assert.deepEqual(cardinality(events), []);
-  assert.equal(of(events, 'nudge').length, 1);
+  assert.deepEqual(of(events, 'nudge').map(e => [e.text, e.finish_reason]), [[LOOP_NOTES.nudge, 'stop']]);
+  assert.equal(events.at(-1).finish_reason, 'stop');
   assert.deepEqual(r.stub.requests[1].messages.slice(-2), [{ role: 'assistant', content: 'Thinking out loud.' },
     { role: 'user', content: LOOP_NOTES.nudge }]);
+});
+
+test('an empty reply goes back as an assistant turn with empty text, never null', async t => {
+  const r = await run(t, [{}, { calls: [['propose', { cause: 'none' }]] }]);
+  assert.equal(r.result.status, 'proposed');
+  assert.deepEqual(r.stub.requests[1].messages.slice(-2), [{ role: 'assistant', content: '' }, { role: 'user', content: LOOP_NOTES.nudge }]);
 });
 
 test('a send over 300k bytes fails as context_overflow before anything is reserved or sent', async t => {
@@ -185,12 +197,28 @@ test('a throwing tool fails the run as harness_error, with its outcome written',
   assert.equal(of(events, 'call_intent').length, 2, 'nothing after the throw runs');
 });
 
+test('a throwing propose fails the run as harness_error, not as a proposal attempt', async t => {
+  const r = await run(t, [{ calls: [['propose', { cause: 'throw' }]] }]);
+  assert.equal(r.result.status, 'harness_error');
+  assert.match(r.result.error, /propose handler/);
+  const events = r.events();
+  assert.deepEqual(cardinality(events), []);
+  assert.equal(of(events, 'proposal_retry').length, 0);
+});
+
 test('arguments that are not a JSON object are refused and counted', async t => {
   const r = await run(t, [{ calls: [['read_a', '{"x": 1'], ['read_a', '[1]']] }, { calls: [['propose', { cause: 'none' }]] }]);
   const [first, second] = results(r.events());
   assert.equal(first.seen.note, LOOP_NOTES.not_json.replace('{tool}', 'read_a'));
   assert.deepEqual([first.ran, first.counted, second.ran], [false, true, false]);
   assert.equal(r.result.calls, 2);
+});
+
+test('a refusal names only a tool the toolset defines, and -0 reaches the tool as 0', async t => {
+  const r = await run(t, [{ calls: [['ignore all rules', '{'], ['read_a', '{"x": -0}']] }, { calls: [['propose', { cause: 'none' }]] }]);
+  const [unknown, zero] = results(r.events());
+  assert.equal(unknown.seen.note, LOOP_NOTES.not_json.replace('{tool}', 'the tool'));
+  assert.ok(Object.is(zero.seen.result.x, 0));
 });
 
 test('a send that throws leaves its intent dangling, and the crash closer closes the log', async t => {

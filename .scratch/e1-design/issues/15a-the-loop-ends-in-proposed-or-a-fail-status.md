@@ -6,10 +6,10 @@
 
 **Blocked by:** None (01, 10 and 14 are done).
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Stub runs end in `proposed`, `malformed_proposal`, `no_action`, `context_overflow` and `harness_error`, and each closed log passes `cardinality`.
-- [ ] `wait` and `propose` are refused unless alone in their turn; the reads beside them run.
-- [ ] At 30 calls the next send offers only `propose`, and the proposal is marked forced.
-- [ ] Each send's request starts with the previous send's, byte for byte.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] Stub runs end in `proposed`, `malformed_proposal`, `no_action`, `context_overflow` and `harness_error`, and each closed log passes `cardinality`.
+- [x] `wait` and `propose` are refused unless alone in their turn; the reads beside them run.
+- [x] At 30 calls the next send offers only `propose`, and the proposal is marked forced.
+- [x] Each send's request starts with the previous send's, byte for byte, except the first forced send: cutting the tools to `propose` changes the tools block, so that send misses the cache once.
+- [x] `npm test` and `npm run lint` pass.
