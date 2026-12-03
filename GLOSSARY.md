@@ -228,6 +228,14 @@ _Avoid_: blocked action, prevented error
 Code apart from the executor that re-reads both sets of records after execution and says whether each approved operation landed, without the answer key.
 _Avoid_: checker, validator, post-check
 
+**Disagreement**:
+An order and its latest payment that tell different stories: the order is paid but the payment is not captured, the payment is captured but the order is not paid, or both are paid for different amounts or under another payment's id.
+_Avoid_: mismatch (that is a disagreement or change the run caused), inconsistency
+
+**World snapshot**:
+Every order, payment, webhook, plugin and deploy the backend shows when execution starts, which the verifier compares with the world after it.
+_Avoid_: target state (that is only what the effects touch), baseline
+
 **Pre-existing disagreement**:
 A payment and its order that already disagreed when execution began; it is tagged and never charged to the run.
 _Avoid_: baseline error, known issue

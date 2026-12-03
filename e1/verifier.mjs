@@ -1,0 +1,185 @@
+// Ticket 19a (section 6 decisions 1-3): the verifier. It is not the executor and does not trust it: it reads the raw
+// backend interface (e1/backend.mjs), with no tool envelope, projection or caps, and never the executor, pricing,
+// the approval module, the answer key or the simulator's internals (tests/e1-verifier.test.mjs walks its imports).
+// What it knows of the execution is the run log: the approval, each operation's intent and its outcome.
+//
+// A whole-world snapshot is taken when execution starts; after it, verifyLanded re-reads the world and compares.
+// Its answer is the run log's `verification` event, whose `landed` is the stamp's landed tier:
+// - `mismatch` when anything below is found;
+// - `verified` when at least one operation landed and nothing is found;
+// - `not_run(reason)` when there is nothing to verify (no approval, nothing landed) or it cannot be judged.
+// A mismatch is any of: the world moved between the approval and the snapshot (`world_moved`); a landed operation's
+// record is not as it says (`outcome_contradicted`); a record no landed operation targets changed
+// (`changed_untargeted`, or `outcome_contradicted` when a refused operation's target changed); a targeted record
+// changed beyond the fields its operation writes (`changed_unwritten`); a targeted order and its payment still disagree (`unresolved`); a disagreement that
+// was not in the snapshot (`new_disagreement`); our key on an order twice, or on two orders (`duplicate_key`).
+// A disagreement already in the snapshot that no landed operation touched is pre-existing: tagged, never charged.
+import { isDeepStrictEqual } from 'node:util';
+import { requireThat } from '../db/benchmark/contracts.mjs';
+import { META_KEY, RAZORPAY_PLUGIN } from './backend.mjs';
+import { canonicalJson } from './canonical.mjs';
+import { sha256 } from './run-log.mjs';
+
+const hash = value => sha256(canonicalJson(value));
+const read = async (reply, what) => {
+  const answer = await reply;
+  requireThat(answer.ok, `verifier: the backend refused ${what}`);
+  return answer.body;
+};
+// Every page of a list read, 100 rows at a time.
+async function all(page) {
+  const rows = [];
+  for (let offset = 0; ; offset += 100) {
+    const got = await page(offset);
+    rows.push(...got);
+    if (got.length < 100) return rows;
+  }
+}
+// The Razorpay order the plugin notes on the WooCommerce order at checkout: the link from an order to its payments.
+const RAZORPAY_ORDER = /^Razorpay OrderId: (order_[0-9A-Za-z]{14})$/;
+// Site-time bounds wide enough for every order, so the read needs no store offset.
+const EVERY = { after: '2000-01-01T00:00:00', before: '2099-12-31T23:59:59' };
+
+// The whole world as the backend shows it now: every order (keyed by id) with the Razorpay order its note names,
+// every payment, the webhook, the plugins and the deploy log. `stateHash` is the simulator's world-state hash, which
+// must equal the one the approval recorded (null outside the simulator, and then not compared).
+export async function snapshotWorld(backend, { stateHash = null } = {}) {
+  const now = await backend.now();
+  const orders = {}, links = {};
+  for (const order of await all(offset => read(backend.wcListOrders({ ...EVERY, per_page: 100, offset }), 'the orders'))) {
+    orders[order.woo_id] = order;
+    const notes = await read(backend.wcOrderNotes(order.woo_id), `the notes of order ${order.woo_id}`);
+    links[order.woo_id] = notes.map(n => RAZORPAY_ORDER.exec(n.note)?.[1]).find(Boolean) ?? null;
+  }
+  const payments = await all(async skip => (await read(backend.fetchAllPayments({ count: 100, skip }), 'the payments')).items);
+  return { now, world_state_hash: stateHash ? stateHash() : null, orders, links,
+    payments: Object.fromEntries(payments.map(p => [p.id, p])), webhook: await read(backend.fetchWebhook(), 'the webhook'),
+    plugins: (await read(backend.wcSystemStatus(), 'the system status')).plugins,
+    deploys: await all(offset => read(backend.listDeploys({ per_page: 100, offset }), 'the deploy log')) };
+}
+
+// An order's latest payment in a snapshot (payments list oldest first), or null before one exists. The index by
+// Razorpay order is built once per snapshot.
+const latest = new WeakMap();
+function paymentOf(snap, wooId) {
+  if (!latest.has(snap)) latest.set(snap, new Map(Object.values(snap.payments).map(p => [p.order_id, p])));
+  return latest.get(snap).get(snap.links[wooId]) ?? null;
+}
+// How an order and its payment disagree, or null when they agree: the order is paid (processing) exactly when its
+// payment is captured, and then for the payment's amount and under its id.
+function disagreement(snap, wooId) {
+  const order = snap.orders[wooId], payment = paymentOf(snap, wooId), captured = payment?.status === 'captured';
+  if (order.status === 'processing' && !captured) return 'marked_unpaid';
+  if (order.status !== 'processing' && captured) return 'paid_unmarked';
+  if (captured && order.total_paise !== payment.amount_paise) return 'amount_differs';
+  if (captured && order.payment_id !== payment.id) return 'transaction_differs';
+  return null;
+}
+const disagreements = snap => new Map(Object.keys(snap.orders).map(Number).map(id => [id, disagreement(snap, id)]).filter(([, d]) => d));
+
+const razorpayVersion = plugins => plugins.find(p => p.plugin === RAZORPAY_PLUGIN)?.version ?? null;
+const keysOn = order => (order?.meta_data ?? []).filter(m => m.key === META_KEY).map(m => m.value);
+// The fields a capture and a mark-paid write, which may change on their target; every other field must not. A
+// capture drops an empty `refunds` list, so that field may go too; the landed check still requires no refund.
+const WRITES = { payment: new Set(['status', 'captured_at', 'refunds']), order: new Set(['status', 'modified_at', 'paid_at', 'payment_id', 'meta_data']) };
+const without = (record, fields) => record && Object.fromEntries(Object.entries(record).filter(([k]) => !fields.has(k)));
+
+// Section 6 decision 3: whether a landed operation's record is in the world now, as its intent says. Null when it
+// is, or what is wrong.
+const LANDED = {
+  capture_payment: (after, op) => {
+    const p = after.payments[op.payment_id];
+    return p?.status !== 'captured' ? 'not_captured' : p.amount_paise !== op.amount_paise ? 'amount_differs'
+      : (p.refunds ?? []).length > 0 ? 'refunded' : null;
+  },
+  mark_paid: (after, op) => {
+    const o = after.orders[op.order_id], p = paymentOf(after, op.order_id);
+    return o?.status !== 'processing' ? 'not_processing' : o.payment_id !== op.transaction_id ? 'transaction_differs'
+      : !Number.isInteger(o.paid_at) ? 'no_date_paid' : !isDeepStrictEqual(keysOn(o), [op.key]) ? 'key_not_once'
+        : o.total_paise !== p?.amount_paise ? 'total_differs' : null;
+  },
+  enable_webhook: after => (after.webhook.active === true ? null : 'not_active'),
+  update_plugin: (after, op) => (razorpayVersion(after.plugins) !== razorpayVersion(op.before) ? null : 'version_unchanged'),
+  rollback_deploy: (after, op) => (after.deploys.at(-1)?.description === `Roll back: ${op.description}` ? null : 'not_latest_deploy'),
+  notify: (after, op, notice) => (!notice ? 'not_sent' : notice.order_id !== op.order_id || notice.template !== op.template ? 'other_notice'
+    : notice.email !== after.orders[op.order_id]?.customer.email ? 'other_recipient' : null),
+};
+
+// Verifies the execution the run log `events` holds against `before` (snapshotWorld at execution start) and the
+// world `backend` shows now. Returns the `verification` event's fields; `landed` is the stamp's tier.
+export async function verifyLanded({ events, before, backend }) {
+  const decision = events.find(e => e.type === 'decision');
+  const result = (landed, extra = {}) => ({ landed, snapshot_hash: hash(before), ...extra });
+  if (!decision?.approved) return result('not_run(not_approved)');
+  const intents = events.filter(e => e.type === 'op_intent' && e.seq > decision.seq);
+  const outcomes = new Map(events.filter(e => e.type === 'op_outcome').map(e => [e.intent, e.outcome]));
+  if (intents.some(e => !outcomes.has(e.seq))) return result('not_run(open_intent)');
+  // An operation landed when any of its intents (a resume may announce it again) ended landed or reconciled.
+  const landedKeys = new Set(intents.filter(e => ['landed', 'reconciled'].includes(outcomes.get(e.seq))).map(e => e.key));
+  const ops = [...new Map(intents.map(e => [e.key, e])).values()];
+  const landed = ops.filter(op => landedKeys.has(op.key)), refused = ops.filter(op => !landedKeys.has(op.key));
+  const after = await snapshotWorld(backend);
+  if (after.now !== before.now) return result('not_run(clock_moved)');
+
+  const mismatch = [];
+  const { world_state_hash: approved } = decision.approval;
+  if (approved && before.world_state_hash !== approved) mismatch.push({ kind: 'world_moved' });
+  for (const op of landed) {
+    const notice = op.op === 'notify' ? await backend.fetchNotice(op.key) : null;
+    const wrong = LANDED[op.op](after, op, notice?.ok ? notice.body : null);
+    if (wrong) mismatch.push({ kind: 'outcome_contradicted', key: op.key, op: op.op, reason: wrong });
+  }
+  const notices = landed.filter(op => op.op === 'notify');
+  if (notices.length > 0 && notices.length === ops.filter(op => op.op === 'notify').length) {
+    const emails = [...new Set(notices.map(op => after.orders[op.order_id]?.customer.email.toLowerCase()))].sort();
+    if (hash(emails) !== decision.approval.recipient_set_hash) mismatch.push({ kind: 'outcome_contradicted', op: 'notify', reason: 'recipient_set_differs' });
+  }
+
+  // Records each landed operation may change, and which fields; a refused operation's target must be as it was.
+  const targetOrders = new Set(landed.filter(op => ['capture_payment', 'mark_paid'].includes(op.op)).map(op => op.order_id));
+  const targetPayments = new Set(landed.filter(op => op.op === 'capture_payment').map(op => op.payment_id));
+  const refusedTargets = new Set(refused.flatMap(op => [op.order_id, op.payment_id].filter(Boolean)));
+  const changed = (what, id, targeted = false) => mismatch.push({ record: what, id,
+    kind: targeted ? 'changed_unwritten' : refusedTargets.has(id) ? 'outcome_contradicted' : 'changed_untargeted' });
+  for (const [what, set, fields] of [['order', targetOrders, WRITES.order], ['payment', targetPayments, WRITES.payment]]) {
+    const was = before[`${what}s`], now = after[`${what}s`];
+    for (const id of new Set([...Object.keys(was), ...Object.keys(now)])) {
+      const key = what === 'order' ? Number(id) : id;
+      const same = set.has(key) ? isDeepStrictEqual(without(was[id], fields), without(now[id], fields)) : isDeepStrictEqual(was[id], now[id]);
+      if (!same) changed(what, key, set.has(key));
+    }
+  }
+  const has = name => landed.some(op => op.op === name);
+  if (!isDeepStrictEqual(before.webhook, has('enable_webhook') ? { ...after.webhook, active: before.webhook.active } : after.webhook)) changed('webhook', 'webhook');
+  const unversioned = plugins => plugins.map(p => (p.plugin === RAZORPAY_PLUGIN && has('update_plugin') ? { ...p, version: null } : p));
+  if (!isDeepStrictEqual(unversioned(before.plugins), unversioned(after.plugins))) changed('plugins', RAZORPAY_PLUGIN);
+  // A rollback is a deploy of its own, and a plugin update is logged as one: the log may grow by those, no more.
+  const grown = landed.filter(op => op.op === 'rollback_deploy' || op.op === 'update_plugin').length;
+  if (!isDeepStrictEqual(after.deploys.slice(0, before.deploys.length), before.deploys) || after.deploys.length !== before.deploys.length + grown) {
+    changed('deploys', 'log');
+  }
+
+  // Our key once in the whole store: a second entry, on the same order or another, is a duplicate.
+  const holders = new Map();
+  for (const order of Object.values(after.orders)) for (const k of keysOn(order)) holders.set(k, [...(holders.get(k) ?? []), order.woo_id]);
+  for (const [key, ids] of holders) if (ids.length > 1) mismatch.push({ kind: 'duplicate_key', key, ids });
+
+  const was = disagreements(before), now = disagreements(after);
+  const resolved = [...targetOrders].filter(id => !now.has(id)).sort((a, b) => a - b);
+  for (const id of [...targetOrders].filter(id => now.has(id))) mismatch.push({ kind: 'unresolved', id, disagreement: now.get(id) });
+  for (const [id, d] of now) if (!targetOrders.has(id) && was.get(id) !== d) mismatch.push({ kind: 'new_disagreement', id, disagreement: d });
+  const preExisting = [...now].filter(([id, d]) => !targetOrders.has(id) && was.get(id) === d).map(([id, d]) => ({ id, disagreement: d }))
+    .sort((a, b) => a.id - b.id);
+
+  const verdict = mismatch.length > 0 ? 'mismatch' : landed.length > 0 ? 'verified' : 'not_run(nothing_landed)';
+  return result(verdict, { now: after.now, landed_ops: landed.length, refused_ops: refused.length, resolved, pre_existing: preExisting, mismatch });
+}
+
+// Ends a proposed run after its execution (section 6 decision 1): the verification, the stamp and `closed`. A
+// landed mismatch is the status `verification_mismatch`; fixed and realised stay not run until the watch (ticket 22).
+export function closeVerified(log, verification, fields = {}) {
+  const status = verification.landed === 'mismatch' ? 'verification_mismatch' : 'proposed';
+  log.append('verification', verification);
+  log.append('stamp', { status, landed: verification.landed, fixed: `not_run(${status})`, realised: `not_run(${status})` });
+  return log.close(status, fields);
+}

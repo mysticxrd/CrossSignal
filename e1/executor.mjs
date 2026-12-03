@@ -8,14 +8,12 @@
 import { isDeepStrictEqual } from 'node:util';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { checkApproval } from './approval.mjs';
-import { RAZORPAY_PLUGIN } from './backend.mjs';
+import { META_KEY, RAZORPAY_PLUGIN } from './backend.mjs';
 import { readControls, requireControls } from './controls.mjs';
 import { sha256 } from './run-log.mjs';
 import { paymentOf } from './tools/pricing.mjs';
 
-// The order meta entry a mark-paid writes, holding its op key: WooCommerce's PUT carries no idempotency key, so the
-// key on the order is what proves, on a re-read, that the order was marked paid by this operation.
-export const META_KEY = '_crosssignal_op';
+export { META_KEY };
 const ownKey = order => order.meta_data?.find(m => m.key === META_KEY)?.value ?? null;
 
 // The key names one operation under one approval: the same proposal, approval and target give the same key on every
