@@ -6,7 +6,7 @@
 
 **Blocked by:** 26b: The win, also counted once per no-cause window
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The threshold and the limit are inside the pre-registration hash.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] The threshold and the limit are inside the pre-registration hash.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.

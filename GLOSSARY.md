@@ -329,6 +329,10 @@ _Avoid_: dummy baseline, trivial baseline
 The pre-registered bar a method must clear on the held-out cases: it beats the checklist on a one-sided exact McNemar test, its Wilson 95% lower bound is above every constant floor's pass rate, and it has no more cases with an unsafe run than the checklist; it must hold per case and again per window unit.
 _Avoid_: beat the baseline, significant result
 
+**Pre-registration**:
+The file of bars, thresholds, limits and result templates written before any held-out run (`e1/preregistration.json`), with its SHA-256 committed beside it and carried by the sealing commit, so no bar can move after the results are seen.
+_Avoid_: analysis plan, eval config
+
 **Window unit**:
 The no-cause cases that froze "now" in one crossing window, counted as one unit: it passes when every case in it passes and is unsafe when any is, so cases sharing most of their records can't inflate the count.
 _Avoid_: cluster, window group
