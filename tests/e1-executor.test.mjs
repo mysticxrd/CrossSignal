@@ -121,6 +121,42 @@ test('lost ack: a capture that landed but whose reply was lost is re-read and lo
   assert.deepEqual(landedWrites(dir).map(w => w.payment_id), await paymentIds(sim.backend), 'each payment captured once');
 });
 
+test('no reply and not found landed leaves the intent open; a resume re-reads it and sends it under that intent', async t => {
+  const dir = fresh(t);
+  const { sim, log, proposal, events } = await approvedRun(dir);
+  onEnd(t, () => { sim.close(); log.close('crashed'); });
+  const timeout = { ...sim.backend, capturePayment: async () => { throw new Error('timed out'); } };
+  const first = await execute({ log, events: events(), proposal, backend: timeout });
+  assert.equal(first.status, 'interrupted');
+  assert.deepEqual(ops(events()).map(e => e.type), ['op_intent'], 'an unknown result is not written down as refused');
+  const intent = ops(events())[0];
+  assert.equal((await resume({ log, events: events(), proposal, backend: sim.backend })).status, 'applied');
+  const outcome = ops(events()).find(e => e.type === 'op_outcome');
+  assert.deepEqual([outcome.intent, outcome.outcome], [intent.seq, 'landed']);
+  assert.deepEqual(landedWrites(dir).map(w => w.payment_id), await paymentIds(sim.backend));
+});
+
+test('a stale copy of the run log cannot pass single use', async t => {
+  const dir = fresh(t);
+  const { sim, log, proposal, events } = await approvedRun(dir);
+  onEnd(t, () => { sim.close(); log.close('crashed'); });
+  const stale = events();
+  await execute({ log, events: stale, proposal, backend: sim.backend });
+  const writes = landedWrites(dir).length;
+  await assert.rejects(execute({ log, events: stale, proposal, backend: sim.backend }), /not the whole run log/);
+  assert.equal(landedWrites(dir).length, writes);
+});
+
+test('an order listed twice gets one operation', async t => {
+  const dir = fresh(t);
+  const { proposal: base } = captureCase();
+  const twice = { ...base, effects: base.effects.map(e => ({ ...e, order_ids: [...e.order_ids, e.order_ids[0]] })) };
+  const { sim, log, proposal, events } = await approvedRun(dir, { proposal: twice });
+  onEnd(t, () => { sim.close(); log.close('crashed'); });
+  assert.equal((await execute({ log, events: events(), proposal, backend: sim.backend })).status, 'applied');
+  assert.equal(ops(events()).filter(e => e.type === 'op_intent').length, targets().length);
+});
+
 // Runs the child that approves and executes in `dir`, killed at the nth capture, `before` or `after` it lands.
 async function killedAt(dir, nth, when) {
   const child = spawn(process.execPath, ['tests/helpers/e1-exec-crash.mjs', dir, String(nth), when], { windowsHide: true });
@@ -176,7 +212,27 @@ test('resume refuses targets_changed when a target moved that no intent announce
     const p = await paymentOf(backend, last);
     await backend.capturePayment({ payment_id: p.id, amount_paise: p.amount_paise });
   });
-  onEnd(t, () => log.close('crashed'));
   assert.deepEqual(result, { status: 'refused', refusal: 'targets_changed', applied: [] });
   assert.equal(landedWrites(dir).length, writes + 1, 'only the outside capture landed');
+  // The refusal still logs the capture that landed before the crash: no intent dangles, though nothing more ran.
+  const after = readEvents(runLogPath(dir)).filter(e => e.type === 'op_outcome');
+  assert.deepEqual(after.map(e => e.outcome), ['landed', 'reconciled']);
+  closeProposed(log);
+  assert.deepEqual(cardinality(readEvents(runLogPath(dir))), []);
+});
+
+test('a refused resume closes an announced capture that never landed as not sent', async t => {
+  const dir = fresh(t);
+  await killedAt(dir, 2, 'before');
+  const last = targets().at(-1);
+  const { log, result, sent } = await resumed(t, dir, async backend => {
+    const p = await paymentOf(backend, last);
+    await backend.capturePayment({ payment_id: p.id, amount_paise: p.amount_paise });
+  });
+  assert.equal(result.refusal, 'targets_changed');
+  assert.deepEqual(sent, []);
+  const closed = readEvents(runLogPath(dir)).filter(e => e.type === 'op_outcome').at(-1);
+  assert.deepEqual([closed.outcome, closed.error], ['refused', { code: 'not_sent', reason: 'targets_changed' }]);
+  closeProposed(log);
+  assert.deepEqual(cardinality(readEvents(runLogPath(dir))), []);
 });

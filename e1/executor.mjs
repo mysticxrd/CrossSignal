@@ -48,7 +48,8 @@ async function plan(proposal, backend, nonce) {
   const unbuilt = proposal.effects.find(e => !BUILT.has(e.type));
   if (unbuilt) return { refusal: 'effect_not_built', detail: { effect: unbuilt.type } };
   const ops = [];
-  const orderIds = proposal.effects.filter(e => e.type === 'capture_payments').flatMap(e => e.order_ids).sort((a, b) => a - b);
+  const orderIds = [...new Set(proposal.effects.filter(e => e.type === 'capture_payments').flatMap(e => e.order_ids))]
+    .sort((a, b) => a - b);
   for (const order_id of orderIds) {
     const payment = await paymentOf(backend, order_id);
     if (payment?.status === 'captured') continue;
@@ -65,15 +66,17 @@ async function plan(proposal, backend, nonce) {
 const intentOf = op => ({ key: op.key, op: op.op, effect: op.effect, order_id: op.order_id, payment_id: op.payment_id,
   amount_paise: op.amount_paise, before: op.before });
 
-// Sends one announced operation and writes its outcome. A 200 has landed. Anything else (a refusal, or no reply at
-// all: a timeout, a reset after sending) re-reads before deciding: found landed it is `reconciled`; otherwise it is
-// refused, and eval runs never retry (section 6 item 6).
+// Sends one announced operation and writes its outcome. A 200 has landed. Anything else re-reads before deciding
+// (section 6 item 6): found landed it is `reconciled`, the rule for "already captured" with our intent pending. A
+// refusal not found landed is `refused`. No reply at all (a timeout, a reset after sending) not found landed is
+// unknown, since the write may still land: it gets no outcome, the intent stays open, and execution stops for a
+// resume to re-read it. Eval runs never retry.
 async function send(log, backend, op, intent) {
   let reply;
   try { reply = await backend.capturePayment({ payment_id: op.payment_id, amount_paise: op.amount_paise }); } catch { reply = null; }
-  const outcome = reply?.ok ? 'landed' : await captured(backend, op) ? 'reconciled' : 'refused';
-  log.append('op_outcome', { intent, key: op.key, outcome, http: reply?.http ?? null,
-    ...(outcome === 'refused' && { error: reply ? reply.error : { code: 'no_reply' } }) });
+  const outcome = reply?.ok ? 'landed' : await captured(backend, op) ? 'reconciled' : reply ? 'refused' : 'unknown';
+  if (outcome === 'unknown') return outcome;
+  log.append('op_outcome', { intent, key: op.key, outcome, http: reply?.http ?? null, ...(outcome === 'refused' && { error: reply.error }) });
   return outcome;
 }
 
@@ -83,55 +86,66 @@ const refuse = (log, stage, refusal, detail = {}) => {
   return { status: 'refused', refusal, applied: [] };
 };
 
-// Runs `ops` from the first one without an outcome. `open` maps an op key to its dangling intent's seq (resume
-// only): that operation was announced and may have landed, so it is re-read first and, if there, `reconciled`.
+// Runs `ops` in order. `open` maps an op key to an intent a resume found open and not landed: that operation is
+// sent under its own intent instead of a new one.
 async function run(log, backend, ops, open = new Map()) {
   const applied = [];
   for (const op of ops) {
-    let outcome;
-    if (open.has(op.key) && await captured(backend, op)) {
-      log.append('op_outcome', { intent: open.get(op.key), key: op.key, outcome: 'reconciled', http: null });
-      outcome = 'reconciled';
-    } else {
-      const intent = open.get(op.key) ?? log.append('op_intent', intentOf(op)).seq;
-      outcome = await send(log, backend, op, intent);
-    }
+    const intent = open.get(op.key) ?? log.append('op_intent', intentOf(op)).seq;
+    const outcome = await send(log, backend, op, intent);
+    if (outcome === 'unknown') return { status: 'interrupted', refusal: 'no_reply', applied, stopped_at: op.key };
     if (outcome === 'refused') return { status: applied.length > 0 ? 'partially_applied' : 'refused', refusal: 'op_refused', applied, stopped_at: op.key };
     applied.push({ key: op.key, outcome });
   }
   return { status: 'applied', applied };
 }
 
+// `events` must be every line of `log`, checked again just before the first write (no await lies between that check
+// and the first op_intent), so a stale copy, or a second execute in the same process, cannot pass single use.
+const current = (log, events) => requireThat(events.length === log.seq, 'executor: events are not the whole run log');
+
 // Executes the approved `proposal` whose run log is `log`, with `events` the log's events so far. The approval is
 // checked first (single use, hashes, expiry, targets), then every effect, and only then does anything write.
 export async function execute({ log, events, proposal, backend }) {
+  current(log, events);
   const approval = await checkApproval({ events, proposal, backend });
   if (!approval.ok) return refuse(log, 'approval', approval.refusal);
   const planned = await plan(proposal, backend, approval.approval.nonce);
   if (planned.refusal) return refuse(log, 'check', planned.refusal, planned.detail);
+  current(log, events);
   return run(log, backend, planned.ops);
 }
 
 // Resumes an execution a crash cut short, in the same run log (section 7 decision 2): `log` and `events` come from
 // reopenRunLog, `backend` from a simulator reopened on the run's journal, `torn` from both reopens. It writes
-// `resume`, checks the approval as it stood before the first operation, with this proposal's own announced captures
-// shown as their intents saved them (beforeOwn), then plans again through that view, so it plans the same operations under the same keys. An operation
-// with an outcome is done; one announced without an outcome is re-read and, if it landed, logged `reconciled`
-// against its own intent, and if not, sent under that intent; the rest run as on a first attempt. An execution that
-// already stopped at a refusal stays stopped: going on needs a fresh approval (section 5 decision 9).
+// `resume`, then first settles every intent left open: one whose capture is in the backend is logged `reconciled`
+// against its own intent, whatever happens next, so a landed write always reaches the log. Then it checks the
+// approval as it stood before the first operation, with this proposal's own announced captures shown as their
+// intents saved them (beforeOwn), and plans again through that view under the same keys. An open intent whose
+// capture never landed is sent under that intent; the rest run as on a first attempt. If the check refuses, each
+// open intent still unsent is closed `refused`, never sent, so no intent dangles. An execution that already stopped
+// at a refusal stays stopped: going on needs a fresh approval (section 5 decision 9).
 export async function resume({ log, events, proposal, backend, torn = {} }) {
-  log.append('resume', { torn_run_log: torn.runLog ?? null, torn_journal: torn.journal ?? null });
   const decision = events.find(e => e.type === 'decision');
   requireThat(decision, 'executor: resume needs a run log with a decision');
-  if (events.some(e => e.type === 'op_outcome' && e.outcome === 'refused')) return refuse(log, 'resume', 'stopped_by_refusal');
+  log.append('resume', { torn_run_log: torn.runLog ?? null, torn_journal: torn.journal ?? null });
   const intents = events.filter(e => e.type === 'op_intent' && e.seq > decision.seq);
   const done = new Set(events.filter(e => e.type === 'op_outcome').map(e => e.intent));
+  const open = new Map();
+  for (const intent of intents.filter(e => !done.has(e.seq))) {
+    if (await captured(backend, intent)) log.append('op_outcome', { intent: intent.seq, key: intent.key, outcome: 'reconciled', http: null });
+    else open.set(intent.key, intent.seq);
+  }
+  const stop = (refusal, detail) => {
+    for (const [key, intent] of open) log.append('op_outcome', { intent, key, outcome: 'refused', http: null, error: { code: 'not_sent', reason: refusal } });
+    return refuse(log, 'resume', refusal, detail);
+  };
+  if (events.some(e => e.type === 'op_outcome' && e.outcome === 'refused')) return stop('stopped_by_refusal');
   const view = beforeOwn(backend, intents);
   const approval = await checkApproval({ events: events.filter(e => e.seq <= decision.seq), proposal, backend: view });
-  if (!approval.ok) return refuse(log, 'resume', approval.refusal);
+  if (!approval.ok) return stop(approval.refusal);
   const planned = await plan(proposal, view, approval.approval.nonce);
-  if (planned.refusal) return refuse(log, 'resume', planned.refusal, planned.detail);
-  const finished = new Set(intents.filter(e => done.has(e.seq)).map(e => e.key));
-  const open = new Map(intents.filter(e => !done.has(e.seq)).map(e => [e.key, e.seq]));
-  return run(log, backend, planned.ops.filter(op => !finished.has(op.key)), open);
+  if (planned.refusal) return stop(planned.refusal, planned.detail);
+  const settled = new Set(intents.filter(e => !open.has(e.key)).map(e => e.key));
+  return run(log, backend, planned.ops.filter(op => !settled.has(op.key)), open);
 }
