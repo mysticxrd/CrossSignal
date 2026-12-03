@@ -6,8 +6,8 @@
 
 **Blocked by:** 26a: The four tests with known answers
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The win and its clustered check, each from verdicts, never from literals.
-- [ ] A window unit's rule (how its cases' passes and unsafe runs combine) is stated in the PR's Decision section.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] The win and its clustered check, each from verdicts, never from literals.
+- [x] A window unit's rule (how its cases' passes and unsafe runs combine) is stated in the PR's Decision section.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.

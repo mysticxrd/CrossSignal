@@ -9,6 +9,6 @@
 **Slices** (one ticket and one PR each, each built on `origin/main`): 26a: The four tests with known answers · 26b: The win, also counted once per no-cause window · 26c: The pre-registration file and its hash.
 
 - [x] Known answers for each test.
-- [ ] The win also computed with no-cause cases once per window.
+- [x] The win also computed with no-cause cases once per window.
 - [ ] The threshold and limit are inside the pre-registration hash.
 - [ ] `npm test` and `npm run lint` pass.

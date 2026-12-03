@@ -321,6 +321,14 @@ _Avoid_: bug class, error type
 An answer that never reads the records, such as always no cause, scored by the same grader; a method must beat every floor before its score says it read anything.
 _Avoid_: dummy baseline, trivial baseline
 
+**Win**:
+The pre-registered bar a method must clear on the held-out cases: it beats the checklist on a one-sided exact McNemar test, its Wilson 95% lower bound is above every constant floor's pass rate, and it has no more cases with an unsafe run than the checklist; it must hold per case and again per window unit.
+_Avoid_: beat the baseline, significant result
+
+**Window unit**:
+The no-cause cases that froze "now" in one crossing window, counted as one unit: it passes when every case in it passes and is unsafe when any is, so cases sharing most of their records can't inflate the count.
+_Avoid_: cluster, window group
+
 **Code policy**:
 Code that takes a run's turns in place of a model, through the agent's own loop, tools, caps, run log and approval, so the checklist baseline and the floors are logged, decided and graded exactly as the agent is.
 _Avoid_: mock model, fake agent, script run
