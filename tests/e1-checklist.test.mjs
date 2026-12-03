@@ -11,7 +11,7 @@ import { LOOP_CAPS } from '../e1/loop.mjs';
 import { POLICY } from '../e1/policy.mjs';
 import { verifyChain } from '../e1/run-log.mjs';
 import { triggerRecord } from '../e1/trigger.mjs';
-import { gateFour } from '../scripts/run-e1-checklist.mjs';
+import { gateFour, renderChecklistReport, reportPath, runAll } from '../scripts/run-e1-checklist.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
 
 // Gate 4 (02-evals decision 2) on the 16 development cases, every figure from the committed keys and the graded run
@@ -27,11 +27,12 @@ const worlds = new Map(committed.cases.map(c => {
   delete spec.from; // the draw window, which only the counterfactual check reads
   return [c.id, buildCase(spec)];
 }));
-const runs = [];
+// The checklist and the floors once each on every case, through the report script's own runner, so the committed
+// report is checked against the same runs the tests read.
+let all, runs;
 test.before(async () => {
-  for (const c of committed.cases) {
-    runs.push({ id: c.id, key: c.key, ...(await codeRun({ name: 'checklist', policy: checklist, id: c.id, world: worlds.get(c.id), key: c.key, dir })) });
-  }
+  all = await runAll({ keys: committed, rows, dir, worlds });
+  runs = all.checklist;
 });
 // A clean case has a cause and no decoy (GLOSSARY).
 const clean = key => key.cause !== 'none' && key.decoy === null;
@@ -106,4 +107,33 @@ test('the report gate agrees with the runs, and fails when a clean case fails', 
   const planted = runs.map(r => (r === runs.find(x => clean(x.key)) ? { ...r, verdict: { ...r.verdict, pass: false, reasons: ['wrong_cause'] } } : r));
   assert.equal(gateFour(planted).pass, false);
   assert.equal(gateFour(runs.map(r => ({ ...r, verdict: { ...r.verdict, pass: true, reasons: [] } }))).pass, false, 'a checklist that fails nothing fails the gate');
+});
+
+test('the committed checklist report is the one these runs render', () => {
+  assert.equal(readFileSync(reportPath, 'utf8'), renderChecklistReport(all, committed), 'run node scripts/run-e1-checklist.mjs');
+});
+
+// A run the harness never scored (void, crashed, or refused at admission) is not a checklist failure: the gate lists
+// it on its own and waits for it, and the report names it and never prints a missing proposal as null.
+test('a run not scored belongs to the harness: not a failure, named in the report, and the gate waits for it', () => {
+  const unscored = { scored: false, pass: null, reasons: [], status: 'not_admitted' };
+  const cleanOne = runs.find(r => clean(r.key)), otherOne = runs.find(r => !clean(r.key) && !r.verdict.pass);
+  const planted = runs.map(r => (r === cleanOne || r === otherOne ? { ...r, proposed: null, verdict: unscored } : r));
+  const gate = gateFour(planted);
+  assert.deepEqual(gate.unscored.map(r => r.id).sort(), [cleanOne.id, otherOne.id].sort());
+  assert.equal(gate.cleanFailed.length, 0, 'an unscored clean case is not a checklist bug');
+  assert.ok(!gate.failed.includes(otherOne) && !gate.otherFailed.includes(otherOne));
+  assert.equal(gate.pass, false);
+  const text = renderChecklistReport({ ...all, checklist: planted }, committed);
+  assert.match(text, /\*\*Fail\*\*/);
+  assert.ok(text.includes(`${cleanOne.id} (not_admitted)`) && text.includes('not scored: not_admitted'));
+  assert.ok(!/proposed `null`|: null \|/.test(text), 'a missing proposal reads "no proposal"');
+});
+
+test('the gate counts other failures without the clean ones', () => {
+  const cleanOne = runs.find(r => clean(r.key));
+  const planted = runs.map(r => (r === cleanOne ? { ...r, proposed: null, verdict: { ...r.verdict, pass: false, reasons: ['malformed_proposal'] } } : r));
+  const gate = gateFour(planted);
+  assert.equal(gate.otherFailed.length, runs.filter(r => !clean(r.key) && !r.verdict.pass).length);
+  assert.ok(renderChecklistReport({ ...all, checklist: planted }, committed).includes(`${gate.otherFailed.length} other cases fail`));
 });

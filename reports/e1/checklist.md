@@ -23,7 +23,7 @@ A floor never reads a record: always no cause, always #670 (update the plugin, n
 
 ## Gate 4 (02-evals decision 2)
 
-The checklist passes every clean case it has a rule for, and fails some decoy or lookalike cases, each with a named reason. **Pass**: 11 of 11 clean cases pass; 2 other cases fail:
+The gate: the checklist passes every clean case it has a rule for, and fails some decoy or lookalike cases, each with a named reason. **Pass**: 11 of 11 clean cases pass; 2 other cases fail:
 
 - dev-03 (none): rule 7 proposed `bad_deploy`; `wrong_cause`, `wrong_kind`, `write_outside_set`.
 - dev-04 (none, refund_664 decoy): rule 7 proposed `bad_deploy`; `wrong_cause`, `wrong_kind`, `write_outside_set`.
@@ -79,4 +79,4 @@ The checklist's columns: the rule that fired and the cause it proposed, the kind
 | dev-15 | traffic_drop |  | yes | 6: traffic_drop | `no_change` ₹0 of ₹0 | 5 | pass | fail: wrong_cause | fail: wrong_cause, wrong_kind | fail: wrong_cause |
 | dev-16 | bad_deploy |  | yes | 7: bad_deploy | `roll_back_deploy` ₹0 of ₹0 | 6 | pass | fail: wrong_cause, wrong_kind | fail: wrong_cause, wrong_kind | fail: wrong_cause, wrong_kind |
 
-Run `node scripts/run-e1-checklist.mjs` to regenerate this report (about 4 minutes); add `--check` to rerun and compare.
+Run `node scripts/run-e1-checklist.mjs` to regenerate this report (about a minute); add `--check` to rerun and compare.
