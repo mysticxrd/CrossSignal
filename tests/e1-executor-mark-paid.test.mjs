@@ -179,3 +179,22 @@ test('crash after a mark-paid lands: resume finds its key, logs it reconciled un
   closeProposed(log);
   assert.deepEqual(cardinality(readEvents(runLogPath(dir))), []);
 });
+
+test('crash after a mark-paid, then someone edits that order keeping our key: resume refuses targets_changed and writes nothing', async t => {
+  const dir = fresh(t);
+  await killedAfter(dir, 2);
+  const dangling = readEvents(runLogPath(dir)).filter(e => e.type === 'op_intent').at(-1);
+  const sim = openSim(dir);
+  onEnd(t, () => sim.close());
+  // A PUT without our meta entry keeps it, as WooCommerce's does, so only the edit tells the order apart.
+  const edit = await sim.backend.wcUpdateOrder(dangling.order_id, { status: 'processing', transaction_id: `${dangling.transaction_id}_edited`, meta_data: [] });
+  assert.equal(edit.http, 200);
+  assert.deepEqual(ownKeys(await order(sim.backend, dangling.order_id)), [dangling.key], 'our key survives the edit');
+  const writes = landedWrites(dir).length;
+  const { log, events, torn } = reopenRunLog(runLogPath(dir), { takeStale: true });
+  const result = await resume({ log, events, proposal: captureCase().money, backend: sim.backend, torn: { runLog: torn, journal: sim.torn } });
+  assert.deepEqual([result.status, result.refusal], ['refused', 'targets_changed']);
+  assert.equal(landedWrites(dir).length, writes, 'nothing is written after the edit');
+  closeProposed(log);
+  assert.deepEqual(cardinality(readEvents(runLogPath(dir))), []);
+});

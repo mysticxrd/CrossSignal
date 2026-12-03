@@ -7,6 +7,7 @@
 //
 // This slice applies captures and mark-paid (ticket 18b). Every other effect is refused at the check, before any
 // write, as `effect_not_built`: the config effects and notices are ticket 18c.
+import { isDeepStrictEqual } from 'node:util';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { checkApproval } from './approval.mjs';
 import { sha256 } from './run-log.mjs';
@@ -40,12 +41,19 @@ async function landed(backend, op) {
 // that now shows captured, and each order that shows a mark-paid intent's key, shows the record that intent saved
 // from before it. A resume checks the approval through it, so the targets count as unchanged when the only change is
 // what this proposal's landed operations made (section 6 item 6), and a write nobody announced still refuses as
-// `targets_changed`. The saved record, not a guess at what a write changes, keeps this exact on any backend.
+// `targets_changed`. An order shows its saved record only while it is exactly what our PUT made of that record: a
+// later edit that kept our key (any PUT without `meta_data` keeps it) differs, so the order shows as it is and the
+// check refuses.
+const WRITTEN = new Set(['status', 'modified_at', 'paid_at', 'payment_id', 'meta_data']);
+const unwritten = o => Object.fromEntries(Object.entries(o).filter(([k]) => !WRITTEN.has(k)));
+const ourPut = (o, mark) => o.status === 'processing' && o.payment_id === mark.transaction_id
+  && isDeepStrictEqual(o.meta_data, [...(mark.before.meta_data ?? []).filter(m => m.key !== META_KEY), { key: META_KEY, value: mark.key }])
+  && isDeepStrictEqual(unwritten(o), unwritten(mark.before));
 function beforeOwn(backend, intents) {
   const of = op => new Map(intents.filter(e => e.op === op).map(e => [e.op === 'mark_paid' ? e.order_id : e.payment_id, e]));
   const captures = of('capture_payment'), marks = of('mark_paid');
   const undo = p => (captures.has(p.id) && p.status === 'captured' ? captures.get(p.id).before : p);
-  const unmark = o => (ownKey(o) !== null && marks.get(o.woo_id)?.key === ownKey(o) ? marks.get(o.woo_id).before : o);
+  const unmark = o => (marks.has(o.woo_id) && ourPut(o, marks.get(o.woo_id)) ? marks.get(o.woo_id).before : o);
   const mapReply = (reply, f) => (reply.ok ? { ...reply, body: f(reply.body) } : reply);
   return Object.freeze({ ...backend,
     fetchPayment: async id => mapReply(await backend.fetchPayment(id), undo),
