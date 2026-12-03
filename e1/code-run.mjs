@@ -4,6 +4,7 @@
 // send that tried to spend would stop at spend_ceiling_reached; the shared ledger is never opened.
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { requireThat } from '../db/benchmark/contracts.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { decide, fixedRule, pricedProposal } from './approval.mjs';
 import { openCaseClock } from './clock.mjs';
@@ -13,8 +14,16 @@ import { LOOP_CAPS } from './loop.mjs';
 import { Admission, runCase } from './run.mjs';
 import { verifyChain } from './run-log.mjs';
 import { openSimulator } from './simulator.mjs';
+import { triggerRecord } from './trigger.mjs';
 import { ist } from './tools/core.mjs';
 import { TOOLSET } from './tools/index.mjs';
+
+// The trigger record's gap at the case's frozen "now", which the policy's rupees_over_gap escalation compares with.
+function gapAt(world, now) {
+  const record = JSON.parse(triggerRecord(world, now));
+  requireThat(record.now === now, `code run: the trigger does not cross at ${now}`);
+  return record.gap_paise;
+}
 
 // What a code run logs as its system prompt: a code run has none, so this names the policy that took the turns.
 const system = name => `No model: the turns are code, the ${name} policy (e1/checklist.mjs).`;
@@ -46,7 +55,7 @@ export async function codeRun({ name, policy, id, world, key, dir: parent, caps 
       // The log is ours until closed: a throw while pricing or deciding closes it crashed, as the crash closer would.
       let status = 'crashed';
       try {
-        const priced = await pricedProposal(out.result.proposal, { backend: sim.backend });
+        const priced = await pricedProposal(out.result.proposal, { backend: sim.backend, gapPaise: gapAt(world, key.now) });
         await decide({ log: out.log, header: { ...header, run_id: out.runs.at(-1).run_id }, priced, backend: sim.backend,
           stateHash: sim.stateHash, by: fixedRule(priced) });
         status = 'proposed';

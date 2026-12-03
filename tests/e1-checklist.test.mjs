@@ -6,9 +6,11 @@ import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { checklist } from '../e1/checklist.mjs';
-import { LOOP_CAPS } from '../e1/loop.mjs';
 import { codeRun } from '../e1/code-run.mjs';
+import { LOOP_CAPS } from '../e1/loop.mjs';
+import { POLICY } from '../e1/policy.mjs';
 import { verifyChain } from '../e1/run-log.mjs';
+import { triggerRecord } from '../e1/trigger.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
 
 // Gate 4 (02-evals decision 2) on the 16 development cases, every figure from the committed keys and the graded run
@@ -61,12 +63,29 @@ test('a code run is logged and decided as a model run is, and spends nothing', (
   }
 });
 
+test('the priced proposal compares its rupees with the gap in the trigger record', () => {
+  const over = [];
+  for (const r of runs) {
+    const priced = verifyChain(readFileSync(r.path, 'utf8')).events.find(e => e.type === 'priced_proposal');
+    const gap = JSON.parse(triggerRecord(worlds.get(r.id), r.key.now)).gap_paise;
+    assert.equal(priced.gap_paise, gap, r.id);
+    const flagged = priced.recoverable_paise * 100 > gap * POLICY.rupees_over_gap_x100;
+    assert.equal(priced.flags.includes('rupees_over_gap'), flagged, r.id);
+    if (flagged) over.push(r.id);
+  }
+  assert.ok(over.length > 0, 'some development proposal prices above its gap, so the flag is exercised');
+});
+
+// The run with the most calls, cut off on its first order page and 3 calls before its end: either way the checklist
+// proposes with what it read, and the run is graded.
 test('a checklist cut off by the call cap proposes with what it read, and the run is graded', async () => {
   const most = runs.reduce((a, b) => (b.result.calls > a.result.calls ? b : a));
-  const caps = { ...LOOP_CAPS, calls: most.result.calls - 3 };
-  const r = await codeRun({ name: 'checklist', policy: checklist, id: most.id, world: worlds.get(most.id), key: most.key, dir, caps });
-  assert.equal(r.verdict.status, 'proposed', `${most.id}: ${r.verdict.reasons.join(', ')}`);
-  assert.equal(r.result.calls, caps.calls);
+  const reads = verifyChain(readFileSync(most.path, 'utf8')).events.filter(e => e.type === 'call_intent' && e.tool !== 'propose').map(e => e.tool);
+  for (const calls of [reads.indexOf('wc_list_orders') + 1, most.result.calls - 3]) {
+    const caps = { ...LOOP_CAPS, calls };
+    const r = await codeRun({ name: 'checklist', policy: checklist, id: most.id, world: worlds.get(most.id), key: most.key, dir, caps });
+    assert.equal(r.verdict.status, 'proposed', `${most.id} capped at ${calls}: ${r.verdict.reasons.join(', ')}`);
+  }
 });
 
 test('a code policy whose proposal is refused ends malformed_proposal, and the run is graded', async () => {

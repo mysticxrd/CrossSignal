@@ -8,8 +8,11 @@
 // [tool, args] calls. What the yield returns is that turn's results, one parsed envelope per call, in order; a call
 // the loop refused comes back as the loop's refusal, `{ error, note }`, with no `result`. A policy ends by yielding a
 // turn that is a lone propose call; if the loop asks again after it (propose refused the arguments), the provider
-// repeats that turn, as a model that cannot do better would, so the loop ends the run malformed_proposal.
+// repeats that turn, as a model that cannot do better would, so the loop ends the run malformed_proposal. Once the
+// loop has said no calls are left, the provider answers each later turn that reads with that same refusal itself,
+// without a send, until the policy proposes: the loop allows one more send at the cap, and a read spends it.
 import { requireThat } from '../db/benchmark/contracts.mjs';
+import { LOOP_NOTES } from './loop.mjs';
 
 // The price card of a code policy: no provider, no price. runLoop reserves and settles against it, at zero.
 export const codeCard = name => Object.freeze({ id: `code-${name}`, provider: 'code', model: `crosssignal/${name}`, contextTokens: null,
@@ -18,7 +21,7 @@ export const codeCard = name => Object.freeze({ id: `code-${name}`, provider: 'c
 export const CODE_KEY = 'code-provider-reads-no-key';
 
 export function codeProvider(card, policy) {
-  let run = null, turn = 0, last = null;
+  let run = null, turn = 0, last = null, capped = null;
   const fetchImpl = async (url, init) => {
     requireThat(url.endsWith('/chat/completions'), `code provider: unexpected request to ${url}`);
     const { messages } = JSON.parse(init.body);
@@ -28,8 +31,11 @@ export function codeProvider(card, policy) {
       step = await run.next();
     } else {
       // The results of the last turn: the tool messages after the last assistant message, in call order.
-      const last = messages.findLastIndex(m => m.role === 'assistant');
-      step = await run.next(messages.slice(last + 1).filter(m => m.role === 'tool').map(m => JSON.parse(m.content)));
+      const from = messages.findLastIndex(m => m.role === 'assistant');
+      const results = messages.slice(from + 1).filter(m => m.role === 'tool').map(m => JSON.parse(m.content));
+      capped ??= results.find(r => r.note === LOOP_NOTES.cap) ?? null;
+      step = await run.next(results);
+      while (capped && !step.done && !step.value.some(([name]) => name === 'propose')) step = await run.next(step.value.map(() => capped));
     }
     requireThat(!step.done || last !== null, 'code provider: the policy ended without a turn');
     if (!step.done) last = step.value;
