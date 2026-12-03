@@ -6,8 +6,8 @@
 
 **Blocked by:** 18b: Mark-paid lands once, keyed in the order
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Lost ack, notice: a notice that landed with its reply lost is found by its key and logged `reconciled`; the store holds one.
-- [ ] Every development case's oracle proposal executes to the end in the fixed order.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] Lost ack, notice: a notice that landed with its reply lost is found by its key and logged `reconciled`; the store holds one.
+- [x] Every development case's oracle proposal executes to the end in the fixed order.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.

@@ -117,3 +117,41 @@ test('crash after the plugin update lands: resume reconciles it by its version a
   closeProposed(log);
   assert.deepEqual(cardinality(readEvents(runLogPath(dir))), []);
 });
+
+test('a fix the simulator cannot build throws before its write is journalled, and the journal still reopens', async t => {
+  const dir = fresh(t);
+  const c = captureCase();
+  const sim = openSim(dir, { rebuild: undefined }, c);
+  await assert.rejects(sim.backend.wcUpdatePlugin(RAZORPAY_PLUGIN), /a fix needs `rebuild`/);
+  sim.close();
+  assert.equal(landedWrites(dir).length, 0);
+  const reopened = openSim(dir, {}, c);
+  onEnd(t, () => reopened.close());
+  assert.equal((await reopened.backend.wcUpdatePlugin(RAZORPAY_PLUGIN)).http, 200);
+});
+
+test('a read plan needs that the backend refuses stops the proposal before any write', async t => {
+  const dir = fresh(t);
+  const c = effectCases().find(x => x.key.effects.includes('enable_webhook'));
+  const { sim, log, proposal, events } = await approvedRun(dir, { c, proposal: c.full });
+  onEnd(t, () => { sim.close(); log.close('crashed'); });
+  let reads = 0;
+  // The approval check reads the webhook first; the plan's read after it is refused.
+  const backend = { ...sim.backend, fetchWebhook: async () => (++reads > 1 ? { ok: false, http: 503, error: { code: 'SERVER_ERROR' } } : sim.backend.fetchWebhook()) };
+  const result = await execute({ log, events: events(), proposal, backend });
+  assert.deepEqual([result.status, result.refusal], ['refused', 'read_refused']);
+  assert.equal(landedWrites(dir).length, 0);
+});
+
+test('lost ack on enabling a disabled webhook: its flag proves it landed, logged reconciled and sent once', async t => {
+  const dir = fresh(t);
+  const c = effectCases().find(x => x.key.effects.includes('enable_webhook'));
+  const { sim, log, proposal, events } = await approvedRun(dir, { c, proposal: c.full });
+  onEnd(t, () => { sim.close(); log.close('crashed'); });
+  assert.equal((await sim.backend.fetchWebhook()).body.active, false, 'the webhook is disabled when the run starts');
+  const backend = { ...sim.backend, enableWebhook: async () => { await sim.backend.enableWebhook(); throw new Error('connection reset after sending'); } };
+  assert.equal((await execute({ log, events: events(), proposal, backend })).status, 'applied');
+  const intent = events().find(e => e.type === 'op_intent' && e.op === 'enable_webhook');
+  assert.equal(events().find(e => e.type === 'op_outcome' && e.intent === intent.seq).outcome, 'reconciled');
+  assert.equal(landedWrites(dir).filter(w => w.op === 'enable_webhook').length, 1);
+});

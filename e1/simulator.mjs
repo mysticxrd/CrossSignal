@@ -62,11 +62,13 @@ const WRITES = {
   // Config writes (ticket 18c). The world can show a config change only as the fix that stops the case's cause
   // (case.mjs FIXES, F7): that fix rebuilds the case with it from the landing second. Any other plugin update or
   // rollback has no world to show it in and is refused `not_modelled`, a limit of the simulator, not the backend's.
-  // WordPress's plugin update installs the latest release.
+  // A fix is built in the check, before the write is journalled, so a fix the world cannot build refuses or throws
+  // with nothing written (state.prepareFix). WordPress's plugin update installs the latest release.
   update_plugin: {
-    check: (s, { plugin }) => (plugin !== RAZORPAY_PLUGIN ? refusal('No plugin with that file is installed', 'plugin')
-      : s.injection?.cause?.kind !== 'plugin_670' ? NOT_MODELLED
-        : s.injection.fix ? refusal('The plugin is already at its latest version') : null),
+    check: (s, { plugin, at }) => (plugin !== RAZORPAY_PLUGIN ? refusal('No plugin with that file is installed', 'plugin')
+      : s.injection?.cause?.kind !== 'plugin_670' || at < s.injection.cause.starts_at ? NOT_MODELLED
+        : s.injection.fix ? refusal('The plugin is already at its latest version')
+          : s.prepareFix({ effect: 'update_plugin', at, version: LATEST_RAZORPAY })),
     apply: (s, { plugin, at }) => {
       s.refix({ effect: 'update_plugin', at, version: LATEST_RAZORPAY });
       return { plugin, version: LATEST_RAZORPAY };
@@ -78,7 +80,7 @@ const WRITES = {
       const deploy = s.store.deploy(deploy_id, at);
       if (!deploy) return refusal('No deploy with that id', 'deploy_id');
       if (s.injection?.cause?.kind !== 'bad_deploy' || deploy.description !== s.injection.cause.deploy) return NOT_MODELLED;
-      return s.injection.fix ? refusal('That deploy is already rolled back') : null;
+      return s.injection.fix ? refusal('That deploy is already rolled back') : s.prepareFix({ effect: 'rollback_deploy', at });
     },
     apply: (s, { deploy_id, at }) => {
       s.refix({ effect: 'rollback_deploy', at });
@@ -86,11 +88,11 @@ const WRITES = {
     },
   },
   // Razorpay's webhook edit with active: true. Enabling a webhook that is already enabled, or enabled again by an
-  // earlier fix, changes nothing, as at Razorpay; on a disabled webhook it is the fix.
+  // earlier fix, changes nothing, as at Razorpay; once the case's cause has begun, it is the fix.
   enable_webhook: {
-    check: () => null,
+    check: (s, { at }) => (fixesWebhook(s, at) ? s.prepareFix({ effect: 'enable_webhook', at }) : null),
     apply: (s, { at }) => {
-      if (s.injection?.cause?.kind === 'webhook_disabled' && !s.injection.fix) s.refix({ effect: 'enable_webhook', at });
+      if (fixesWebhook(s, at)) s.refix({ effect: 'enable_webhook', at });
       return { ...s.version.webhook, active: true };
     },
   },
@@ -111,6 +113,7 @@ const WRITES = {
   },
 };
 // The writes on orders and payments: a fix rebuilds the world under them, so they are applied again over it.
+const fixesWebhook = (s, at) => s.injection?.cause?.kind === 'webhook_disabled' && !s.injection.fix && at >= s.injection.cause.starts_at;
 const ON_ORDERS = new Set(['capture_payment', 'update_order']);
 
 // Reads answer as of the case clock, because the world holds 7 hidden future days: a record created after "now"
@@ -182,11 +185,21 @@ export function openSimulator({ world, journal, clock, onJournaled, rebuild } = 
   load(world);
   // A fix rebuilds the world from its landing second and applies this run's order writes again over it. The fix
   // reaches only payments from its second on, which no earlier write can have touched, so each applies as it did.
-  state.refix = fix => {
+  // The write's check builds the fixed world (prepareFix, null: nothing refuses), so a fix that cannot be built throws
+  // before its write is journalled; the apply that follows loads it.
+  let prepared = null;
+  state.prepareFix = fix => {
     requireThat(typeof rebuild === 'function', 'simulator: a fix needs `rebuild`, the case built again with it');
     const fixed = rebuild(fix);
     requireThat(fixed.seed === seed && fixed.version.id === version.id && fixed.injection?.fix?.at === fix.at
       && worldHash(fixed) === fixed.hash, 'simulator: `rebuild` must return this case with the fix');
+    prepared = { key: canonicalJson(fix), fixed };
+    return null;
+  };
+  state.refix = fix => {
+    requireThat(prepared?.key === canonicalJson(fix), 'simulator: a fix is applied only after its check built it');
+    const { fixed } = prepared;
+    prepared = null;
     load(fixed);
     for (const { op, args } of state.orderWrites) {
       requireThat(WRITES[op].check(state, args) === null, `simulator: ${op} no longer applies once the world is fixed`);
