@@ -32,9 +32,12 @@ export class OrderBudget {
     try { const result = work(); this.db.exec('COMMIT'); return result; }
     catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
-  claim(runId, provider) {
+  // `admit` runs inside the claim's write transaction, as in reserve(): E1's admission (ticket 16) is checked
+  // atomically with the claim.
+  claim(runId, provider, admit = () => {}) {
     this.transaction(() => {
       check(!this.db.prepare('SELECT 1 FROM runs WHERE id=?').get(runId), 'budget_run_already_claimed');
+      admit();
       this.db.prepare('INSERT INTO runs VALUES (?,?)').run(runId, provider);
     });
   }
