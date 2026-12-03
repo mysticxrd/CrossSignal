@@ -14,9 +14,11 @@ import { requireThat } from '../db/benchmark/contracts.mjs';
 // over the plugin's repository as of now; ga4Daily takes { start_date, end_date } (YYYY-MM-DD, store time) and
 // answers the GA4 property's days that have begun, the day holding now cut at now. listMessages takes { from, to,
 // order_ref, email, count, skip } and answers customer messages as of now in a Razorpay-style collection.
+// Writes: capturePayment({ payment_id, amount_paise }) is Razorpay's capture; wcUpdateOrder(id, { status,
+// transaction_id, meta_data }) is WooCommerce's PUT /orders/<id>, which marks an order paid.
 export const BACKEND_METHODS = Object.freeze(['now', 'fetchPayment', 'fetchAllPayments', 'fetchOrderPayments', 'fetchAllRefunds',
   'fetchWebhook', 'fetchWebhookDeliveries', 'fetchCaptureSettings', 'wcListOrders', 'wcGetOrder', 'wcOrderNotes', 'wcSystemStatus',
-  'listDeploys', 'searchIssues', 'ga4Daily', 'listMessages', 'capturePayment']);
+  'listDeploys', 'searchIssues', 'ga4Daily', 'listMessages', 'capturePayment', 'wcUpdateOrder']);
 
 // Only the interface's methods, frozen: whoever holds a backend cannot reach the simulator's state or journal.
 export function asBackend(impl) {

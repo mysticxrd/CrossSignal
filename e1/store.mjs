@@ -19,6 +19,8 @@ const notesOf = order => [{ at: order.created_at, note: `Razorpay OrderId: ${ord
 // failed_at, as #670's cron job writes it: failed). An order the webhook never reaches keeps status pending. A
 // status the store cannot place in time is refused, so a new cause that sets one must add its time here first.
 const TIMED = { pending: 'created_at', processing: 'paid_at', failed: 'failed_at' };
+// The status names WooCommerce writes in its own "Order status changed" note.
+const LABEL = { pending: 'Pending payment', processing: 'Processing', failed: 'Failed' };
 function stateAt(order, now) {
   if (!Object.hasOwn(TIMED, order.status)) throw new Error(`store: order ${order.woo_id} has status ${order.status}, which has no time`);
   const changes = Object.entries(TIMED).filter(([, field]) => order[field] !== undefined && order[field] <= now)
@@ -95,13 +97,15 @@ export function openStore({ version, seed, orders, injection = null }) {
     const { status, modified_at } = stateAt(order, now), paid = status === 'processing';
     return {
       woo_id: order.woo_id, status, created_at: order.created_at,
-      modified_at, ...(paid && { paid_at: order.paid_at, payment_id: order.payment.id }),
+      modified_at, ...(paid && { paid_at: order.paid_at, payment_id: order.transaction_id ?? order.payment.id }),
+      ...(order.meta_data && { meta_data: structuredClone(order.meta_data) }),
       total_paise: order.total_paise, subtotal_paise: order.subtotal_paise, discount_paise: order.discount_paise,
       items: structuredClone(items.get(order.woo_id)), customer: customerFor(version, seed, order.index),
       payment_method: store.payment_method, payment_method_title: store.payment_method_title,
     };
   };
   const visible = (id, now) => (byId.get(id)?.created_at <= now ? byId.get(id) : null);
+  let nextNote = Math.max(store.first_note_id - 1, ...[...notes.values()].flat().map(n => n.id)) + 1;
 
   return {
     // GET /wc/v3/orders with after/before in site time, per_page and offset. WooCommerce sorts by date; section 3
@@ -154,6 +158,29 @@ export function openStore({ version, seed, orders, injection = null }) {
           html_url: `https://github.com/${repo}/issues/${number}`, number, title, labels: [...labels], state, comments,
           created_at: opened, updated_at, closed_at, body }));
       return { ok: true, http: 200, body: { total_count: matching.length, incomplete_results: false, items: matching.slice(skip, skip + per_page) } };
+    },
+    // PUT /wc/v3/orders/<id>, cut to the one update the executor makes (section 6 item 6): status `processing`, a
+    // `transaction_id` and `meta_data` entries. As WooCommerce does, a move to processing sets date_paid and writes
+    // its own status-change note (the echo); a meta entry replaces the order's entry with the same key, so a repeat
+    // never adds a second. `check` changes nothing; `apply` is what the simulator journals and replays.
+    checkUpdate(id, { status, transaction_id, meta_data } = {}, at) {
+      if (!visible(id, at)) return noOrder;
+      if (status !== 'processing') return invalid('status');
+      if (typeof transaction_id !== 'string' || transaction_id === '') return invalid('transaction_id');
+      if (!Array.isArray(meta_data) || !meta_data.every(m => typeof m?.key === 'string' && typeof m.value === 'string')) return invalid('meta_data');
+      return null;
+    },
+    applyUpdate(id, { transaction_id, meta_data }, at) {
+      const order = byId.get(id), was = stateAt(order, at).status;
+      if (was !== 'processing') {
+        order.paid_at = at;
+        // A paid order is no longer pending, so a later failure the world held for it (#670's cron) never comes.
+        if (order.failed_at > at) delete order.failed_at;
+        notes.get(id).push({ id: nextNote++, woo_id: id, at, note: `Order status changed from ${LABEL[was]} to Processing.` });
+      }
+      order.transaction_id = transaction_id;
+      order.meta_data = [...(order.meta_data ?? []).filter(m => !meta_data.some(n => n.key === m.key)), ...structuredClone(meta_data)];
+      return asOf(order, at);
     },
     // GET /wc/v3/system_status: each plugin at its last update by now.
     systemStatus(now) {

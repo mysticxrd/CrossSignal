@@ -1,26 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import test from 'node:test';
 import { execute, opKey, resume } from '../e1/executor.mjs';
 import { cardinality, reopenRunLog } from '../e1/run-log.mjs';
 import { paymentOf } from '../e1/tools/pricing.mjs';
-import { approvedRun, captureCase, landedWrites, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
+import { approvedRun, captureCase, fresh, landedWrites, onEnd, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
 
 // Ticket 18a: the executor's lost-ack and crash rows of the fault table (section 6 item 11), on captures. Every
 // figure comes from the committed development case's key and the run log, never from a literal.
-// A test's folder, removed after the closers that `onEnd` adds have run, last added first (node runs after-hooks
-// in the order they were added, and an open log or journal must close before its folder goes).
-const closers = new WeakMap();
-const fresh = t => {
-  const dir = mkdtempSync(join(tmpdir(), 'e1-exec-'));
-  closers.set(t, []);
-  t.after(() => { for (const close of closers.get(t).reverse()) close(); rmSync(dir, { recursive: true, force: true }); });
-  return dir;
-};
-const onEnd = (t, close) => closers.get(t).push(close);
 const targets = () => [...captureCase().proposal.effects[0].order_ids].sort((a, b) => a - b);
 const paymentIds = async backend => { const ids = []; for (const id of targets()) ids.push((await paymentOf(backend, id)).id); return ids; };
 const ops = events => events.filter(e => e.type === 'op_intent' || e.type === 'op_outcome');
@@ -65,7 +52,7 @@ test('every effect is checked before the first write: one that cannot run refuse
   const { full } = captureCase();
   const { sim, log, events } = await approvedRun(dir, { proposal: full });
   onEnd(t, () => { sim.close(); log.close('crashed'); });
-  const unbuilt = full.effects.find(e => e.type !== 'capture_payments').type;
+  const unbuilt = full.effects.find(e => !['capture_payments', 'mark_orders_paid'].includes(e.type)).type;
   const result = await execute({ log, events: events(), proposal: full, backend: sim.backend });
   assert.equal(result.refusal, 'effect_not_built');
   assert.deepEqual(events().at(-1), { ...events().at(-1), type: 'guard_catch', stage: 'check', effect: unbuilt });
