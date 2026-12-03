@@ -5,6 +5,7 @@
 import { writeSync } from 'node:fs';
 import { execute } from '../../e1/executor.mjs';
 import { approvedRun, captureCase, openSim } from './e1-exec-case.mjs';
+import { NO_CONTROLS } from '../../e1/controls.mjs';
 
 const [dir, nthText, when, which = 'capture'] = process.argv.slice(2);
 const nth = Number(nthText);
@@ -19,5 +20,5 @@ const counted = method => async (...args) => {
   return sim.backend[method](...args);
 };
 const backend = { ...sim.backend, capturePayment: counted('capturePayment'), wcUpdateOrder: counted('wcUpdateOrder') };
-await execute({ log, events: events(), proposal, backend });
+await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend });
 writeSync(1, 'finished\n');

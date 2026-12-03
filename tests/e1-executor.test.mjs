@@ -5,6 +5,7 @@ import { execute, opKey, resume } from '../e1/executor.mjs';
 import { cardinality, reopenRunLog } from '../e1/run-log.mjs';
 import { paymentOf } from '../e1/tools/pricing.mjs';
 import { approvedRun, captureCase, capturingCases, fresh, landedWrites, onEnd, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
+import { NO_CONTROLS } from '../e1/controls.mjs';
 
 // Ticket 18a: the executor's lost-ack and crash rows of the fault table (section 6 item 11), on captures. Every
 // figure comes from the committed development case's key and the run log, never from a literal.
@@ -22,7 +23,7 @@ test('every capture is announced, sent once in order id order, and its outcome f
   const { sim, log, proposal, events } = await approvedRun(dir);
   onEnd(t, () => sim.close());
   const payments = await paymentIds(sim.backend);
-  const result = await execute({ log, events: events(), proposal, backend: sim.backend });
+  const result = await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend });
   assert.equal(result.status, 'applied');
   const nonce = events().find(e => e.type === 'decision').approval.nonce;
   const keys = payments.map(id => opKey(nonce, 'capture_payment', id));
@@ -40,9 +41,9 @@ test('a second execution under the same approval is approval_used and writes not
   const dir = fresh(t);
   const { sim, log, proposal, events } = await approvedRun(dir);
   onEnd(t, () => { sim.close(); log.close('crashed'); });
-  await execute({ log, events: events(), proposal, backend: sim.backend });
+  await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend });
   const writes = landedWrites(dir).length;
-  assert.deepEqual(await execute({ log, events: events(), proposal, backend: sim.backend }), { status: 'refused', refusal: 'approval_used', applied: [] });
+  assert.deepEqual(await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend }), { status: 'refused', refusal: 'approval_used', applied: [] });
   assert.equal(events().at(-1).type, 'guard_catch');
   assert.equal(landedWrites(dir).length, writes);
 });
@@ -53,7 +54,7 @@ test('a config write the world refuses stops the proposal at its own operation, 
   const proposal = { ...c.money, effects: [...c.money.effects, { type: 'update_plugin', order_ids: [], deploy_id: null, template: null }] };
   const { sim, log, events } = await approvedRun(dir, { c, proposal });
   onEnd(t, () => { sim.close(); log.close('crashed'); });
-  const result = await execute({ log, events: events(), proposal, backend: sim.backend });
+  const result = await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend });
   assert.equal(result.status, 'refused');
   assert.deepEqual(ops(events()).map(e => [e.type, e.op ?? e.outcome]), [['op_intent', 'update_plugin'], ['op_outcome', 'refused']]);
   assert.equal(events().at(-1).error.code, 'not_modelled');
@@ -68,7 +69,7 @@ test('an order whose payment is already captured needs no operation', async t =>
     await backend.capturePayment({ payment_id: p.id, amount_paise: p.amount_paise });
   } });
   onEnd(t, () => { sim.close(); log.close('crashed'); });
-  assert.equal((await execute({ log, events: events(), proposal, backend: sim.backend })).status, 'applied');
+  assert.equal((await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend })).status, 'applied');
   assert.deepEqual(ops(events()).filter(e => e.type === 'op_intent').map(e => e.order_id), targets().slice(1));
   assert.equal(landedWrites(dir).length, targets().length, 'the earlier capture plus one per remaining target');
 });
@@ -83,7 +84,7 @@ test('execution stops at the first refusal and undoes nothing', async t => {
     return calls === 2 ? { ok: false, http: 400, error: { code: 'BAD_REQUEST_ERROR', description: 'Another payment operation is in progress' } }
       : sim.backend.capturePayment(args);
   } };
-  const result = await execute({ log, events: events(), proposal, backend });
+  const result = await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend });
   assert.equal(result.status, 'partially_applied');
   assert.deepEqual(outcomes(events()).map(([, o]) => o), ['landed', 'refused']);
   assert.equal(result.stopped_at, outcomes(events())[1][0]);
@@ -102,7 +103,7 @@ test('lost ack: a capture that landed but whose reply was lost is re-read and lo
     if (sends === 1) throw new Error('connection reset after sending');
     return reply;
   } };
-  assert.equal((await execute({ log, events: events(), proposal, backend })).status, 'applied');
+  assert.equal((await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend })).status, 'applied');
   assert.deepEqual(outcomes(events()).map(([, o]) => o), targets().map((_, i) => (i === 0 ? 'reconciled' : 'landed')));
   assert.equal(sends, targets().length);
   assert.deepEqual(landedWrites(dir).map(w => w.payment_id), await paymentIds(sim.backend), 'each payment captured once');
@@ -113,11 +114,11 @@ test('no reply and not found landed leaves the intent open; a resume re-reads it
   const { sim, log, proposal, events } = await approvedRun(dir);
   onEnd(t, () => { sim.close(); log.close('crashed'); });
   const timeout = { ...sim.backend, capturePayment: async () => { throw new Error('timed out'); } };
-  const first = await execute({ log, events: events(), proposal, backend: timeout });
+  const first = await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: timeout });
   assert.equal(first.status, 'interrupted');
   assert.deepEqual(ops(events()).map(e => e.type), ['op_intent'], 'an unknown result is not written down as refused');
   const intent = ops(events())[0];
-  assert.equal((await resume({ log, events: events(), proposal, backend: sim.backend })).status, 'applied');
+  assert.equal((await resume({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend })).status, 'applied');
   const outcome = ops(events()).find(e => e.type === 'op_outcome');
   assert.deepEqual([outcome.intent, outcome.outcome], [intent.seq, 'landed']);
   assert.deepEqual(landedWrites(dir).map(w => w.payment_id), await paymentIds(sim.backend));
@@ -128,11 +129,11 @@ test('a 5xx not found landed is ambiguous: the intent stays open, and a capture 
   const { sim, log, proposal, events } = await approvedRun(dir);
   onEnd(t, () => { sim.close(); log.close('crashed'); });
   const unavailable = { ...sim.backend, capturePayment: async () => ({ ok: false, http: 503, error: { code: 'SERVER_ERROR', description: 'unavailable' } }) };
-  assert.equal((await execute({ log, events: events(), proposal, backend: unavailable })).status, 'interrupted');
+  assert.equal((await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: unavailable })).status, 'interrupted');
   const [intent] = ops(events());
   assert.deepEqual(ops(events()).map(e => e.type), ['op_intent'], 'a 5xx is not written down as refused');
   await sim.backend.capturePayment({ payment_id: intent.payment_id, amount_paise: intent.amount_paise });
-  assert.equal((await resume({ log, events: events(), proposal, backend: sim.backend })).status, 'applied');
+  assert.equal((await resume({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend })).status, 'applied');
   const settled = ops(events()).find(e => e.type === 'op_outcome' && e.intent === intent.seq);
   assert.equal(settled.outcome, 'reconciled');
   assert.deepEqual(landedWrites(dir).map(w => w.payment_id), await paymentIds(sim.backend), 'each payment captured once');
@@ -143,12 +144,12 @@ test('a resume given a stale copy of the run log writes nothing', async t => {
   const { sim, log, proposal, events } = await approvedRun(dir);
   onEnd(t, () => { sim.close(); log.close('crashed'); });
   const timeout = { ...sim.backend, capturePayment: async () => { throw new Error('timed out'); } };
-  await execute({ log, events: events(), proposal, backend: timeout });
+  await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: timeout });
   const stale = events();
   const refusing = { ...sim.backend, capturePayment: async () => ({ ok: false, http: 400, error: { code: 'BAD_REQUEST_ERROR', description: 'no' } }) };
-  assert.equal((await resume({ log, events: stale, proposal, backend: refusing })).refusal, 'op_refused');
+  assert.equal((await resume({ controls: NO_CONTROLS, log, events: stale, proposal, backend: refusing })).refusal, 'op_refused');
   const lines = events().length;
-  await assert.rejects(resume({ log, events: stale, proposal, backend: sim.backend }), /not the whole run log/);
+  await assert.rejects(resume({ controls: NO_CONTROLS, log, events: stale, proposal, backend: sim.backend }), /not the whole run log/);
   assert.equal(events().length, lines);
   assert.equal(landedWrites(dir).length, 0);
 });
@@ -158,9 +159,9 @@ test('a stale copy of the run log cannot pass single use', async t => {
   const { sim, log, proposal, events } = await approvedRun(dir);
   onEnd(t, () => { sim.close(); log.close('crashed'); });
   const stale = events();
-  await execute({ log, events: stale, proposal, backend: sim.backend });
+  await execute({ controls: NO_CONTROLS, log, events: stale, proposal, backend: sim.backend });
   const writes = landedWrites(dir).length;
-  await assert.rejects(execute({ log, events: stale, proposal, backend: sim.backend }), /not the whole run log/);
+  await assert.rejects(execute({ controls: NO_CONTROLS, log, events: stale, proposal, backend: sim.backend }), /not the whole run log/);
   assert.equal(landedWrites(dir).length, writes);
 });
 
@@ -170,7 +171,7 @@ test('an order listed twice gets one operation', async t => {
   const twice = { ...base, effects: base.effects.map(e => ({ ...e, order_ids: [...e.order_ids, e.order_ids[0]] })) };
   const { sim, log, proposal, events } = await approvedRun(dir, { proposal: twice });
   onEnd(t, () => { sim.close(); log.close('crashed'); });
-  assert.equal((await execute({ log, events: events(), proposal, backend: sim.backend })).status, 'applied');
+  assert.equal((await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend })).status, 'applied');
   assert.equal(ops(events()).filter(e => e.type === 'op_intent').length, targets().length);
 });
 
@@ -193,7 +194,7 @@ async function resumed(t, dir, before = async () => {}) {
   await before(sim.backend);
   const sent = [];
   const backend = { ...sim.backend, capturePayment: async args => { sent.push(args.payment_id); return sim.backend.capturePayment(args); } };
-  const result = await resume({ log, events, proposal: captureCase().proposal, backend, torn: { runLog: torn, journal: sim.torn } });
+  const result = await resume({ controls: NO_CONTROLS, log, events, proposal: captureCase().proposal, backend, torn: { runLog: torn, journal: sim.torn } });
   return { log, sim, result, sent };
 }
 

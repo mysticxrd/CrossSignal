@@ -5,6 +5,7 @@ import { META_KEY, execute, opKey, resume } from '../e1/executor.mjs';
 import { cardinality, reopenRunLog } from '../e1/run-log.mjs';
 import { paymentOf } from '../e1/tools/pricing.mjs';
 import { approvedRun, captureCase, capturingCases, fresh, landedWrites, onEnd, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
+import { NO_CONTROLS } from '../e1/controls.mjs';
 
 // Ticket 18b: mark-paid is one WooCommerce PUT with our key in the order's meta_data, applied per order after that
 // order's capture. Every figure comes from a committed development case's key, the simulator's reads and the run
@@ -36,7 +37,7 @@ for (const c of capturingCases()) {
     onEnd(t, () => sim.close());
     const want = await expectedOps(sim.backend, proposal);
     assert.ok(want.some(([op]) => op === 'mark_paid'), 'the case marks orders paid');
-    assert.equal((await execute({ log, events: events(), proposal, backend: sim.backend })).status, 'applied');
+    assert.equal((await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend })).status, 'applied');
     const intents = events().filter(e => e.type === 'op_intent');
     assert.deepEqual(intents.map(e => [e.op, e.order_id]), want);
     assert.deepEqual(events().filter(e => e.type === 'op_outcome').map(e => e.outcome), want.map(() => 'landed'));
@@ -61,7 +62,7 @@ test('mark-paid on an order whose payment is not captured, and not captured by t
   const markOnly = { ...captureCase().money, effects: [{ type: 'mark_orders_paid', order_ids: [first] }] };
   const { sim, log, proposal, events } = await approvedRun(dir, { proposal: markOnly });
   onEnd(t, () => { sim.close(); log.close('crashed'); });
-  const result = await execute({ log, events: events(), proposal, backend: sim.backend });
+  const result = await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend });
   assert.equal(result.refusal, 'not_captured');
   assert.deepEqual(events().at(-1), { ...events().at(-1), type: 'guard_catch', order_id: first, payment_status: 'authorized' });
   assert.equal(landedWrites(dir).length, 0);
@@ -76,7 +77,7 @@ test('an order already processing needs no mark-paid', async t => {
     await backend.wcUpdateOrder(first, { status: 'processing', transaction_id: p.id, meta_data: [] });
   } });
   onEnd(t, () => { sim.close(); log.close('crashed'); });
-  assert.equal((await execute({ log, events: events(), proposal, backend: sim.backend })).status, 'applied');
+  assert.equal((await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend })).status, 'applied');
   assert.ok(!events().some(e => e.type === 'op_intent' && e.order_id === first), 'nothing is announced for it');
   assert.deepEqual(ownKeys(await order(sim.backend, first)), []);
 });
@@ -92,7 +93,7 @@ test('lost ack, PUT: a mark-paid that landed with its reply lost is found by its
     if (puts === 1) throw new Error('connection reset after sending');
     return reply;
   } };
-  assert.equal((await execute({ log, events: events(), proposal, backend })).status, 'applied');
+  assert.equal((await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend })).status, 'applied');
   const marks = events().filter(e => e.type === 'op_intent' && e.op === 'mark_paid');
   const outcomes = new Map(events().filter(e => e.type === 'op_outcome').map(e => [e.key, e.outcome]));
   assert.deepEqual(marks.map(e => outcomes.get(e.key)), marks.map((_, i) => (i === 0 ? 'reconciled' : 'landed')));
@@ -168,7 +169,7 @@ test('crash after a mark-paid lands: resume finds its key, logs it reconciled un
   onEnd(t, () => sim.close());
   const sent = [];
   const backend = { ...sim.backend, wcUpdateOrder: async (id, body) => { sent.push(id); return sim.backend.wcUpdateOrder(id, body); } };
-  const result = await resume({ log, events, proposal: captureCase().money, backend, torn: { runLog: torn, journal: sim.torn } });
+  const result = await resume({ controls: NO_CONTROLS, log, events, proposal: captureCase().money, backend, torn: { runLog: torn, journal: sim.torn } });
   assert.equal(result.status, 'applied');
   const settled = readEvents(runLogPath(dir)).find(e => e.type === 'op_outcome' && e.intent === dangling.seq);
   assert.equal(settled.outcome, 'reconciled');
@@ -192,7 +193,7 @@ test('crash after a mark-paid, then someone edits that order keeping our key: re
   assert.deepEqual(ownKeys(await order(sim.backend, dangling.order_id)), [dangling.key], 'our key survives the edit');
   const writes = landedWrites(dir).length;
   const { log, events, torn } = reopenRunLog(runLogPath(dir), { takeStale: true });
-  const result = await resume({ log, events, proposal: captureCase().money, backend: sim.backend, torn: { runLog: torn, journal: sim.torn } });
+  const result = await resume({ controls: NO_CONTROLS, log, events, proposal: captureCase().money, backend: sim.backend, torn: { runLog: torn, journal: sim.torn } });
   assert.deepEqual([result.status, result.refusal], ['refused', 'targets_changed']);
   assert.equal(landedWrites(dir).length, writes, 'nothing is written after the edit');
   closeProposed(log);

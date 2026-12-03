@@ -8,6 +8,7 @@ import { requireThat } from '../db/benchmark/contracts.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { decide, fixedRule, pricedProposal } from './approval.mjs';
 import { openCaseClock } from './clock.mjs';
+import { NO_CONTROLS } from './controls.mjs';
 import { CODE_KEY, codeCard, codeProvider } from './code-provider.mjs';
 import { grade } from './grader/grade.mjs';
 import { LOOP_CAPS } from './loop.mjs';
@@ -56,7 +57,7 @@ export async function codeRun({ name, policy, id, world, key, dir: parent, caps 
       let status = 'crashed';
       try {
         const priced = await pricedProposal(out.result.proposal, { backend: sim.backend, gapPaise: gapAt(world, key.now) });
-        await decide({ log: out.log, header: { ...header, run_id: out.runs.at(-1).run_id }, priced, backend: sim.backend,
+        await decide({ log: out.log, header: { ...header, run_id: out.runs.at(-1).run_id }, priced, backend: sim.backend, controls: NO_CONTROLS,
           stateHash: sim.stateHash, by: fixedRule(priced) });
         status = 'proposed';
       } finally {

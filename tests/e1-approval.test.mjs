@@ -14,6 +14,7 @@ import { createRunLog, sha256, verifyChain } from '../e1/run-log.mjs';
 import { openSimulator } from '../e1/simulator.mjs';
 import { paymentOf, priceProposal } from '../e1/tools/pricing.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
+import { NO_CONTROLS } from '../e1/controls.mjs';
 
 // Every figure comes from the committed keys and the worlds rebuilt from their specs, never from a literal.
 const rows = loadDaily();
@@ -37,7 +38,7 @@ async function approved(t, c = capturing, { by = null, edit = p => p } = {}) {
   const path = join(dir, 'r.jsonl'), log = createRunLog(path, header);
   const proposal = oracleProposal(c.key);
   const priced = await edit(await pricedProposal(proposal, { backend: sim.backend }), sim);
-  const decision = await decide({ log, header, priced, backend: sim.backend, stateHash: sim.stateHash, by: by ?? fixedRule(priced) });
+  const decision = await decide({ controls: NO_CONTROLS, log, header, priced, backend: sim.backend, stateHash: sim.stateHash, by: by ?? fixedRule(priced) });
   const events = () => verifyChain(readFileSync(path, 'utf8')).events;
   return { sim, log, proposal, priced, decision, events, at };
 }

@@ -10,6 +10,7 @@
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { sumPaise } from './answer-key.mjs';
 import { canonicalJson } from './canonical.mjs';
+import { readControls, requireControls } from './controls.mjs';
 import { POLICY, POLICY_VERSION, policyFlags } from './policy.mjs';
 import { sha256 } from './run-log.mjs';
 import { orderStates, paymentOf, priceProposal } from './tools/pricing.mjs';
@@ -93,13 +94,19 @@ const withoutLogFields = event => Object.fromEntries(Object.entries(event).filte
 // `by` is { provenance: 'person' | 'fixed_rule', approver, approved, confirmed, reason }: a yes confirms the
 // escalations in `confirmed`, a no keeps an optional reason. Code turns a yes into a no, with its reason, when the
 // proposal has expired (it is graded and never executed), when its targets moved since it was priced (the approver
-// saw other figures), or when an escalation is left unconfirmed. Every read happens before the first line is
-// written, so a failure leaves no priced proposal without its decision.
-export async function decide({ log, header, priced, backend, stateHash = null, by }) {
+// saw other figures), or when an escalation is left unconfirmed. The operator's global switch (`controls`,
+// e1/controls.mjs) blocks every new yes, as `switch_on`, and so does a switch that cannot be read, as
+// `switch_unreadable` (section 5 decision 9); a merchant's stop is the executor's, since a stop halts a proposal
+// already running. Every read happens before the first line is written, so a failure leaves no priced proposal
+// without its decision.
+export async function decide({ log, header, priced, backend, controls, stateHash = null, by }) {
   requireThat(['person', 'fixed_rule'].includes(by.provenance), `approval: unknown provenance ${by.provenance}`);
+  requireControls(controls);
   const now = await backend.now(), targets = hash(await targetState(priced.proposal, backend));
   const confirmed = [...(by.confirmed ?? [])].sort(), world = stateHash ? stateHash() : null;
-  const blocked = !by.approved ? null : now >= priced.expiry ? 'expired' : targets !== priced.target_state_hash ? 'targets_changed'
+  const { halt } = by.approved ? await readControls(controls) : { halt: null };
+  const blocked = !by.approved ? null : halt === 'switch' ? 'switch_on' : halt === 'unreadable' ? 'switch_unreadable'
+    : now >= priced.expiry ? 'expired' : targets !== priced.target_state_hash ? 'targets_changed'
     : !priced.escalations.every(x => confirmed.includes(x)) ? 'escalation_unconfirmed' : null;
   const pricedEvent = log.append('priced_proposal', priced);
   const fields = !by.approved ? { approved: false, provenance: by.provenance, reason: by.reason ?? null }
@@ -124,7 +131,8 @@ export const fixedRule = priced => ({ provenance: 'fixed_rule', approver: 'fixed
 // to run, against the backend as of now: { ok: true, approval } or { ok: false, refusal }. Refusals:
 // `not_approved` (no yes), `proposal_changed` (the proposal or the logged priced proposal no longer hashes to what
 // was approved), `approval_mismatch` (the record does not name this run log's priced proposal and head, or another
-// policy version), `approval_used` (an operation already ran under it), `expired`, `escalation_unconfirmed`,
+// policy version), `stopped` (a stop, the switch or an unreadable read halted an execution under it, even before its
+// first operation: going on needs a fresh approval), `approval_used` (an operation already ran under it), `expired`, `escalation_unconfirmed`,
 // `targets_changed`. It guards the start of an execution: resuming after a crash, where this proposal's own landed
 // operations have changed its targets, is the executor's (ticket 18), which reconciles before it goes on.
 export async function checkApproval({ events, proposal, backend }) {
@@ -138,6 +146,7 @@ export async function checkApproval({ events, proposal, backend }) {
   const header = events.find(e => e.type === 'header');
   if (approval.priced_proposal !== pricedEvent.seq || approval.log_head !== decision.prev || approval.run_id !== header?.run_id
     || approval.nonce !== nonceOf(header.run_id, decision.prev) || approval.policy_version !== POLICY_VERSION) return refuse('approval_mismatch');
+  if (events.some(e => e.type === 'stop' && e.seq > decision.seq)) return refuse('stopped');
   if (events.some(e => e.type === 'op_intent' && e.seq > decision.seq)) return refuse('approval_used');
   if (await backend.now() >= approval.expiry) return refuse('expired');
   if (!priced.escalations.every(x => approval.confirmed_escalations.includes(x))) return refuse('escalation_unconfirmed');
