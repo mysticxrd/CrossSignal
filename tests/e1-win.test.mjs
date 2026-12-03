@@ -67,10 +67,10 @@ test('a candidate passing every case beats the checklist by its failures alone',
 });
 
 test('a window unit passes only when every no-cause case in it passes, so a second failure there costs nothing more', () => {
-  const runs = all.checklist, ids = noCause(runs).filter(r => r.verdict.pass);
-  const shared = ids.find(a => ids.some(b => b !== a && windowOf(b.key) === windowOf(a.key)));
+  const runs = all.checklist, passing = noCause(runs).filter(r => r.verdict.pass);
+  const shared = passing.find(a => passing.some(b => b !== a && windowOf(b.key) === windowOf(a.key)));
   assert.ok(shared, 'two passing no-cause cases share a window');
-  const partner = ids.find(b => b !== shared && windowOf(b.key) === windowOf(shared.key));
+  const partner = passing.find(b => b !== shared && windowOf(b.key) === windowOf(shared.key));
   const passesOf = candidate => {
     const { perCase, perWindow } = win({ candidate, checklist: runs, floors });
     return [perCase.passes, perWindow.passes];

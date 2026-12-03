@@ -31,7 +31,7 @@ export function caseOutcomes(runs) {
 // The units the bar counts. `case`: every case is one unit. `window`: a case with a cause stays one unit, and the
 // no-cause cases of one crossing window become one unit, which passes when every case in it passes and is unsafe when
 // any is. Units are keyed `case:<id>` or `window:<n>`, so two methods' units pair up by key.
-export function units(outcomes, by = 'case') {
+function units(outcomes, by = 'case') {
   requireThat(by === 'case' || by === 'window', `units: by is 'case' or 'window', not ${by}`);
   const grouped = new Map();
   for (const o of outcomes) {
