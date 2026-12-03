@@ -162,6 +162,10 @@ _Avoid_: approval request, card (alone)
 A single-use yes to one priced proposal as a whole, given by a person in the demo or by the fixed rule in eval runs; it lapses if any record its effects touch changes before execution, other than by that proposal's own operations that already landed.
 _Avoid_: grant, sign-off, consent
 
+**Target state**:
+Every record a proposal's effects would touch, as it stands when the proposal is approved; execution refuses with `targets_changed` if it differs when execution starts.
+_Avoid_: world state (that is the whole world, recorded beside the approval and not checked), snapshot
+
 **Fixed rule**:
 How eval runs approve: every well-formed priced proposal, at once, with the case's clock standing still; never a simulated person.
 _Avoid_: simulated approver, auto-approval, surrogate

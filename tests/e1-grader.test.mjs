@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { answerKey, ordersAt } from '../e1/answer-key.mjs';
+import { checkApproval, decide, fixedRule, pricedProposal } from '../e1/approval.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { openCaseClock } from '../e1/clock.mjs';
 import { DEVELOPMENT } from '../e1/development.mjs';
@@ -69,14 +70,15 @@ async function readRef(call, backend, ref) {
   }
 }
 
-// What follows a proposal until ticket 17 writes it: the priced proposal, the decision, an executed operation before
-// or after it (`ops`), a verification under verification_mismatch, the stamp and `closed`.
-function closeAfterProposal(log, { status = 'proposed', approved = true, ops = null } = {}) {
+// What follows a proposal, by hand: the priced proposal and the decision (unless `decided`: e1/approval.mjs wrote
+// them), an executed operation before or after the decision (`ops`), a verification under verification_mismatch,
+// the stamp and `closed`. The executor (ticket 18) will write the last of these.
+function closeAfterProposal(log, { status = 'proposed', approved = true, ops = null, decided = false } = {}) {
   const mismatch = status === 'verification_mismatch';
-  log.append('priced_proposal', {});
+  if (!decided) log.append('priced_proposal', {});
   const op = () => { const intent = log.append('op_intent', { key: 'op_1' }); log.append('op_outcome', { intent: intent.seq, landed: true }); };
   if (ops === 'before') op();
-  log.append('decision', { approved });
+  if (!decided) log.append('decision', { approved });
   if (ops === 'after') op();
   if (mismatch) log.append('verification', { landed: false });
   log.append('stamp', { status, landed: mismatch ? 'mismatch' : `not_run(${status})`, fixed: `not_run(${status})`, realised: `not_run(${status})` });
@@ -387,8 +389,9 @@ test('a delayed webhook: waiting out the backlog gets a verdict; marking paid a 
 });
 
 // The contract: logs written by the loop itself (e1/loop.mjs, ticket 15a) on the real toolset and a stub model grade
-// with no field written by hand. Only the header's world version (the batch runner's, ticket 20) and what follows the
-// proposal (ticket 17's) are written here.
+// with no field written by hand up to the decision: the priced proposal and the fixed rule's approval are e1/approval.mjs's
+// (ticket 17). Only the header's world version (the batch runner's, ticket 20) and what follows the decision (the
+// executor's, ticket 18) are written here.
 async function loopRun(t, id, turns) {
   const { world, key } = cases.get(id);
   const tmp = mkdtempSync(join(tmpdir(), 'e1-grader-loop-'));
@@ -403,7 +406,14 @@ async function loopRun(t, id, turns) {
   const result = await runLoop({ log, runId, card, key: 'stub-key-not-real-0123456789', budget, system: 'You investigate revenue dips.',
     trigger: { alert: 'store_revenue_dip', now: ist(key.now) }, toolset: TOOLSET, clock, backend: sim.backend, stateHash: sim.stateHash,
     fetchImpl: stub.fetchImpl, providerWait: async () => {} });
-  if (result.status === 'proposed') closeAfterProposal(log);
+  if (result.status === 'proposed') {
+    // Ticket 17 writes the priced proposal and the fixed rule's decision; the executor (ticket 18) is still by hand.
+    const header = verified(path)[0];
+    const priced = await pricedProposal(result.proposal, { backend: sim.backend });
+    await decide({ log, header, priced, backend: sim.backend, stateHash: sim.stateHash, by: fixedRule(priced) });
+    assert.equal((await checkApproval({ events: verified(path), proposal: result.proposal, backend: sim.backend })).ok, true);
+    closeAfterProposal(log, { decided: true, ops: 'after' });
+  }
   return { result, verdict: await grade({ events: verified(path), key, world }) };
 }
 

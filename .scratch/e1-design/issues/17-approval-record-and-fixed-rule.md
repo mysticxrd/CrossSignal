@@ -4,9 +4,9 @@
 
 **Blocked by:** 11: `propose`: schema, kind of action, rupees; 14: The run log: chain, lock, cardinality
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A changed proposal hash refuses execution.
-- [ ] A second use is `approval_used`.
-- [ ] Changed targets give `targets_changed`.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] A changed proposal hash refuses execution.
+- [x] A second use is `approval_used`.
+- [x] Changed targets give `targets_changed`.
+- [x] `npm test` and `npm run lint` pass.
