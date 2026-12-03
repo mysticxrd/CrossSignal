@@ -5,6 +5,7 @@
 // never refused. A recorded proposal answers its kind of action and its rupees, priced by code (pricing.mjs); the loop
 // ends the run there and sends that result to no model.
 import { requireThat } from '../../db/benchmark/contracts.mjs';
+import { TEMPLATES } from '../backend.mjs';
 import { CAUSE_KINDS } from '../case.mjs';
 import { WINDOW, badRequest, defineTool, fail, ist, note, notFoundError, ok } from './core.mjs';
 import { EFFECT_TYPES, ORDER_EFFECTS, kindOfAction, orderStates, priceEffects } from './pricing.mjs';
@@ -17,7 +18,7 @@ const nullable = schema => ({ anyOf: [schema, { type: 'null' }] });
 export const CAUSE_NAMES = Object.freeze(['none', 'plugin_670', 'late_authorization', 'webhook_disabled', 'webhook_delayed',
   'upi_outage', 'traffic_drop', 'bad_deploy']);
 requireThat(CAUSE_KINDS.every(kind => CAUSE_NAMES.includes(kind)), 'propose: a cause the world injects has no name');
-export const TEMPLATES = Object.freeze(['order_confirmed', 'payment_retry', 'refund_on_its_way']);
+export { TEMPLATES };
 // Records cited as a tool shows them: Razorpay and message ids as they are, the store's numbers with their source,
 // and GA4 days, as the answer key's decisive evidence names them.
 export const REF = '^((pay|order|rfnd|evt|msg)_[0-9A-Za-z]{14}|(order|issue):[0-9]{1,9}|deploy:[0-9]{1,12}|ga4:[0-9]{4}-[0-9]{2}-[0-9]{2})$';

@@ -20,7 +20,7 @@ const load = c => {
   delete spec.from;
   const full = oracleProposal(c.key);
   const cut = types => ({ ...full, effects: full.effects.filter(e => types.includes(e.type)) });
-  loaded.set(c.id, { id: c.id, key: c.key, world: buildCase(spec), full,
+  loaded.set(c.id, { id: c.id, key: c.key, world: buildCase(spec), rebuild: fix => buildCase({ ...spec, fix }), full,
     proposal: cut(['capture_payments']), money: cut(['capture_payments', 'mark_orders_paid']) });
   return loaded.get(c.id);
 };
@@ -28,6 +28,8 @@ const capturing = () => JSON.parse(readFileSync(keysPath, 'utf8')).cases.filter(
 export const captureCase = () => load(capturing().find(x => x.key.recoverable_orders.length >= 3));
 // Every committed development case whose answer captures.
 export const capturingCases = () => capturing().map(load);
+// Every committed development case whose answer has at least one effect.
+export const effectCases = () => JSON.parse(readFileSync(keysPath, 'utf8')).cases.filter(x => x.key.effects.length > 0).map(load);
 
 // A test's folder, removed after the closers that `onEnd` adds have run, last added first (node runs after-hooks
 // in the order they were added, and an open log or journal must close before its folder goes).
@@ -42,7 +44,7 @@ export const onEnd = (t, close) => closers.get(t).push(close);
 
 export const runLogPath = dir => join(dir, 'r_exec.jsonl');
 export const openSim = (dir, extra = {}, c = captureCase()) =>
-  openSimulator({ world: c.world, journal: journalPathFor(runLogPath(dir)), clock: () => c.key.now, ...extra });
+  openSimulator({ world: c.world, journal: journalPathFor(runLogPath(dir)), clock: () => c.key.now, rebuild: c.rebuild, ...extra });
 export const readEvents = path => verifyChain(readFileSync(path, 'utf8')).events;
 // The simulator journal's landed writes: a capture as { op, payment_id }, an order update as { op, order_id }.
 export const landedWrites = dir => readFileSync(journalPathFor(runLogPath(dir)), 'utf8').trimEnd().split('\n')

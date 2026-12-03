@@ -141,6 +141,8 @@ export function openStore({ version, seed, orders, injection = null }) {
       const done = deploys.filter(d => d.at <= now);
       return { ok: true, http: 200, body: done.slice(skip, skip + per_page).map(d => ({ ...d, creator: store.deployer })) };
     },
+    // One deploy by id as of now, or null: what a rollback names.
+    deploy: (id, now) => deploys.find(d => d.id === id && d.at <= now) ?? null,
     // GET /search/issues for the plugin's repository with per_page and an offset in place of page: issues opened by
     // now, each as of now (its state, comment count and last change), oldest first in place of best match (section 3
     // item 10). total_count counts only what exists as of now.
