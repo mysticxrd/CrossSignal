@@ -7,8 +7,10 @@ import { seededRandom } from './world.mjs';
 // The two-sided 95% normal quantile, to full double precision.
 export const Z95 = 1.959963984540054;
 
-// P(X >= k) and P(X <= k) for X ~ Binomial(n, 1/2), from one row of Pascal's triangle (exact in doubles while n <= 1000).
+// P(X >= k) and P(X <= k) for X ~ Binomial(n, 1/2), from one row of Pascal's triangle. Every entry is exact in
+// doubles while n <= 56; past that the tails are close but rounded, so the test refuses them (the reveal has 28 cases).
 function halfBinomialTails(n, k) {
+  requireThat(n <= 56, `mcnemarExact: ${n} discordant cases is past the exact range`);
   let row = [1];
   for (let i = 0; i < n; i++) row = [1, ...row.slice(1).map((v, j) => v + row[j]), 1];
   const total = 2 ** n;
@@ -44,6 +46,7 @@ export function wilson(k, n, z = Z95) {
 // patterns are drawn from a fixed seed and p = (hits + 1) / (draws + 1), so a drawn p is never 0.
 export function signFlip(d, { enumerateUpTo = 20, draws = 100_000, seed = 'e1-sign-flip' } = {}) {
   requireThat(d.every(Number.isFinite), 'signFlip: every difference is a finite number');
+  requireThat(Number.isInteger(enumerateUpTo) && enumerateUpTo <= 30, 'signFlip: enumerateUpTo is at most 30 (a 32-bit mask)');
   const nonzero = d.filter(x => x !== 0).map(Math.abs);
   const observed = d.reduce((a, b) => a + b, 0);
   const m = nonzero.length;
