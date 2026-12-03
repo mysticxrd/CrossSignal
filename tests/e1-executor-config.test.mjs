@@ -5,6 +5,7 @@ import { execute, opKey, resume } from '../e1/executor.mjs';
 import { RAZORPAY_PLUGIN } from '../e1/backend.mjs';
 import { cardinality, reopenRunLog } from '../e1/run-log.mjs';
 import { approvedRun, captureCase, effectCases, fresh, landedWrites, onEnd, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
+import { NO_CONTROLS } from '../e1/controls.mjs';
 
 // Ticket 18c: the config writes (plugin, deploy, webhook) and customer notices, in the fixed order, each reconciled
 // by a re-read. Every figure comes from a committed development case's key, the simulator's reads and the run log.
@@ -23,7 +24,7 @@ for (const c of effectCases()) {
     const { sim, log, proposal, events } = await approvedRun(dir, { c, proposal: c.full });
     onEnd(t, () => sim.close());
     const before = { plugin: await pluginVersion(sim.backend), deploy: await latestDeploy(sim.backend) };
-    assert.equal((await execute({ log, events: events(), proposal, backend: sim.backend })).status, 'applied');
+    assert.equal((await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend })).status, 'applied');
     const intents = events().filter(e => e.type === 'op_intent');
     const ranks = intents.map(e => RANK[e.op]);
     assert.deepEqual(ranks, [...ranks].sort((a, b) => a - b), 'config, then webhook, then orders, then notices');
@@ -56,7 +57,7 @@ test('lost ack on a notice: found by its key and logged reconciled, and the stor
     lost = true;
     throw new Error('connection reset after sending');
   } };
-  assert.equal((await execute({ log, events: events(), proposal, backend })).status, 'applied');
+  assert.equal((await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend })).status, 'applied');
   const intent = events().find(e => e.type === 'op_intent' && e.order_id === first);
   const outcome = events().find(e => e.type === 'op_outcome' && e.intent === intent.seq);
   assert.deepEqual([outcome.outcome, outcome.http], ['reconciled', null]);
@@ -84,7 +85,7 @@ test('a config write is journalled: a reopened simulator shows the fix and the s
   const { sim, log, proposal, events } = await approvedRun(dir, { c, proposal: c.full });
   onEnd(t, () => log.close('crashed'));
   assert.ok(c.key.effects.includes('update_plugin'), 'the case updates the plugin');
-  await execute({ log, events: events(), proposal, backend: sim.backend });
+  await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend });
   const after = { hash: sim.stateHash(), plugin: await pluginVersion(sim.backend) };
   sim.close();
   const reopened = openSim(dir, {}, c);
@@ -107,7 +108,7 @@ test('crash after the plugin update lands: resume reconciles it by its version a
   onEnd(t, () => sim.close());
   const sent = [];
   const backend = { ...sim.backend, wcUpdatePlugin: async plugin => { sent.push(plugin); return sim.backend.wcUpdatePlugin(plugin); } };
-  const result = await resume({ log, events, proposal: captureCase().full, backend, torn: { runLog: torn, journal: sim.torn } });
+  const result = await resume({ controls: NO_CONTROLS, log, events, proposal: captureCase().full, backend, torn: { runLog: torn, journal: sim.torn } });
   assert.equal(result.status, 'applied');
   assert.deepEqual(sent, [], 'the landed update is never sent again');
   assert.equal(readEvents(runLogPath(dir)).find(e => e.type === 'op_outcome' && e.intent === dangling.seq).outcome, 'reconciled');
@@ -138,7 +139,7 @@ test('a read plan needs that the backend refuses stops the proposal before any w
   let reads = 0;
   // The approval check reads the webhook first; the plan's read after it is refused.
   const backend = { ...sim.backend, fetchWebhook: async () => (++reads > 1 ? { ok: false, http: 503, error: { code: 'SERVER_ERROR' } } : sim.backend.fetchWebhook()) };
-  const result = await execute({ log, events: events(), proposal, backend });
+  const result = await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend });
   assert.deepEqual([result.status, result.refusal], ['refused', 'read_refused']);
   assert.equal(landedWrites(dir).length, 0);
 });
@@ -150,7 +151,7 @@ test('lost ack on enabling a disabled webhook: its flag proves it landed, logged
   onEnd(t, () => { sim.close(); log.close('crashed'); });
   assert.equal((await sim.backend.fetchWebhook()).body.active, false, 'the webhook is disabled when the run starts');
   const backend = { ...sim.backend, enableWebhook: async () => { await sim.backend.enableWebhook(); throw new Error('connection reset after sending'); } };
-  assert.equal((await execute({ log, events: events(), proposal, backend })).status, 'applied');
+  assert.equal((await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend })).status, 'applied');
   const intent = events().find(e => e.type === 'op_intent' && e.op === 'enable_webhook');
   assert.equal(events().find(e => e.type === 'op_outcome' && e.intent === intent.seq).outcome, 'reconciled');
   assert.equal(landedWrites(dir).filter(w => w.op === 'enable_webhook').length, 1);

@@ -12,6 +12,7 @@ import { oracleProposal } from '../../e1/grader/grade.mjs';
 import { createRunLog, verifyChain } from '../../e1/run-log.mjs';
 import { journalPathFor, openSimulator } from '../../e1/simulator.mjs';
 import { keysPath } from '../../scripts/run-e1-world-report.mjs';
+import { NO_CONTROLS } from '../../e1/controls.mjs';
 
 const loaded = new Map();
 const load = c => {
@@ -61,6 +62,6 @@ export async function approvedRun(dir, { c = captureCase(), proposal = c.proposa
   // What the loop writes when a valid propose ends it, reduced to the fields cardinality counts.
   log.append('proposal', { turn: 1, forced: false, arguments: proposal });
   const priced = await pricedProposal(proposal, { backend: sim.backend });
-  await decide({ log, header, priced, backend: sim.backend, stateHash: sim.stateHash, by: fixedRule(priced) });
+  await decide({ controls: NO_CONTROLS, log, header, priced, backend: sim.backend, stateHash: sim.stateHash, by: fixedRule(priced) });
   return { sim, log, proposal, events: () => readEvents(runLogPath(dir)) };
 }

@@ -20,6 +20,7 @@ import { TOOLS, TOOLSET } from '../e1/tools/index.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
 import { stubProvider } from './helpers/e1-stub-provider.mjs';
+import { NO_CONTROLS } from '../e1/controls.mjs';
 
 // Every figure comes from the committed keys and the worlds rebuilt from their specs, never from a literal, so a
 // world bump changes what is graded, not whether these tests hold. Run logs are written with the run-log writer, in
@@ -433,7 +434,7 @@ async function loopRun(t, id, turns) {
     // Ticket 17 writes the priced proposal and the fixed rule's decision; the executor (ticket 18) is still by hand.
     const header = verified(path)[0];
     const priced = await pricedProposal(result.proposal, { backend: sim.backend });
-    await decide({ log, header, priced, backend: sim.backend, stateHash: sim.stateHash, by: fixedRule(priced) });
+    await decide({ controls: NO_CONTROLS, log, header, priced, backend: sim.backend, stateHash: sim.stateHash, by: fixedRule(priced) });
     assert.equal((await checkApproval({ events: verified(path), proposal: result.proposal, backend: sim.backend })).ok, true);
     closeAfterProposal(log, { decided: true, ops: 'after' });
   }

@@ -202,6 +202,10 @@ _Avoid_: kill, abort, cancel
 A proposal whose execution stopped after some of its effects landed and before the rest, with nothing undone.
 _Avoid_: half-applied, rolled back, failed execution
 
+**Global switch**:
+The operator's control that halts every proposal's execution before its next operation and blocks every new approval; a switch that cannot be read counts as on.
+_Avoid_: kill switch, circuit breaker, pause
+
 **Mark-paid**:
 Setting a WooCommerce order to Processing with its captured payment as the transaction, in one order update that carries the operation's key; allowed only once that payment is captured.
 _Avoid_: complete the order, fulfil, settle

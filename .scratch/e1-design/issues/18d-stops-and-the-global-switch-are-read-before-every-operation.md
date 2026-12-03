@@ -6,7 +6,7 @@
 
 **Blocked by:** 18b: Mark-paid lands once, keyed in the order
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A stop between operations writes `stop`, sends nothing more, and a resume under the old approval refuses.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] A stop between operations writes `stop`, sends nothing more, and a resume under the old approval refuses.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.
