@@ -202,6 +202,10 @@ _Avoid_: kill, abort, cancel
 A proposal whose execution stopped after some of its effects landed and before the rest, with nothing undone.
 _Avoid_: half-applied, rolled back, failed execution
 
+**Reconciled**:
+An operation the executor announced but never heard back from, found already landed when it re-read the backend; logged as done against its own intent and never sent again.
+_Avoid_: retried, replayed, deduplicated
+
 **Customer update**:
 A message code sends a customer from a fixed template when an approved proposal asks for one.
 _Avoid_: notice, notification, message (that word is for what customers write)
