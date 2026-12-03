@@ -82,6 +82,7 @@ test('the priced proposal compares its rupees with the gap in the trigger record
 test('a checklist cut off by the call cap proposes with what it read, and the run is graded', async () => {
   const most = runs.reduce((a, b) => (b.result.calls > a.result.calls ? b : a));
   const reads = verifyChain(readFileSync(most.path, 'utf8')).events.filter(e => e.type === 'call_intent' && e.tool !== 'propose').map(e => e.tool);
+  assert.ok(reads.includes('wc_list_orders'), `${most.id} pages no order list, so it cannot test a cut-off mid-paging`);
   for (const calls of [reads.indexOf('wc_list_orders') + 1, most.result.calls - 3]) {
     const caps = { ...LOOP_CAPS, calls };
     const r = await codeRun({ name: 'checklist', policy: checklist, id: most.id, world: worlds.get(most.id), key: most.key, dir, caps });

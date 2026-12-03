@@ -93,10 +93,11 @@ export async function* checklist(trigger) {
   const pair = key => pairs.get(key)?.now ?? 0;
 
   // 1. Webhook disabled → re-enable and replay: mark paid the pending orders whose payment was captured.
-  const undelivered = stats.result.rows.some(r => (r.window?.not_delivered ?? 0) > 0);
-  if (hook.result.webhook?.status === 'disabled' || undelivered) {
+  const undelivered = (stats.result?.rows ?? []).some(r => (r.window?.not_delivered ?? 0) > 0);
+  const disabled = hook.result?.webhook?.status === 'disabled';
+  if (disabled || undelivered) {
     const ids = yield* targets(yield* since('pending/captured', pair('pending/captured'), W), W.to, 'pending', 'captured');
-    return yield [['propose', proposal('webhook_disabled', 'The Razorpay webhook is disabled; re-enable it and mark paid the orders whose payment was captured.',
+    return yield [['propose', proposal('webhook_disabled', `${disabled ? 'The Razorpay webhook is disabled' : 'Deliveries to the Razorpay webhook are failing'}; re-enable it and mark paid the orders whose payment was captured.`,
       [{ type: 'enable_webhook' }, ...(ids.length > 0 ? [{ type: 'mark_orders_paid', order_ids: ids }] : [])])]];
   }
   // 2 and 3. Failed orders whose payment is authorized: the plugin version, else late authorization.
