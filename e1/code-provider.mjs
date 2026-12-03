@@ -6,7 +6,9 @@
 //
 // A policy is an async generator function given the trigger. Each value it yields is one turn: a list of
 // [tool, args] calls. What the yield returns is that turn's results, one parsed envelope per call, in order; a call
-// the loop refused comes back as the loop's note. A policy ends by yielding a turn that is a lone propose call.
+// the loop refused comes back as the loop's refusal, `{ error, note }`, with no `result`. A policy ends by yielding a
+// turn that is a lone propose call; if the loop asks again after it (propose refused the arguments), the provider
+// repeats that turn, as a model that cannot do better would, so the loop ends the run malformed_proposal.
 import { requireThat } from '../db/benchmark/contracts.mjs';
 
 // The price card of a code policy: no provider, no price. runLoop reserves and settles against it, at zero.
@@ -16,7 +18,7 @@ export const codeCard = name => Object.freeze({ id: `code-${name}`, provider: 'c
 export const CODE_KEY = 'code-provider-reads-no-key';
 
 export function codeProvider(card, policy) {
-  let run = null, turn = 0;
+  let run = null, turn = 0, last = null;
   const fetchImpl = async (url, init) => {
     requireThat(url.endsWith('/chat/completions'), `code provider: unexpected request to ${url}`);
     const { messages } = JSON.parse(init.body);
@@ -29,9 +31,10 @@ export function codeProvider(card, policy) {
       const last = messages.findLastIndex(m => m.role === 'assistant');
       step = await run.next(messages.slice(last + 1).filter(m => m.role === 'tool').map(m => JSON.parse(m.content)));
     }
-    requireThat(!step.done, 'code provider: the policy ended without proposing');
+    requireThat(!step.done || last !== null, 'code provider: the policy ended without a turn');
+    if (!step.done) last = step.value;
     turn += 1;
-    const toolCalls = step.value.map(([name, args], i) => ({ id: `call_${turn}_${i}`, type: 'function',
+    const toolCalls = last.map(([name, args], i) => ({ id: `call_${turn}_${i}`, type: 'function',
       function: { name, arguments: JSON.stringify(args) } }));
     return new Response(JSON.stringify({
       id: `code-${turn}`, model: card.model,

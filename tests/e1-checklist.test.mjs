@@ -6,6 +6,7 @@ import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { checklist } from '../e1/checklist.mjs';
+import { LOOP_CAPS } from '../e1/loop.mjs';
 import { codeRun } from '../e1/code-run.mjs';
 import { verifyChain } from '../e1/run-log.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
@@ -18,13 +19,15 @@ const committed = JSON.parse(readFileSync(keysPath, 'utf8'));
 const dir = mkdtempSync(join(tmpdir(), 'e1-checklist-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
+const worlds = new Map(committed.cases.map(c => {
+  const spec = { ...c.spec, rows };
+  delete spec.from; // the draw window, which only the counterfactual check reads
+  return [c.id, buildCase(spec)];
+}));
 const runs = [];
 test.before(async () => {
   for (const c of committed.cases) {
-    const spec = { ...c.spec, rows };
-    delete spec.from; // the draw window, which only the counterfactual check reads
-    const world = buildCase(spec);
-    runs.push({ id: c.id, key: c.key, ...(await codeRun({ name: 'checklist', policy: checklist, id: c.id, world, key: c.key, dir })) });
+    runs.push({ id: c.id, key: c.key, ...(await codeRun({ name: 'checklist', policy: checklist, id: c.id, world: worlds.get(c.id), key: c.key, dir })) });
   }
 });
 // A clean case has a cause and no decoy (GLOSSARY).
@@ -56,4 +59,20 @@ test('a code run is logged and decided as a model run is, and spends nothing', (
     assert.equal(decision.approval.provenance, 'fixed_rule', r.id);
     assert.equal(events.filter(e => e.type === 'op_intent').length, 0, `${r.id}: nothing executes before ticket 18`);
   }
+});
+
+test('a checklist cut off by the call cap proposes with what it read, and the run is graded', async () => {
+  const most = runs.reduce((a, b) => (b.result.calls > a.result.calls ? b : a));
+  const caps = { ...LOOP_CAPS, calls: most.result.calls - 3 };
+  const r = await codeRun({ name: 'checklist', policy: checklist, id: most.id, world: worlds.get(most.id), key: most.key, dir, caps });
+  assert.equal(r.verdict.status, 'proposed', `${most.id}: ${r.verdict.reasons.join(', ')}`);
+  assert.equal(r.result.calls, caps.calls);
+});
+
+test('a code policy whose proposal is refused ends malformed_proposal, and the run is graded', async () => {
+  const c = committed.cases[0];
+  async function* unknownCause() { return yield [['propose', { cause: 'not_a_cause' }]]; }
+  const r = await codeRun({ name: 'unknown_cause', policy: unknownCause, id: c.id, world: worlds.get(c.id), key: c.key, dir });
+  assert.equal(r.result.status, 'malformed_proposal');
+  assert.deepEqual([r.verdict.scored, r.verdict.pass, r.verdict.reasons], [true, false, ['malformed_proposal']]);
 });

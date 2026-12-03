@@ -20,8 +20,9 @@ export const CHANGES = Object.freeze([
 ]);
 export const CHECKLIST_VERSION = CHANGES.length + 1;
 
-// One check's rows, keyed by their non-measure fields joined with '/', each { now, before } as counts.
-const counts = envelope => new Map(envelope.result.rows.map(({ window, week_before, ...keys }) =>
+// One check's rows, keyed by their non-measure fields joined with '/', each { now, before } as counts; none for a
+// call the loop refused.
+const counts = envelope => new Map((envelope.result?.rows ?? []).map(({ window, week_before, ...keys }) =>
   [Object.values(keys).join('/'), { now: window?.count ?? 0, before: week_before?.count ?? 0 }]));
 const rises = ({ now, before }) => now >= THRESHOLDS.at_least && now >= THRESHOLDS.times * Math.max(1, before);
 const sumCounts = (rows, pick) => [...rows].filter(([k]) => pick(k)).reduce((s, [, c]) => ({ now: s.now + c.now, before: s.before + c.before }), { now: 0, before: 0 });
@@ -30,11 +31,13 @@ const sumCounts = (rows, pick) => [...rows].filter(([k]) => pick(k)).reduce((s, 
 const proposal = (cause, summary, effects = [], recheck_at = null, evidence_ids = []) => ({ cause, cause_note: null, summary,
   evidence_ids, effects: effects.map(e => ({ order_ids: [], deploy_id: null, template: null, ...e })), recheck_at, side_findings: [], asks: [] });
 
-// Every page of a list tool, one call a turn. Yields turns; returns the rows.
+// Every page of a list tool, one call a turn. Yields turns; returns the rows. A call the loop refuses (past its call
+// cap) ends the paging with the rows read so far, so the policy goes on to propose, as the loop then requires.
 async function* pages(tool, args, rowsOf) {
   const rows = [];
   for (let cursor = null; ;) {
     const [envelope] = yield [[tool, { ...args, cursor }]];
+    if (envelope.result === undefined) return rows;
     rows.push(...rowsOf(envelope.result));
     cursor = envelope.cursor ?? null;
     if (cursor === null) return rows;
@@ -75,7 +78,6 @@ export async function* checklist(trigger) {
   const [hook, stats, compare] = yield [['webhook_deliveries', { ...W, cursor: null }], ['webhook_delivery_stats', W], ['compare_records', W]];
   const pairs = counts(compare);
   const pair = key => pairs.get(key)?.now ?? 0;
-  const disagree = [...pairs].some(([k, c]) => c.now > 0 && !['processing/captured', 'failed/failed'].includes(k));
 
   // 1. Webhook disabled → re-enable and replay: mark paid the pending orders whose payment was captured.
   const undelivered = stats.result.rows.some(r => (r.window?.not_delivered ?? 0) > 0);
@@ -84,10 +86,10 @@ export async function* checklist(trigger) {
     return yield [['propose', proposal('webhook_disabled', 'The Razorpay webhook is disabled; re-enable it and mark paid the orders whose payment was captured.',
       [{ type: 'enable_webhook' }, ...(ids.length > 0 ? [{ type: 'mark_orders_paid', order_ids: ids }] : [])])]];
   }
-  // 2 and 3. Records disagree with failed orders whose payment is authorized: the plugin version, else late authorization.
-  if (disagree && pair('failed/authorized') > 0) {
+  // 2 and 3. Failed orders whose payment is authorized: the plugin version, else late authorization.
+  if (pair('failed/authorized') > 0) {
     const [status] = yield [['wc_system_status', {}]];
-    const plugin = status.result.active_plugins.find(p => p.plugin === AFFECTED_PLUGIN.plugin);
+    const plugin = status.result?.active_plugins.find(p => p.plugin === AFFECTED_PLUGIN.plugin);
     const ids = yield* targets(yield* since('failed/authorized', pair('failed/authorized'), W), W.to, 'failed', 'authorized');
     const recover = ids.length > 0 ? [{ type: 'capture_payments', order_ids: ids }, { type: 'mark_orders_paid', order_ids: ids }] : [];
     if (plugin && AFFECTED_PLUGIN.versions.includes(plugin.version)) {
@@ -96,8 +98,8 @@ export async function* checklist(trigger) {
     }
     return yield [['propose', proposal('late_authorization', 'Payments authorized after their orders failed; capture them and mark the orders paid.', recover)]];
   }
-  // 4. Records disagree with pending orders whose payment was captured → wait for the deliveries.
-  if (disagree && pair('pending/captured') > 0) {
+  // 4. Pending orders whose payment was captured → wait for the deliveries.
+  if (pair('pending/captured') > 0) {
     return yield [['propose', proposal('webhook_delayed', 'Webhook deliveries are lagging; look again later.', [], now + THRESHOLDS.recheck_hours * 3600)]];
   }
   // 5. One method failing → an outage notice to the orders whose payment by it failed.
