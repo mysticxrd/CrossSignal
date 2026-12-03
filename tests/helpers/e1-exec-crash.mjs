@@ -1,4 +1,4 @@
-// Approves the `capture` proposal (or `money`, capture and mark-paid) in `dir`, then executes it and stops dead at
+// Approves the `capture` proposal (or `money`, capture and mark-paid, or `full`, the whole oracle) in `dir`, then executes it and stops dead at
 // the `nth` write (1-based): with `after`, once the simulator has journalled it and before it replies (a lost
 // acknowledgement); with `before`, after its op_intent is on disk and before the backend is called. It says
 // `stopped` on stdout and blocks until the test kills it; `finished` means the kill came too late.
@@ -11,7 +11,7 @@ const nth = Number(nthText);
 const block = () => { writeSync(1, 'stopped\n'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20_000); };
 let journaled = 0;
 const sim = openSim(dir, { onJournaled: () => { journaled += 1; if (when === 'after' && journaled === nth) block(); } });
-const { log, proposal, events } = await approvedRun(dir, { sim, proposal: which === 'money' ? captureCase().money : captureCase().proposal });
+const { log, proposal, events } = await approvedRun(dir, { sim, proposal: captureCase()[{ capture: 'proposal', money: 'money', full: 'full' }[which]] });
 let calls = 0;
 const counted = method => async (...args) => {
   calls += 1;

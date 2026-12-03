@@ -3,11 +3,12 @@
 // world from the built world (version + seed) plus that journal, never from the run log. So an operation that
 // landed before a crash is still there afterwards, as it would be at Razorpay, and a repeat meets the real
 // backend's answer instead of a second write.
+import { createHash } from 'node:crypto';
 import { closeSync, openSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { openAnalytics } from './analytics.mjs';
-import { asBackend } from './backend.mjs';
+import { RAZORPAY_PLUGIN, TEMPLATES, asBackend } from './backend.mjs';
 import { canonicalJson } from './canonical.mjs';
 import { cutTornTail, readAll, writeAll } from './durable.mjs';
 import { openStore } from './store.mjs';
@@ -25,6 +26,10 @@ const openJournals = new Set();
 
 const refusal = (description, field) =>
   ({ ok: false, http: 400, error: { code: 'BAD_REQUEST_ERROR', description, ...(field && { field }) } });
+const NOT_MODELLED = { ok: false, http: 400, error: { code: 'not_modelled', description: 'The simulator shows this change only as the fix for the case\'s cause' } };
+// The release the Razorpay plugin's update installs (world.mjs names 4.8.10 as the release WooCommerce 10.6.2 is
+// tested with).
+const LATEST_RAZORPAY = '4.8.10';
 
 // Each write: `check` returns a refusal or null and changes nothing; `apply` changes the state ({ payments, store })
 // and returns the record. Replay runs the same pair over the journal, so a restart cannot apply a write differently.
@@ -54,7 +59,62 @@ const WRITES = {
     check: ({ store }, { order_id, at, ...body }) => store.checkUpdate(order_id, body, at),
     apply: ({ store }, { order_id, at, ...body }) => store.applyUpdate(order_id, body, at),
   },
+  // Config writes (ticket 18c). The world can show a config change only as the fix that stops the case's cause
+  // (case.mjs FIXES, F7): that fix rebuilds the case with it from the landing second. Any other plugin update or
+  // rollback has no world to show it in and is refused `not_modelled`, a limit of the simulator, not the backend's.
+  // A fix is built in the check, before the write is journalled, so a fix the world cannot build refuses or throws
+  // with nothing written (state.prepareFix). WordPress's plugin update installs the latest release.
+  update_plugin: {
+    check: (s, { plugin, at }) => (plugin !== RAZORPAY_PLUGIN ? refusal('No plugin with that file is installed', 'plugin')
+      : s.injection?.cause?.kind !== 'plugin_670' || at < s.injection.cause.starts_at ? NOT_MODELLED
+        : s.injection.fix ? refusal('The plugin is already at its latest version')
+          : s.prepareFix({ effect: 'update_plugin', at, version: LATEST_RAZORPAY })),
+    apply: (s, { plugin, at }) => {
+      s.refix({ effect: 'update_plugin', at, version: LATEST_RAZORPAY });
+      return { plugin, version: LATEST_RAZORPAY };
+    },
+  },
+  // A rollback is a deploy of its own (e1/store.mjs), of the bad deploy the case's cause made.
+  rollback_deploy: {
+    check: (s, { deploy_id, at }) => {
+      const deploy = s.store.deploy(deploy_id, at);
+      if (!deploy) return refusal('No deploy with that id', 'deploy_id');
+      if (s.injection?.cause?.kind !== 'bad_deploy' || deploy.description !== s.injection.cause.deploy) return NOT_MODELLED;
+      return s.injection.fix ? refusal('That deploy is already rolled back') : s.prepareFix({ effect: 'rollback_deploy', at });
+    },
+    apply: (s, { deploy_id, at }) => {
+      s.refix({ effect: 'rollback_deploy', at });
+      return { deploy_id, rolled_back_at: at };
+    },
+  },
+  // Razorpay's webhook edit with active: true. Enabling a webhook that is already enabled, or enabled again by an
+  // earlier fix, changes nothing, as at Razorpay; once the case's cause has begun, it is the fix.
+  enable_webhook: {
+    check: (s, { at }) => (fixesWebhook(s, at) ? s.prepareFix({ effect: 'enable_webhook', at }) : null),
+    apply: (s, { at }) => {
+      if (fixesWebhook(s, at)) s.refix({ effect: 'enable_webhook', at });
+      return { ...s.version.webhook, active: true };
+    },
+  },
+  // The notice store: one customer update per key, to the order's billing email, which code fills (section 5
+  // decision 10); a repeated key is refused, so a notice is never sent twice.
+  send_notice: {
+    check: (s, { key, order_id, template, at }) => {
+      if (!(typeof key === 'string' && key.length > 0)) return refusal('key is required', 'key');
+      if (!TEMPLATES.includes(template)) return refusal(`template must be one of ${TEMPLATES.join(', ')}`, 'template');
+      if (!s.store.getOrder(order_id, at).ok) return refusal('The id provided does not exist', 'order_id');
+      return s.notices.has(key) ? { ok: false, http: 409, error: { code: 'DUPLICATE_KEY', description: 'A notice with this key was already sent' } } : null;
+    },
+    apply: (s, { key, order_id, template, at }) => {
+      const notice = { key, order_id, template, email: s.store.getOrder(order_id, at).body.customer.email, sent_at: at };
+      s.notices.set(key, notice);
+      return notice;
+    },
+  },
 };
+// The writes on orders and payments: a fix rebuilds the world under them, so they are applied again over it.
+const fixesWebhook = (s, at) => s.injection?.cause?.kind === 'webhook_disabled' && !s.injection.fix && at >= s.injection.cause.starts_at;
+const ON_ORDERS = new Set(['capture_payment', 'update_order']);
 
 // Reads answer as of the case clock, because the world holds 7 hidden future days: a record created after "now"
 // does not exist yet, and a capture or refund after "now" has not happened. A payment that fails is created, then
@@ -98,23 +158,60 @@ const mismatch = (journal, seq, reason) =>
 
 // `world` is buildWorld's result, unchanged; `clock` gives the case clock in whole seconds; `onJournaled(op, args)`
 // runs after a write is on disk and before the simulator replies (the crash test kills the process there).
-export function openSimulator({ world, journal, clock, onJournaled } = {}) {
+// `rebuild(fix)` returns the case built again with `fix` (buildCase's `fix`); a config write that stops the cause
+// needs it. The journal stays the unfixed world's: replay rebuilds at the same write.
+export function openSimulator({ world, journal, clock, onJournaled, rebuild } = {}) {
   requireThat(JOURNAL.test(journal ?? ''), `simulator: the journal must be a .sim.jsonl file, not ${journal}`);
   requireThat(typeof clock === 'function', 'simulator: a case clock is required');
   const hash = worldHash(world);
   requireThat(hash === world.hash, 'simulator: the world changed after it was built');
   requireThat(!openJournals.has(resolve(journal)), `simulator: ${journal} is already open`);
-  const { version, seed, days, injection, messages } = structuredClone({ version: world.version, seed: world.seed,
-    days: world.days, injection: world.injection, messages: world.messages ?? [] });
-  const bad = messages.find(m => !isMessage(m));
-  requireThat(bad === undefined, `simulator: a message is not { ${MESSAGE_KEYS} } with a msg_ id and text of at most 280 characters: ${bad?.id}`);
-  const orders = structuredClone(world.orders);
-  const payments = new Map(orders.map(order => [order.payment.id, order.payment]));
-  const razorpayOrders = new Map(orders.map(order => [order.payment.order_id, order]));
-  const store = openStore({ version, seed, orders, injection });
-  const analytics = openAnalytics({ version, days, orders: structuredClone(world.orders), injection });
+  const { version, seed, days } = structuredClone({ version: world.version, seed: world.seed, days: world.days });
+  let injection, messages, orders, payments, razorpayOrders, store, analytics, hook;
+  // What the writes read and change. Notices and the order writes so far outlive a rebuild.
+  const state = { version, notices: new Map(), orderWrites: [] };
+  const load = w => {
+    ({ injection, messages } = structuredClone({ injection: w.injection, messages: w.messages ?? [] }));
+    const bad = messages.find(m => !isMessage(m));
+    requireThat(bad === undefined, `simulator: a message is not { ${MESSAGE_KEYS} } with a msg_ id and text of at most 280 characters: ${bad?.id}`);
+    orders = structuredClone(w.orders);
+    payments = new Map(orders.map(order => [order.payment.id, order.payment]));
+    razorpayOrders = new Map(orders.map(order => [order.payment.order_id, order]));
+    store = openStore({ version, seed, orders, injection });
+    analytics = openAnalytics({ version, days, orders: structuredClone(w.orders), injection });
+    hook = webhookTimeline(version, injection);
+    Object.assign(state, { payments, store, injection });
+  };
+  load(world);
+  // A fix rebuilds the world from its landing second and applies this run's order writes again over it. The fix
+  // reaches only payments from its second on, which no earlier write can have touched, so each applies as it did.
+  // The write's check builds the fixed world (prepareFix, null: nothing refuses), so a fix that cannot be built throws
+  // before its write is journalled; the apply that follows loads it.
+  let prepared = null;
+  state.prepareFix = fix => {
+    requireThat(typeof rebuild === 'function', 'simulator: a fix needs `rebuild`, the case built again with it');
+    const fixed = rebuild(fix);
+    requireThat(fixed.seed === seed && fixed.version.id === version.id && fixed.injection?.fix?.at === fix.at
+      && worldHash(fixed) === fixed.hash, 'simulator: `rebuild` must return this case with the fix');
+    prepared = { key: canonicalJson(fix), fixed };
+    return null;
+  };
+  state.refix = fix => {
+    requireThat(prepared?.key === canonicalJson(fix), 'simulator: a fix is applied only after its check built it');
+    const { fixed } = prepared;
+    prepared = null;
+    load(fixed);
+    for (const { op, args } of state.orderWrites) {
+      requireThat(WRITES[op].check(state, args) === null, `simulator: ${op} no longer applies once the world is fixed`);
+      WRITES[op].apply(state, args);
+    }
+  };
+  const apply = (op, args) => {
+    const record = WRITES[op].apply(state, args);
+    if (ON_ORDERS.has(op)) state.orderWrites.push({ op, args });
+    return record;
+  };
   const header = { type: 'header', world_version: version.id, seed, world_hash: hash };
-  const state = { payments, store };
 
   closeSync(openSync(journal, 'a'));
   const fd = openSync(journal, 'r+');
@@ -134,7 +231,7 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
         if (!Number.isInteger(entry.args?.at)) throw mismatch(journal, seq, 'no whole-second case clock');
         const refused = WRITES[entry.op].check(state, entry.args);
         if (refused) throw mismatch(journal, seq, `the world refuses it on replay (${refused.error.description ?? refused.error.message})`);
-        WRITES[entry.op].apply(state, entry.args);
+        apply(entry.op, entry.args);
       } else if (entry.type !== 'torn') {
         throw mismatch(journal, seq, `unknown entry ${entry.type}`);
       }
@@ -164,7 +261,7 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
     if (refused) return refused;
     append({ type: 'op', op, args: landed });
     // Memory follows the journal at once, so nothing after this line can leave the two apart.
-    const body = structuredClone(WRITES[op].apply(state, landed));
+    const body = structuredClone(apply(op, landed));
     onJournaled?.(op, landed);
     return { ok: true, http: 200, body };
   }
@@ -177,7 +274,6 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
   // (e1/webhook.mjs). In the baseline world each is answered 200 on the first attempt, at once. The events are read
   // from the stored payment, hidden days included, and an attempt after now is cut, so a capture or refund still
   // ahead has no row yet.
-  const hook = webhookTimeline(version, injection);
   const deliveries = (now, last) => orders.filter(order => order.payment.created_at <= Math.min(now, last ?? now)).flatMap(order =>
     paymentEvents(version, order.payment).map(([event, at, entity_id]) => ({
       id: razorpayId(version.id, seed, `${order.index}|${event}|${entity_id}`, 'evt'), event, entity_id, created_at: at,
@@ -219,13 +315,22 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
     },
     capturePayment: ({ payment_id, amount_paise } = {}) => write('capture_payment', { payment_id, amount_paise }),
     wcUpdateOrder: (id, { status, transaction_id, meta_data } = {}) => write('update_order', { order_id: id, status, transaction_id, meta_data }),
+    wcUpdatePlugin: plugin => write('update_plugin', { plugin }),
+    rollbackDeploy: deploy_id => write('rollback_deploy', { deploy_id }),
+    enableWebhook: () => write('enable_webhook', {}),
+    sendNotice: ({ key, order_id, template } = {}) => write('send_notice', { key, order_id, template }),
+    fetchNotice: key => (state.notices.has(key) ? ok(state.notices.get(key)) : { ok: false, http: 404, error: { code: 'NOT_FOUND', description: 'No notice with this key' } }),
   });
   return {
     backend,
     // The cut tail this open found, or null; the executor copies it into the run log when it resumes.
     torn,
     // The world-state hash the run log records before and after each call (section 3 item 12).
-    stateHash: () => worldHash({ version, seed, days, injection, orders, messages }),
+    // Notices are state too; with none sent the hash is the world's alone, as before the notice store.
+    stateHash: () => {
+      const world = worldHash({ version, seed, days, injection, orders, messages });
+      return state.notices.size === 0 ? world : createHash('sha256').update(canonicalJson({ world, notices: [...state.notices.values()] })).digest('hex');
+    },
     close: () => { closeSync(out); openJournals.delete(resolve(journal)); },
   };
 }

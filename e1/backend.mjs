@@ -15,10 +15,21 @@ import { requireThat } from '../db/benchmark/contracts.mjs';
 // answers the GA4 property's days that have begun, the day holding now cut at now. listMessages takes { from, to,
 // order_ref, email, count, skip } and answers customer messages as of now in a Razorpay-style collection.
 // Writes: capturePayment({ payment_id, amount_paise }) is Razorpay's capture; wcUpdateOrder(id, { status,
-// transaction_id, meta_data }) is WooCommerce's PUT /orders/<id>, which marks an order paid.
+// transaction_id, meta_data }) is WooCommerce's PUT /orders/<id>, which marks an order paid. The config writes
+// (ticket 18c): wcUpdatePlugin(plugin) installs the plugin's latest release, rollbackDeploy(deploy_id) deploys the
+// code before that deploy, enableWebhook() sets Razorpay's webhook active. sendNotice({ key, order_id, template })
+// sends one customer update to the order's billing email, and the notice store refuses a key it has seen (409);
+// fetchNotice(key) reads one back.
 export const BACKEND_METHODS = Object.freeze(['now', 'fetchPayment', 'fetchAllPayments', 'fetchOrderPayments', 'fetchAllRefunds',
   'fetchWebhook', 'fetchWebhookDeliveries', 'fetchCaptureSettings', 'wcListOrders', 'wcGetOrder', 'wcOrderNotes', 'wcSystemStatus',
-  'listDeploys', 'searchIssues', 'ga4Daily', 'listMessages', 'capturePayment', 'wcUpdateOrder']);
+  'listDeploys', 'searchIssues', 'ga4Daily', 'listMessages', 'fetchNotice', 'capturePayment', 'wcUpdateOrder', 'wcUpdatePlugin',
+  'rollbackDeploy', 'enableWebhook', 'sendNotice']);
+
+// The customer updates sendNotice can send.
+export const TEMPLATES = Object.freeze(['order_confirmed', 'payment_retry', 'refund_on_its_way']);
+
+// The Razorpay plugin's file, the plugin wcUpdatePlugin updates.
+export const RAZORPAY_PLUGIN = 'woo-razorpay/woo-razorpay.php';
 
 // Only the interface's methods, frozen: whoever holds a backend cannot reach the simulator's state or journal.
 export function asBackend(impl) {

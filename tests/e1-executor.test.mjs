@@ -4,7 +4,7 @@ import test from 'node:test';
 import { execute, opKey, resume } from '../e1/executor.mjs';
 import { cardinality, reopenRunLog } from '../e1/run-log.mjs';
 import { paymentOf } from '../e1/tools/pricing.mjs';
-import { approvedRun, captureCase, fresh, landedWrites, onEnd, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
+import { approvedRun, captureCase, capturingCases, fresh, landedWrites, onEnd, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
 
 // Ticket 18a: the executor's lost-ack and crash rows of the fault table (section 6 item 11), on captures. Every
 // figure comes from the committed development case's key and the run log, never from a literal.
@@ -47,17 +47,17 @@ test('a second execution under the same approval is approval_used and writes not
   assert.equal(landedWrites(dir).length, writes);
 });
 
-test('every effect is checked before the first write: one that cannot run refuses the whole proposal', async t => {
+test('a config write the world refuses stops the proposal at its own operation, before any capture', async t => {
   const dir = fresh(t);
-  const { full } = captureCase();
-  const { sim, log, events } = await approvedRun(dir, { proposal: full });
+  const c = capturingCases().find(x => !x.key.effects.includes('update_plugin'));
+  const proposal = { ...c.money, effects: [...c.money.effects, { type: 'update_plugin', order_ids: [], deploy_id: null, template: null }] };
+  const { sim, log, events } = await approvedRun(dir, { c, proposal });
   onEnd(t, () => { sim.close(); log.close('crashed'); });
-  const unbuilt = full.effects.find(e => !['capture_payments', 'mark_orders_paid'].includes(e.type)).type;
-  const result = await execute({ log, events: events(), proposal: full, backend: sim.backend });
-  assert.equal(result.refusal, 'effect_not_built');
-  assert.deepEqual(events().at(-1), { ...events().at(-1), type: 'guard_catch', stage: 'check', effect: unbuilt });
-  assert.equal(ops(events()).length, 0);
-  assert.equal(landedWrites(dir).length, 0, 'the capture listed before it never ran');
+  const result = await execute({ log, events: events(), proposal, backend: sim.backend });
+  assert.equal(result.status, 'refused');
+  assert.deepEqual(ops(events()).map(e => [e.type, e.op ?? e.outcome]), [['op_intent', 'update_plugin'], ['op_outcome', 'refused']]);
+  assert.equal(events().at(-1).error.code, 'not_modelled');
+  assert.equal(landedWrites(dir).length, 0, 'the captures planned after it never ran');
 });
 
 test('an order whose payment is already captured needs no operation', async t => {

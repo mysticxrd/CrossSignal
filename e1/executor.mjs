@@ -1,21 +1,17 @@
-// Ticket 18a: the executor applies an approved proposal once (spec section 1 step 6; section 5 decisions 5 and 9;
-// section 6 item 6; section 7 decisions 1-2). It checks every effect before its first write, then applies the
-// operations in the fixed order, each under an idempotency key with an `op_intent` line on disk before the backend
-// call and an `op_outcome` line after it. It stops at the first refusal and undoes nothing. After a crash, resume()
-// re-reads the backend (the simulator rebuilt from its journal, F1) and logs an operation that already landed as
-// `reconciled`, never sending it again.
-//
-// This slice applies captures and mark-paid (ticket 18b). Every other effect is refused at the check, before any
-// write, as `effect_not_built`: the config effects and notices are ticket 18c.
+// Ticket 18: the executor applies an approved proposal once (spec section 1 step 6; section 5 decisions 5 and 9;
+// section 6 item 6; section 7 decisions 1-2). It checks every effect it can by reading before its first write, then applies the
+// operations in the fixed order (plugin and deploy, then the webhook, then each order's capture and mark-paid, then
+// the notices), each under an idempotency key with an `op_intent` line on disk before the backend call and an
+// `op_outcome` line after it. It stops at the first refusal and undoes nothing. After a crash, resume() re-reads the
+// backend (the simulator rebuilt from its journal, F1) and logs an operation that already landed as `reconciled`,
+// never sending it again.
 import { isDeepStrictEqual } from 'node:util';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { checkApproval } from './approval.mjs';
+import { RAZORPAY_PLUGIN } from './backend.mjs';
 import { sha256 } from './run-log.mjs';
 import { paymentOf } from './tools/pricing.mjs';
 
-// The fixed order is section 5 decision 5's: plugin/deploy, then webhook, then per order capture then mark-paid,
-// then notices. Orders go in id order, so it never depends on how the agent listed them.
-const BUILT = new Set(['capture_payments', 'mark_orders_paid']);
 // The order meta entry a mark-paid writes, holding its op key: WooCommerce's PUT carries no idempotency key, so the
 // key on the order is what proves, on a re-read, that the order was marked paid by this operation.
 export const META_KEY = '_crosssignal_op';
@@ -25,21 +21,57 @@ const ownKey = order => order.meta_data?.find(m => m.key === META_KEY)?.value ??
 // attempt, so a resume finds the operation it announced, and a stub-model replay writes the same bytes.
 export const opKey = (nonce, op, target) => `op_${sha256(`${nonce}|${op}|${target}`).slice(0, 32)}`;
 
-// Whether what this operation writes is in the backend now. The re-read is the only proof an operation landed when
-// its reply was lost: a capture by its payment's status and amount (Razorpay capture has no idempotency key; its fix
-// for a repeat is to fetch the payment), a mark-paid by our key on the order.
-async function landed(backend, op) {
-  if (op.op === 'capture_payment') {
+// A read's body, or null when the backend refused it: a landed check reads that as not found, and plan as a refusal.
+const body = async reply => {
+  const answer = await reply;
+  return answer.ok ? answer.body : null;
+};
+const razorpayVersion = plugins => plugins.find(p => p.plugin === RAZORPAY_PLUGIN)?.version ?? null;
+// The deploy log, oldest first, every page of it, or null if a page was refused.
+async function allDeploys(backend) {
+  const all = [];
+  for (let offset = 0; ; offset += 100) {
+    const page = await body(backend.listDeploys({ per_page: 100, offset }));
+    if (!page) return null;
+    all.push(...page);
+    if (page.length < 100) return all;
+  }
+}
+// A rollback is a deploy of its own that names the deploy it undoes.
+const rollbackOf = (deploys, op) => deploys?.find(d => d.id > op.before.id && d.description === `Roll back: ${op.description}`);
+// A plugin update is logged as a deploy too (e1/store.mjs): ours is the one from the version it replaced.
+const updatedFrom = (d, plugins) => d.description.startsWith(`Update ${RAZORPAY_PLUGIN.split('/')[0]} from ${razorpayVersion(plugins)} to `);
+
+// Whether what an operation writes is in the backend now. The re-read is the only proof an operation landed when its
+// reply was lost: a capture by its payment's status and amount (Razorpay capture has no idempotency key; its fix for
+// a repeat is to fetch the payment), a mark-paid by our key on the order, a plugin update by a version other than
+// the one it replaced, a rollback by its deploy, a notice by its key in the notice store. The webhook's flag proves
+// an enable only if it was off before: a webhook still active then (its cause not yet begun) shows nothing, and the
+// enable, which changes nothing when repeated, is sent again.
+const LANDED = {
+  capture_payment: async (backend, op) => {
     const reply = await backend.fetchPayment(op.payment_id);
     return reply.ok && reply.body.status === 'captured' && reply.body.amount_paise === op.amount_paise;
-  }
-  const reply = await backend.wcGetOrder(op.order_id);
-  return reply.ok && reply.body.status === 'processing' && ownKey(reply.body) === op.key;
-}
+  },
+  mark_paid: async (backend, op) => {
+    const reply = await backend.wcGetOrder(op.order_id);
+    return reply.ok && reply.body.status === 'processing' && ownKey(reply.body) === op.key;
+  },
+  update_plugin: async (backend, op) => {
+    const reply = await backend.wcSystemStatus();
+    return reply.ok && razorpayVersion(reply.body.plugins) !== razorpayVersion(op.before);
+  },
+  rollback_deploy: async (backend, op) => rollbackOf(await allDeploys(backend), op) !== undefined,
+  enable_webhook: async (backend, op) => {
+    const reply = await backend.fetchWebhook();
+    return op.before.active === false && reply.ok && reply.body.active === true;
+  },
+  notify: async (backend, op) => (await backend.fetchNotice(op.key)).ok,
+};
+const landed = (backend, op) => LANDED[op.op](backend, op);
 
 // A view of the backend as it stood before this proposal's own operations: each payment a capture intent announced
-// that now shows captured, and each order that shows a mark-paid intent's key, shows the record that intent saved
-// from before it. A resume checks the approval through it, so the targets count as unchanged when the only change is
+// that now shows captured, and each order our mark-paid PUT made, shows the record that intent saved from before it. A resume checks the approval through it, so the targets count as unchanged when the only change is
 // what this proposal's landed operations made (section 6 item 6), and a write nobody announced still refuses as
 // `targets_changed`. An order shows its saved record only while it is exactly what our PUT made of that record: a
 // later edit that kept our key (any PUT without `meta_data` keeps it) differs, so the order shows as it is and the
@@ -49,16 +81,29 @@ const unwritten = o => Object.fromEntries(Object.entries(o).filter(([k]) => !WRI
 const ourPut = (o, mark) => o.status === 'processing' && o.payment_id === mark.transaction_id
   && isDeepStrictEqual(o.meta_data, [...(mark.before.meta_data ?? []).filter(m => m.key !== META_KEY), { key: META_KEY, value: mark.key }])
   && isDeepStrictEqual(unwritten(o), unwritten(mark.before));
+// The config writes follow the same rule: the plugins show their saved list while only the Razorpay plugin's version
+// moved, the webhook its saved record while only `active` turned on, and the deploy log leaves out our rollback and
+// the deploy our plugin update logged.
+const withoutRazorpayVersion = plugins => plugins.map(p => (p.plugin === RAZORPAY_PLUGIN ? { ...p, version: null } : p));
 function beforeOwn(backend, intents) {
   const of = op => new Map(intents.filter(e => e.op === op).map(e => [e.op === 'mark_paid' ? e.order_id : e.payment_id, e]));
   const captures = of('capture_payment'), marks = of('mark_paid');
+  const plugin = intents.find(e => e.op === 'update_plugin'), webhook = intents.find(e => e.op === 'enable_webhook');
+  const rollback = intents.find(e => e.op === 'rollback_deploy');
   const undo = p => (captures.has(p.id) && p.status === 'captured' ? captures.get(p.id).before : p);
   const unmark = o => (marks.has(o.woo_id) && ourPut(o, marks.get(o.woo_id)) ? marks.get(o.woo_id).before : o);
+  const unupdate = s => (plugin && razorpayVersion(s.plugins) !== razorpayVersion(plugin.before)
+    && isDeepStrictEqual(withoutRazorpayVersion(s.plugins), withoutRazorpayVersion(plugin.before)) ? { ...s, plugins: plugin.before } : s);
+  const unenable = w => (webhook && isDeepStrictEqual(w, { ...webhook.before, active: true }) ? webhook.before : w);
+  const unroll = page => page.filter(d => !(rollback && d === rollbackOf(page, rollback)) && !(plugin && updatedFrom(d, plugin.before)));
   const mapReply = (reply, f) => (reply.ok ? { ...reply, body: f(reply.body) } : reply);
   return Object.freeze({ ...backend,
     fetchPayment: async id => mapReply(await backend.fetchPayment(id), undo),
     fetchOrderPayments: async id => mapReply(await backend.fetchOrderPayments(id), b => ({ ...b, items: b.items.map(undo) })),
-    wcGetOrder: async id => mapReply(await backend.wcGetOrder(id), unmark) });
+    wcGetOrder: async id => mapReply(await backend.wcGetOrder(id), unmark),
+    wcSystemStatus: async () => mapReply(await backend.wcSystemStatus(), unupdate),
+    fetchWebhook: async () => mapReply(await backend.fetchWebhook(), unenable),
+    listDeploys: async query => mapReply(await backend.listDeploys(query), unroll) });
 }
 
 // Every operation the proposal makes, in the fixed order, or the first effect that cannot run. Reads only. Each
@@ -68,12 +113,37 @@ function beforeOwn(backend, intents) {
 // - A mark-paid target already processing needs no operation. Otherwise its payment must be captured already or by
 //   this proposal's capture just before it (section 5 decision 7), or the whole proposal refuses `not_captured`.
 //   The transaction id is that payment's id, as the plugin writes it.
+// - The config writes come first, plugin and deploy, then the webhook; a rollback must name a deploy in the log, or
+//   the whole proposal refuses `no_such_deploy`. Each is sent even if it looks done, and its re-read settles it.
+//   Whether the backend accepts a config write is known only when it is sent: one it refuses stops the run there,
+//   after any config write before it and before every order operation.
+// - Notices come last, one per targeted order in id order.
 async function plan(proposal, backend, nonce) {
-  const unbuilt = proposal.effects.find(e => !BUILT.has(e.type));
-  if (unbuilt) return { refusal: 'effect_not_built', detail: { effect: unbuilt.type } };
-  const targets = type => new Set(proposal.effects.filter(e => e.type === type).flatMap(e => e.order_ids));
+  const types = proposal.effects.map(e => e.type);
+  requireThat(new Set(types).size === types.length, 'executor: a proposal names each effect type once');
+  const effect = type => proposal.effects.find(e => e.type === type);
+  const targets = type => new Set(effect(type)?.order_ids ?? []);
   const capture = targets('capture_payments'), markPaid = targets('mark_orders_paid');
   const ops = [];
+  if (effect('update_plugin')) {
+    const status = await body(backend.wcSystemStatus());
+    if (!status) return { refusal: 'read_refused', detail: { read: 'system_status' } };
+    ops.push({ op: 'update_plugin', effect: 'update_plugin', plugin: RAZORPAY_PLUGIN, key: opKey(nonce, 'update_plugin', RAZORPAY_PLUGIN),
+      before: status.plugins });
+  }
+  if (effect('rollback_deploy')) {
+    const { deploy_id } = effect('rollback_deploy'), deploys = await allDeploys(backend);
+    if (!deploys) return { refusal: 'read_refused', detail: { read: 'deploys' } };
+    const target = deploys.find(d => d.id === deploy_id);
+    if (!target) return { refusal: 'no_such_deploy', detail: { deploy_id } };
+    ops.push({ op: 'rollback_deploy', effect: 'rollback_deploy', deploy_id, description: target.description,
+      key: opKey(nonce, 'rollback_deploy', deploy_id), before: deploys.at(-1) });
+  }
+  if (effect('enable_webhook')) {
+    const webhook = await body(backend.fetchWebhook());
+    if (!webhook) return { refusal: 'read_refused', detail: { read: 'webhook' } };
+    ops.push({ op: 'enable_webhook', effect: 'enable_webhook', key: opKey(nonce, 'enable_webhook', 'webhook'), before: webhook });
+  }
   for (const order_id of [...new Set([...capture, ...markPaid])].sort((a, b) => a - b)) {
     const payment = await paymentOf(backend, order_id);
     let captured = payment?.status === 'captured';
@@ -91,20 +161,35 @@ async function plan(proposal, backend, nonce) {
     ops.push({ op: 'mark_paid', effect: 'mark_orders_paid', order_id, transaction_id: payment.id,
       key: opKey(nonce, 'mark_paid', order_id), before: order.body });
   }
+  for (const order_id of [...targets('notify')].sort((a, b) => a - b)) {
+    ops.push({ op: 'notify', effect: 'notify', order_id, template: effect('notify').template, key: opKey(nonce, 'notify', order_id) });
+  }
   return { ops };
 }
 
 // The intent names the operation and saves its target as it stood, which a resume needs (beforeOwn); each field is
 // listed, so nothing reaches the run log by being added to a planned operation.
-const intentOf = ({ key, op, effect, order_id, payment_id, amount_paise, transaction_id, before }) =>
-  (op === 'capture_payment' ? { key, op, effect, order_id, payment_id, amount_paise, before }
-    : { key, op, effect, order_id, transaction_id, before });
+const FIELDS = {
+  capture_payment: ['order_id', 'payment_id', 'amount_paise', 'before'],
+  mark_paid: ['order_id', 'transaction_id', 'before'],
+  update_plugin: ['plugin', 'before'],
+  rollback_deploy: ['deploy_id', 'description', 'before'],
+  enable_webhook: ['before'],
+  notify: ['order_id', 'template'],
+};
+const intentOf = op => Object.fromEntries(['key', 'op', 'effect', ...FIELDS[op.op]].map(f => [f, op[f]]));
 
-// The backend call an operation makes: Razorpay's capture, or WooCommerce's PUT with our key in `meta_data` (section
-// 6 item 6: one PUT, the note an echo WooCommerce writes).
-const call = (backend, op) => (op.op === 'capture_payment'
-  ? backend.capturePayment({ payment_id: op.payment_id, amount_paise: op.amount_paise })
-  : backend.wcUpdateOrder(op.order_id, { status: 'processing', transaction_id: op.transaction_id, meta_data: [{ key: META_KEY, value: op.key }] }));
+// The backend call an operation makes: Razorpay's capture, WooCommerce's PUT with our key in `meta_data` (section 6
+// item 6: one PUT, the note an echo WooCommerce writes), a config write, or a notice under our key.
+const CALLS = {
+  capture_payment: (backend, op) => backend.capturePayment({ payment_id: op.payment_id, amount_paise: op.amount_paise }),
+  mark_paid: (backend, op) => backend.wcUpdateOrder(op.order_id, { status: 'processing', transaction_id: op.transaction_id, meta_data: [{ key: META_KEY, value: op.key }] }),
+  update_plugin: (backend, op) => backend.wcUpdatePlugin(op.plugin),
+  rollback_deploy: (backend, op) => backend.rollbackDeploy(op.deploy_id),
+  enable_webhook: backend => backend.enableWebhook(),
+  notify: (backend, op) => backend.sendNotice({ key: op.key, order_id: op.order_id, template: op.template }),
+};
+const call = (backend, op) => CALLS[op.op](backend, op);
 
 // Sends one announced operation and writes its outcome. A 200 has landed. Anything else re-reads before deciding
 // (section 6 item 6): found landed it is `reconciled`, the rule for "already captured" with our intent pending. A
