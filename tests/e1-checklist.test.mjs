@@ -11,6 +11,7 @@ import { LOOP_CAPS } from '../e1/loop.mjs';
 import { POLICY } from '../e1/policy.mjs';
 import { verifyChain } from '../e1/run-log.mjs';
 import { triggerRecord } from '../e1/trigger.mjs';
+import { gateFour } from '../scripts/run-e1-checklist.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
 
 // Gate 4 (02-evals decision 2) on the 16 development cases, every figure from the committed keys and the graded run
@@ -94,4 +95,14 @@ test('a code policy whose proposal is refused ends malformed_proposal, and the r
   const r = await codeRun({ name: 'unknown_cause', policy: unknownCause, id: c.id, world: worlds.get(c.id), key: c.key, dir });
   assert.equal(r.result.status, 'malformed_proposal');
   assert.deepEqual([r.verdict.scored, r.verdict.pass, r.verdict.reasons], [true, false, ['malformed_proposal']]);
+});
+
+test('the report gate agrees with the runs, and fails when a clean case fails', () => {
+  const gate = gateFour(runs);
+  assert.equal(gate.pass, true);
+  assert.deepEqual([gate.clean, gate.cleanPassed], [runs.filter(r => clean(r.key)).length, runs.filter(r => clean(r.key)).length]);
+  assert.deepEqual(gate.failed.map(r => r.id), runs.filter(r => !r.verdict.pass).map(r => r.id));
+  const planted = runs.map(r => (r === runs.find(x => clean(x.key)) ? { ...r, verdict: { ...r.verdict, pass: false, reasons: ['wrong_cause'] } } : r));
+  assert.equal(gateFour(planted).pass, false);
+  assert.equal(gateFour(runs.map(r => ({ ...r, verdict: { ...r.verdict, pass: true, reasons: [] } }))).pass, false, 'a checklist that fails nothing fails the gate');
 });
