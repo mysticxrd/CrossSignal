@@ -118,9 +118,9 @@ function keyAt(world, key, now) {
 }
 
 // The proposal read on the world regenerated from its version and seed, at its clock (writes land only after
-// approval, so that is the world the proposal saw): its price, and the state of each order it marks paid or notifies. The key's
-// orders are priced the same way, as a cross-check that the key and the pricing agree: capturing and marking paid
-// every affected order, those past saving at nothing.
+// approval, so that is the world the proposal saw): its price, and the state of each order it marks paid or
+// notifies. The key's orders are priced the same way, as a cross-check that the key and the pricing agree: capturing
+// and marking paid every affected order, those past saving at nothing.
 async function readAt(world, effects, at) {
   const dir = mkdtempSync(join(tmpdir(), 'e1-grade-'));
   const sim = openSimulator({ world, journal: join(dir, 'grade.sim.jsonl'), clock: () => at.now });
