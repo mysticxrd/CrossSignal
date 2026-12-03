@@ -68,13 +68,14 @@ const intentOf = op => ({ key: op.key, op: op.op, effect: op.effect, order_id: o
 
 // Sends one announced operation and writes its outcome. A 200 has landed. Anything else re-reads before deciding
 // (section 6 item 6): found landed it is `reconciled`, the rule for "already captured" with our intent pending. A
-// refusal not found landed is `refused`. No reply at all (a timeout, a reset after sending) not found landed is
-// unknown, since the write may still land: it gets no outcome, the intent stays open, and execution stops for a
-// resume to re-read it. Eval runs never retry.
+// definite refusal (4xx) not found landed is `refused`. An ambiguous result (section 6: a timeout, a reset after
+// sending, a 5xx) not found landed is unknown, since the write may still land: it gets no outcome, the intent stays
+// open, and execution stops for a resume to re-read it. Eval runs never retry.
 async function send(log, backend, op, intent) {
   let reply;
   try { reply = await backend.capturePayment({ payment_id: op.payment_id, amount_paise: op.amount_paise }); } catch { reply = null; }
-  const outcome = reply?.ok ? 'landed' : await captured(backend, op) ? 'reconciled' : reply ? 'refused' : 'unknown';
+  const ambiguous = !reply || !(reply.http < 500);
+  const outcome = reply?.ok ? 'landed' : await captured(backend, op) ? 'reconciled' : ambiguous ? 'unknown' : 'refused';
   if (outcome === 'unknown') return outcome;
   log.append('op_outcome', { intent, key: op.key, outcome, http: reply?.http ?? null, ...(outcome === 'refused' && { error: reply.error }) });
   return outcome;
@@ -101,7 +102,8 @@ async function run(log, backend, ops, open = new Map()) {
 }
 
 // `events` must be every line of `log`, checked again just before the first write (no await lies between that check
-// and the first op_intent), so a stale copy, or a second execute in the same process, cannot pass single use.
+// and the first op_intent), so a stale copy, or a second execute or resume in the same process, cannot pass single
+// use or miss an outcome an earlier attempt wrote.
 const current = (log, events) => requireThat(events.length === log.seq, 'executor: events are not the whole run log');
 
 // Executes the approved `proposal` whose run log is `log`, with `events` the log's events so far. The approval is
@@ -126,6 +128,7 @@ export async function execute({ log, events, proposal, backend }) {
 // open intent still unsent is closed `refused`, never sent, so no intent dangles. An execution that already stopped
 // at a refusal stays stopped: going on needs a fresh approval (section 5 decision 9).
 export async function resume({ log, events, proposal, backend, torn = {} }) {
+  current(log, events);
   const decision = events.find(e => e.type === 'decision');
   requireThat(decision, 'executor: resume needs a run log with a decision');
   log.append('resume', { torn_run_log: torn.runLog ?? null, torn_journal: torn.journal ?? null });

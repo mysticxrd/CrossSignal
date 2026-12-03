@@ -136,6 +136,36 @@ test('no reply and not found landed leaves the intent open; a resume re-reads it
   assert.deepEqual(landedWrites(dir).map(w => w.payment_id), await paymentIds(sim.backend));
 });
 
+test('a 5xx not found landed is ambiguous: the intent stays open, and a capture that lands later is reconciled on resume', async t => {
+  const dir = fresh(t);
+  const { sim, log, proposal, events } = await approvedRun(dir);
+  onEnd(t, () => { sim.close(); log.close('crashed'); });
+  const unavailable = { ...sim.backend, capturePayment: async () => ({ ok: false, http: 503, error: { code: 'SERVER_ERROR', description: 'unavailable' } }) };
+  assert.equal((await execute({ log, events: events(), proposal, backend: unavailable })).status, 'interrupted');
+  const [intent] = ops(events());
+  assert.deepEqual(ops(events()).map(e => e.type), ['op_intent'], 'a 5xx is not written down as refused');
+  await sim.backend.capturePayment({ payment_id: intent.payment_id, amount_paise: intent.amount_paise });
+  assert.equal((await resume({ log, events: events(), proposal, backend: sim.backend })).status, 'applied');
+  const settled = ops(events()).find(e => e.type === 'op_outcome' && e.intent === intent.seq);
+  assert.equal(settled.outcome, 'reconciled');
+  assert.deepEqual(landedWrites(dir).map(w => w.payment_id), await paymentIds(sim.backend), 'each payment captured once');
+});
+
+test('a resume given a stale copy of the run log writes nothing', async t => {
+  const dir = fresh(t);
+  const { sim, log, proposal, events } = await approvedRun(dir);
+  onEnd(t, () => { sim.close(); log.close('crashed'); });
+  const timeout = { ...sim.backend, capturePayment: async () => { throw new Error('timed out'); } };
+  await execute({ log, events: events(), proposal, backend: timeout });
+  const stale = events();
+  const refusing = { ...sim.backend, capturePayment: async () => ({ ok: false, http: 400, error: { code: 'BAD_REQUEST_ERROR', description: 'no' } }) };
+  assert.equal((await resume({ log, events: stale, proposal, backend: refusing })).refusal, 'op_refused');
+  const lines = events().length;
+  await assert.rejects(resume({ log, events: stale, proposal, backend: sim.backend }), /not the whole run log/);
+  assert.equal(events().length, lines);
+  assert.equal(landedWrites(dir).length, 0);
+});
+
 test('a stale copy of the run log cannot pass single use', async t => {
   const dir = fresh(t);
   const { sim, log, proposal, events } = await approvedRun(dir);
