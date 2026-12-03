@@ -317,6 +317,10 @@ _Avoid_: bug class, error type
 An answer that never reads the records, such as always no cause, scored by the same grader; a method must beat every floor before its score says it read anything.
 _Avoid_: dummy baseline, trivial baseline
 
+**Code policy**:
+Code that takes a run's turns in place of a model, through the agent's own loop, tools, caps, run log and approval, so the checklist baseline and the floors are logged, decided and graded exactly as the agent is.
+_Avoid_: mock model, fake agent, script run
+
 **Grader version**:
 One hashed edition of the grader, the verifier, the answer-key format, each check's mode and the grader self-test; the change a grader judges can never alter it.
 _Avoid_: scorer config, eval version

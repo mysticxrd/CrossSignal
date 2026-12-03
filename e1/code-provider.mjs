@@ -1,0 +1,44 @@
+// Ticket 13: a code provider. It answers the agent loop's sends in Nebius's shape, but the turns come from a code
+// policy, not a model, so the checklist baseline and the floors run through the same loop, tools, caps and run log
+// as the agent and are graded by the same grader. Nothing leaves the process and nothing is spent: the price card
+// prices every token at zero, names the policy as its model, and the provider reports one prompt token and no
+// output per send, the least the loop's usage check takes.
+//
+// A policy is an async generator function given the trigger. Each value it yields is one turn: a list of
+// [tool, args] calls. What the yield returns is that turn's results, one parsed envelope per call, in order; a call
+// the loop refused comes back as the loop's note. A policy ends by yielding a turn that is a lone propose call.
+import { requireThat } from '../db/benchmark/contracts.mjs';
+
+// The price card of a code policy: no provider, no price. runLoop reserves and settles against it, at zero.
+export const codeCard = name => Object.freeze({ id: `code-${name}`, provider: 'code', model: `crosssignal/${name}`, contextTokens: null,
+  usdPerMillion: Object.freeze({ input: 0, cachedInput: 0, output: 0 }) });
+// runLoop hands its key to the provider; a code provider reads none, so this placeholder only fits the key's shape.
+export const CODE_KEY = 'code-provider-reads-no-key';
+
+export function codeProvider(card, policy) {
+  let run = null, turn = 0;
+  const fetchImpl = async (url, init) => {
+    requireThat(url.endsWith('/chat/completions'), `code provider: unexpected request to ${url}`);
+    const { messages } = JSON.parse(init.body);
+    let step;
+    if (run === null) {
+      run = policy(JSON.parse(messages[1].content));
+      step = await run.next();
+    } else {
+      // The results of the last turn: the tool messages after the last assistant message, in call order.
+      const last = messages.findLastIndex(m => m.role === 'assistant');
+      step = await run.next(messages.slice(last + 1).filter(m => m.role === 'tool').map(m => JSON.parse(m.content)));
+    }
+    requireThat(!step.done, 'code provider: the policy ended without proposing');
+    turn += 1;
+    const toolCalls = step.value.map(([name, args], i) => ({ id: `call_${turn}_${i}`, type: 'function',
+      function: { name, arguments: JSON.stringify(args) } }));
+    return new Response(JSON.stringify({
+      id: `code-${turn}`, model: card.model,
+      usage: { prompt_tokens: 1, completion_tokens: 0, total_tokens: 1, prompt_tokens_details: { cached_tokens: 0 },
+        completion_tokens_details: { reasoning_tokens: 0 } },
+      choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: null, tool_calls: toolCalls } }],
+    }), { status: 200 });
+  };
+  return { fetchImpl };
+}
