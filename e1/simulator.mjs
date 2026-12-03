@@ -26,13 +26,13 @@ const openJournals = new Set();
 const refusal = (description, field) =>
   ({ ok: false, http: 400, error: { code: 'BAD_REQUEST_ERROR', description, ...(field && { field }) } });
 
-// Each write: `check` returns a refusal or null and changes nothing; `apply` changes the state and returns the
-// record. Replay runs the same pair over the journal, so a restart cannot apply a write differently.
+// Each write: `check` returns a refusal or null and changes nothing; `apply` changes the state ({ payments, store })
+// and returns the record. Replay runs the same pair over the journal, so a restart cannot apply a write differently.
 const WRITES = {
   // Razorpay capture, judged as of the write's clock `at`, as reads are: the amount must equal the authorized
   // amount, and a second capture is refused.
   capture_payment: {
-    check: (payments, { payment_id, amount_paise, at }) => {
+    check: ({ payments }, { payment_id, amount_paise, at }) => {
       const stored = payments.get(payment_id);
       if (!(stored?.created_at <= at)) return refusal('The id provided does not exist', 'payment_id');
       const payment = asOf(stored, at);
@@ -43,11 +43,16 @@ const WRITES = {
     },
     // A payment the world never captures can only be refunded by the capture window's auto-refund, still ahead of
     // `at` (check); the capture cancels it, as at Razorpay. A later capture's refunds are the merchant's and stay.
-    apply: (payments, { payment_id, at }) => {
+    apply: ({ payments }, { payment_id, at }) => {
       const payment = payments.get(payment_id);
       if (payment.captured_at === undefined) delete payment.refunds;
       return Object.assign(payment, { status: 'captured', captured_at: at });
     },
+  },
+  // WooCommerce's order update (e1/store.mjs updateOrder), which marks an order paid.
+  update_order: {
+    check: ({ store }, { order_id, at, ...body }) => store.checkUpdate(order_id, body, at),
+    apply: ({ store }, { order_id, at, ...body }) => store.applyUpdate(order_id, body, at),
   },
 };
 
@@ -109,6 +114,7 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
   const store = openStore({ version, seed, orders, injection });
   const analytics = openAnalytics({ version, days, orders: structuredClone(world.orders), injection });
   const header = { type: 'header', world_version: version.id, seed, world_hash: hash };
+  const state = { payments, store };
 
   closeSync(openSync(journal, 'a'));
   const fd = openSync(journal, 'r+');
@@ -126,9 +132,9 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
       } else if (entry.type === 'op') {
         if (!Object.hasOwn(WRITES, entry.op)) throw mismatch(journal, seq, `unknown write ${entry.op}`);
         if (!Number.isInteger(entry.args?.at)) throw mismatch(journal, seq, 'no whole-second case clock');
-        const refused = WRITES[entry.op].check(payments, entry.args);
-        if (refused) throw mismatch(journal, seq, `the world refuses it on replay (${refused.error.description})`);
-        WRITES[entry.op].apply(payments, entry.args);
+        const refused = WRITES[entry.op].check(state, entry.args);
+        if (refused) throw mismatch(journal, seq, `the world refuses it on replay (${refused.error.description ?? refused.error.message})`);
+        WRITES[entry.op].apply(state, entry.args);
       } else if (entry.type !== 'torn') {
         throw mismatch(journal, seq, `unknown entry ${entry.type}`);
       }
@@ -154,11 +160,11 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
     requireThat(!broken, 'simulator: a journal write failed; reopen the simulator to recover');
     const landed = { ...args, at: clock() };
     requireThat(Number.isInteger(landed.at), 'simulator: the case clock must give whole seconds');
-    const refused = WRITES[op].check(payments, landed);
+    const refused = WRITES[op].check(state, landed);
     if (refused) return refused;
     append({ type: 'op', op, args: landed });
     // Memory follows the journal at once, so nothing after this line can leave the two apart.
-    const body = structuredClone(WRITES[op].apply(payments, landed));
+    const body = structuredClone(WRITES[op].apply(state, landed));
     onJournaled?.(op, landed);
     return { ok: true, http: 200, body };
   }
@@ -212,6 +218,7 @@ export function openSimulator({ world, journal, clock, onJournaled } = {}) {
         && (email === null || m.email.toLowerCase() === email.toLowerCase())), query);
     },
     capturePayment: ({ payment_id, amount_paise } = {}) => write('capture_payment', { payment_id, amount_paise }),
+    wcUpdateOrder: (id, { status, transaction_id, meta_data } = {}) => write('update_order', { order_id: id, status, transaction_id, meta_data }),
   });
   return {
     backend,

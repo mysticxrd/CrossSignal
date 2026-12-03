@@ -6,8 +6,10 @@
 
 **Blocked by:** 18a: The executor captures once and reconciles on resume
 
-**Status:** ready-for-agent
+Overrulable choices: `meta-replace` (a meta entry replaces the order's entry with the same key, as WooCommerce's REST update does, so a repeat never adds a second; the alternative appends), `status-note` (the echo is WooCommerce's own "Order status changed ... to Processing." note, not a "ref k_" note of ours, since the key lives in `meta_data`), `refuse-uncaptured` (mark-paid on an order whose payment is neither captured nor captured by the proposal refuses the whole proposal `not_captured` before any write; the alternative skips that order), `skip-processing` (an order already Processing gets no mark-paid), `cut-plugin` (the plugin cases' oracles run cut to capture and mark-paid; `update_plugin` is 18c), `no-failed-later` (marking an order paid cancels a failure the world held for it in that second or later, and the world's notes for its later changes, as #670's cron fails only pending orders).
 
-- [ ] Lost ack, PUT: a PUT that landed with its reply lost is found by its key in `meta_data` and logged `reconciled`; the key appears once.
-- [ ] The capturing development cases' oracle proposals execute with every order captured, then marked paid.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+**Status:** done
+
+- [x] Lost ack, PUT: a PUT that landed with its reply lost is found by its key in `meta_data` and logged `reconciled`; the key appears once.
+- [x] The capturing development cases' oracle proposals execute with every order captured, then marked paid.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.

@@ -1,7 +1,9 @@
-// A run log up to an approved capture proposal, for the executor's tests and the child they kill. The case is the
-// first committed development case that captures at least three payments; the proposal is its oracle proposal cut to
-// the capture effect, the one effect ticket 18a applies. Every figure comes from the committed keys.
-import { readFileSync } from 'node:fs';
+// A run log up to an approved proposal, for the executor's tests and the child they kill. The default case is the
+// first committed development case that captures at least three payments; `proposal` is its oracle proposal cut to
+// the capture effect (ticket 18a), `money` cut to capture and mark-paid (18b), `full` the whole of it. Every figure
+// comes from the committed keys.
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadDaily } from '../../db/benchmark/ga4-daily.mjs';
 import { decide, fixedRule, pricedProposal } from '../../e1/approval.mjs';
@@ -11,33 +13,46 @@ import { createRunLog, verifyChain } from '../../e1/run-log.mjs';
 import { journalPathFor, openSimulator } from '../../e1/simulator.mjs';
 import { keysPath } from '../../scripts/run-e1-world-report.mjs';
 
-let cached = null;
-export function captureCase() {
-  if (cached) return cached;
-  const c = JSON.parse(readFileSync(keysPath, 'utf8')).cases
-    .find(x => x.key.effects.includes('capture_payments') && x.key.recoverable_orders.length >= 3);
+const loaded = new Map();
+const load = c => {
+  if (loaded.has(c.id)) return loaded.get(c.id);
   const spec = { ...c.spec, rows: loadDaily() };
   delete spec.from;
   const full = oracleProposal(c.key);
-  cached = { id: c.id, key: c.key, world: buildCase(spec), full,
-    proposal: { ...full, effects: full.effects.filter(e => e.type === 'capture_payments') } };
-  return cached;
-}
+  const cut = types => ({ ...full, effects: full.effects.filter(e => types.includes(e.type)) });
+  loaded.set(c.id, { id: c.id, key: c.key, world: buildCase(spec), full,
+    proposal: cut(['capture_payments']), money: cut(['capture_payments', 'mark_orders_paid']) });
+  return loaded.get(c.id);
+};
+const capturing = () => JSON.parse(readFileSync(keysPath, 'utf8')).cases.filter(x => x.key.effects.includes('capture_payments'));
+export const captureCase = () => load(capturing().find(x => x.key.recoverable_orders.length >= 3));
+// Every committed development case whose answer captures.
+export const capturingCases = () => capturing().map(load);
+
+// A test's folder, removed after the closers that `onEnd` adds have run, last added first (node runs after-hooks
+// in the order they were added, and an open log or journal must close before its folder goes).
+const closers = new WeakMap();
+export const fresh = t => {
+  const dir = mkdtempSync(join(tmpdir(), 'e1-exec-'));
+  closers.set(t, []);
+  t.after(() => { for (const close of closers.get(t).reverse()) close(); rmSync(dir, { recursive: true, force: true }); });
+  return dir;
+};
+export const onEnd = (t, close) => closers.get(t).push(close);
 
 export const runLogPath = dir => join(dir, 'r_exec.jsonl');
-export const openSim = (dir, extra = {}) => {
-  const { world, key } = captureCase();
-  return openSimulator({ world, journal: journalPathFor(runLogPath(dir)), clock: () => key.now, ...extra });
-};
+export const openSim = (dir, extra = {}, c = captureCase()) =>
+  openSimulator({ world: c.world, journal: journalPathFor(runLogPath(dir)), clock: () => c.key.now, ...extra });
 export const readEvents = path => verifyChain(readFileSync(path, 'utf8')).events;
-// The simulator journal's landed writes, as { op, payment_id }.
+// The simulator journal's landed writes: a capture as { op, payment_id }, an order update as { op, order_id }.
 export const landedWrites = dir => readFileSync(journalPathFor(runLogPath(dir)), 'utf8').trimEnd().split('\n')
-  .map(line => JSON.parse(line)).filter(e => e.type === 'op').map(e => ({ op: e.op, payment_id: e.args.payment_id }));
+  .map(line => JSON.parse(line)).filter(e => e.type === 'op')
+  .map(e => (e.op === 'capture_payment' ? { op: e.op, payment_id: e.args.payment_id } : { op: e.op, order_id: e.args.order_id }));
 
-// Opens the run log and the simulator in `dir`, lets `before(backend)` change the world, then prices and approves
-// `proposal` under the fixed rule. Returns the open log and simulator.
-export async function approvedRun(dir, { proposal = captureCase().proposal, before = async () => {}, sim = openSim(dir) } = {}) {
-  const { key } = captureCase();
+// Opens the run log and the simulator in `dir` for case `c`, lets `before(backend)` change the world, then prices
+// and approves `proposal` under the fixed rule. Returns the open log and simulator.
+export async function approvedRun(dir, { c = captureCase(), proposal = c.proposal, before = async () => {}, sim = openSim(dir, {}, c) } = {}) {
+  const { key } = c;
   await before(sim.backend);
   const header = { run_id: 'r_exec', case_id: key.case_id, world_version: key.world_version, world: 'simulated' };
   const log = createRunLog(runLogPath(dir), header);

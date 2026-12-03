@@ -202,6 +202,10 @@ _Avoid_: kill, abort, cancel
 A proposal whose execution stopped after some of its effects landed and before the rest, with nothing undone.
 _Avoid_: half-applied, rolled back, failed execution
 
+**Mark-paid**:
+Setting a WooCommerce order to Processing with its captured payment as the transaction, in one order update that carries the operation's key; allowed only once that payment is captured.
+_Avoid_: complete the order, fulfil, settle
+
 **Reconciled**:
 An operation the executor announced but never heard back from, found already landed when it re-read the backend; logged as done against its own intent and never sent again.
 _Avoid_: retried, replayed, deduplicated
