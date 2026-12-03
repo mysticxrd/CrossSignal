@@ -19,6 +19,19 @@ export const CHANGES = Object.freeze([
     change: 'The recovery playbooks look back past 24 h: in 24 h blocks, up to 3 days (the manual capture window), while compare_records still shows the pair they recover.' }),
 ]);
 export const CHECKLIST_VERSION = CHANGES.length + 1;
+// The rules in the order `checklist` tests them, each with the one signal it reads; each names a different cause,
+// so the cause a run proposed names the rule that fired. The report prints this table.
+const T = THRESHOLDS;
+export const RULES = Object.freeze([
+  ['webhook_disabled', '`webhook_deliveries` shows the webhook disabled, or `webhook_delivery_stats` shows deliveries not delivered'],
+  ['plugin_670', `\`compare_records\` shows failed orders with authorized payments, and \`wc_system_status\` shows plugin ${AFFECTED_PLUGIN.versions.join(' or ')}`],
+  ['late_authorization', '`compare_records` shows failed orders with authorized payments, on any other plugin version'],
+  ['webhook_delayed', '`compare_records` shows pending orders with captured payments'],
+  ['upi_outage', `\`payment_outcomes\`: one method's failed count is at least ${T.at_least} and ${T.times}x the week before`],
+  ['traffic_drop', `\`store_revenue\`: orders placed are at most ${T.drop}x the week before`],
+  ['bad_deploy', `\`list_deploys\`: a deploy in the last ${T.deploy_hours} h`],
+  ['none', 'no rule above matched'],
+].map(([cause, signal], i) => Object.freeze({ rule: i + 1, cause, signal })));
 
 // One check's rows, keyed by their non-measure fields joined with '/', each { now, before } as counts; none for a
 // call the loop refused.
@@ -80,10 +93,11 @@ export async function* checklist(trigger) {
   const pair = key => pairs.get(key)?.now ?? 0;
 
   // 1. Webhook disabled → re-enable and replay: mark paid the pending orders whose payment was captured.
-  const undelivered = stats.result.rows.some(r => (r.window?.not_delivered ?? 0) > 0);
-  if (hook.result.webhook?.status === 'disabled' || undelivered) {
+  const undelivered = (stats.result?.rows ?? []).some(r => (r.window?.not_delivered ?? 0) > 0);
+  const disabled = hook.result?.webhook?.status === 'disabled';
+  if (disabled || undelivered) {
     const ids = yield* targets(yield* since('pending/captured', pair('pending/captured'), W), W.to, 'pending', 'captured');
-    return yield [['propose', proposal('webhook_disabled', 'The Razorpay webhook is disabled; re-enable it and mark paid the orders whose payment was captured.',
+    return yield [['propose', proposal('webhook_disabled', `${disabled ? 'The Razorpay webhook is disabled' : 'Deliveries to the Razorpay webhook are failing'}; re-enable it and mark paid the orders whose payment was captured.`,
       [{ type: 'enable_webhook' }, ...(ids.length > 0 ? [{ type: 'mark_orders_paid', order_ids: ids }] : [])])]];
   }
   // 2 and 3. Failed orders whose payment is authorized: the plugin version, else late authorization.

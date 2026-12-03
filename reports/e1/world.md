@@ -1,6 +1,6 @@
 # E1 world report: the baseline
 
-**BUILT: the world generator, the trigger, the causes and decoy the cases below inject, and their answer keys. SIMULATED: every order and payment, following GA4's real daily revenue. PLANNED: the agent and the checklist baseline.**
+**BUILT: the world generator, the trigger, the causes and decoy the cases below inject, their answer keys, and the checklist baseline. SIMULATED: every order and payment, following GA4's real daily revenue. PLANNED: the agent. The checklist baseline's results are in `reports/e1/checklist.md`.**
 
 | | |
 |---|---|

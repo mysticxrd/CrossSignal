@@ -6,7 +6,7 @@
 
 **Blocked by:** 13a: The checklist and the floors run through the agent's loop
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The report's figures come from the graded runs, and `--check` passes on a fresh run.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] The report's figures come from the graded runs, and `--check` passes on a fresh run.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.
