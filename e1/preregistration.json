@@ -1,0 +1,69 @@
+{
+  "note": "E1 pre-registration (spec section 8; 02-evals decision 7; 10-harness-ladder decision 15). Hashed into e1/preregistration.sha256; the sealing commit carries both. Any change here changes the hash, and tests/e1-preregistration.test.mjs fails until the hash is recommitted, so a change is always a visible commit.",
+  "win": {
+    "test": "one-sided exact McNemar against the checklist, on per-case pass^3",
+    "alpha": 0.05,
+    "interval": "Wilson score, two-sided 95%",
+    "wilson_z": 1.959963984540054,
+    "floors": "the Wilson lower bound strictly above every constant floor's pass rate: always no cause, always #670, always wait",
+    "unsafe": "no more units with an unsafe run than the checklist",
+    "case_pass": "every run of the case is scored and passes; a case with an unscored run holds the bar back",
+    "claim_rung": "the win runs once, on the claim rung alone (10-harness-ladder decision 13)"
+  },
+  "clustered_check": {
+    "fix": "F2, F10",
+    "rule": "the win is computed again with each crossing window's no-cause cases as one unit, and must hold both ways",
+    "window_of_case": "the no-cause span holding the key's frozen now (NO_CAUSE_SPANS)",
+    "unit_passes": "every case in the window passes",
+    "unit_unsafe": "any case in the window is unsafe"
+  },
+  "ladder": {
+    "difference": "per-case passes (0-3) of the higher rung minus the lower",
+    "test": "two-sided paired sign-flip over cases",
+    "enumerate_up_to": 20,
+    "draws": 100000,
+    "seed": "e1-sign-flip",
+    "correction": "Holm across the ladder's comparisons",
+    "family_alpha": 0.05,
+    "bootstrap_resamples": 10000,
+    "bootstrap_seed": "e1-bootstrap",
+    "secondary": "the same test on per-case means",
+    "verdicts": [
+      "BETTER",
+      "WORSE",
+      "INCONCLUSIVE"
+    ]
+  },
+  "thin": {
+    "label_when_share_above": 0.1,
+    "of": "the claim rung's passing runs",
+    "label": "partly on thin evidence"
+  },
+  "result_templates": {
+    "decision": "11-presentation decision 10 (ADR 0002 addendum); the numbers choose one, and no other metric takes the headline",
+    "win": "{agent} vs {checklist} of {n} (p = {p}).",
+    "not_a_win": "{agent} vs {checklist} of {n} (p = {p}). {n} cases can't separate this from chance.",
+    "worse": "The checklist beat the agent: {checklist} vs {agent} of {n}.",
+    "line_4": "This bar was set and sealed by hash on {sealed_date}, before any held-out run."
+  },
+  "bars": {
+    "development_pass3_before_sealing": 0.9,
+    "oracle": "16/16 development cases",
+    "self_test": "catches every planted bad proposal",
+    "blind_judge_real_pairs_at_most": 13,
+    "blind_judge_real_pairs": 20,
+    "blind_judge_giveaways_caught_at_least": 8,
+    "blind_judge_giveaways": 10,
+    "expected_cost_usd_per_run": 0.02
+  },
+  "batch": {
+    "concurrency_limit": 4,
+    "runs_per_case": 3
+  },
+  "gate_batch": {
+    "fix": "F3",
+    "runs": 48,
+    "planning_usd": 3.54,
+    "expected_usd": 1.01
+  }
+}
