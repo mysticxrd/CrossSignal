@@ -65,6 +65,20 @@ for (const [name, answer, halt] of [
   });
 }
 
+test('a stop read on resume, after a landed capture and a lost mark-paid, still reports the capture applied', async t => {
+  const dir = fresh(t);
+  const c = captureCase();
+  const { sim, log, events } = await approvedRun(dir, { c, proposal: c.money });
+  onEnd(t, () => { sim.close(); log.close('crashed'); });
+  const timeout = { ...sim.backend, wcUpdateOrder: async () => { throw new Error('timed out'); } };
+  const first = await execute({ controls: NO_CONTROLS, log, events: events(), proposal: c.money, backend: timeout });
+  assert.deepEqual([first.status, first.applied.length], ['interrupted', 1]);
+  const result = await resume({ controls: from(1, () => ({ stop: true, switch: false })), log, events: events(), proposal: c.money, backend: sim.backend });
+  assert.deepEqual([result.status, result.applied], ['partially_applied', first.applied]);
+  assert.deepEqual([events().at(-1).type, events().at(-1).applied], ['stop', first.applied.length]);
+  assert.equal(landedWrites(dir).length, first.applied.length);
+});
+
 test('a caller that passes no controls throws before anything is written, and so does a bad run id', async t => {
   const dir = fresh(t);
   const { sim, log, proposal, events } = await approvedRun(dir);

@@ -223,9 +223,9 @@ const refuse = (log, stage, refusal, detail = {}) => {
 // the proposal is partially applied once anything has. `open` maps an op key to an intent a resume found open and
 // not landed: that operation is sent under its own intent instead of a new one, and a stop before it closes that
 // intent `refused`, never sent, so no intent dangles.
-// `fresh` runs once, after the first read of the controls and before anything is written, with no await between.
-async function run(log, backend, ops, controls, { open = new Map(), fresh = () => {} } = {}) {
-  const applied = [], unsent = new Map(open);
+// `earlier` holds what a resumed execution applied before it. `fresh` runs once, after the first read of the controls and before anything is written, with no await between.
+async function run(log, backend, ops, controls, { open = new Map(), earlier = [], fresh = () => {} } = {}) {
+  const applied = [...earlier], unsent = new Map(open);
   for (const [i, op] of ops.entries()) {
     const { halt } = await readControls(controls);
     if (i === 0) fresh();
@@ -297,6 +297,10 @@ export async function resume({ log, events, proposal, backend, controls, torn = 
   if (!approval.ok) return stop(approval.refusal);
   const planned = await plan(proposal, view, approval.approval.nonce);
   if (planned.refusal) return stop(planned.refusal, planned.detail);
-  const settled = new Set(intents.filter(e => !open.has(e.key)).map(e => e.key));
-  return run(log, backend, planned.ops.filter(op => !settled.has(op.key)), controls, { open });
+  // What landed before this resume, or was reconciled by it, counts as applied, so a stop or refusal now still
+  // reports the proposal partially applied.
+  const outcomes = new Map(events.filter(e => e.type === 'op_outcome').map(e => [e.intent, e.outcome]));
+  const earlier = intents.filter(e => !open.has(e.key)).map(e => ({ key: e.key, outcome: outcomes.get(e.seq) ?? 'reconciled' }));
+  const settled = new Set(earlier.map(e => e.key));
+  return run(log, backend, planned.ops.filter(op => !settled.has(op.key)), controls, { open, earlier });
 }
