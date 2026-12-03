@@ -4,6 +4,13 @@
 // anything else, or a read that throws, is unreadable, and unreadable means stop.
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { requireThat } from '../db/benchmark/contracts.mjs';
+
+// A caller that passes no controls is a programming error, so it throws before anything is written: it must not be
+// logged as a switch nobody touched.
+export function requireControls(controls) {
+  requireThat(typeof controls?.read === 'function', 'controls: execute, resume and decide need controls (NO_CONTROLS for an eval)');
+}
 
 // What the executor and the approval act on: { halt: null } to go on, or { halt: 'stop' | 'switch' | 'unreadable' }.
 // The switch is named first when both are on: it is the wider control.
@@ -17,6 +24,7 @@ export async function readControls(controls) {
 // Controls kept as files in `dir`: the switch is on while `dir/switch` exists, a run's stop while `dir/stop-<run_id>`
 // does. A file that is absent is off; any other error (permissions, a broken disk) makes the read throw.
 export function fileControls(dir, runId) {
+  requireThat(typeof runId === 'string' && /^[\w-]+$/.test(runId), `controls: bad run id ${runId}`);
   const on = async name => {
     try { await stat(join(dir, name)); return true; } catch (error) {
       if (error.code === 'ENOENT') return false;

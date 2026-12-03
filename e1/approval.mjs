@@ -10,7 +10,7 @@
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { sumPaise } from './answer-key.mjs';
 import { canonicalJson } from './canonical.mjs';
-import { readControls } from './controls.mjs';
+import { readControls, requireControls } from './controls.mjs';
 import { POLICY, POLICY_VERSION, policyFlags } from './policy.mjs';
 import { sha256 } from './run-log.mjs';
 import { orderStates, paymentOf, priceProposal } from './tools/pricing.mjs';
@@ -101,6 +101,7 @@ const withoutLogFields = event => Object.fromEntries(Object.entries(event).filte
 // without its decision.
 export async function decide({ log, header, priced, backend, controls, stateHash = null, by }) {
   requireThat(['person', 'fixed_rule'].includes(by.provenance), `approval: unknown provenance ${by.provenance}`);
+  requireControls(controls);
   const now = await backend.now(), targets = hash(await targetState(priced.proposal, backend));
   const confirmed = [...(by.confirmed ?? [])].sort(), world = stateHash ? stateHash() : null;
   const { halt } = by.approved ? await readControls(controls) : { halt: null };
@@ -130,7 +131,8 @@ export const fixedRule = priced => ({ provenance: 'fixed_rule', approver: 'fixed
 // to run, against the backend as of now: { ok: true, approval } or { ok: false, refusal }. Refusals:
 // `not_approved` (no yes), `proposal_changed` (the proposal or the logged priced proposal no longer hashes to what
 // was approved), `approval_mismatch` (the record does not name this run log's priced proposal and head, or another
-// policy version), `approval_used` (an operation already ran under it), `expired`, `escalation_unconfirmed`,
+// policy version), `stopped` (a stop, the switch or an unreadable read halted an execution under it, even before its
+// first operation: going on needs a fresh approval), `approval_used` (an operation already ran under it), `expired`, `escalation_unconfirmed`,
 // `targets_changed`. It guards the start of an execution: resuming after a crash, where this proposal's own landed
 // operations have changed its targets, is the executor's (ticket 18), which reconciles before it goes on.
 export async function checkApproval({ events, proposal, backend }) {
@@ -144,6 +146,7 @@ export async function checkApproval({ events, proposal, backend }) {
   const header = events.find(e => e.type === 'header');
   if (approval.priced_proposal !== pricedEvent.seq || approval.log_head !== decision.prev || approval.run_id !== header?.run_id
     || approval.nonce !== nonceOf(header.run_id, decision.prev) || approval.policy_version !== POLICY_VERSION) return refuse('approval_mismatch');
+  if (events.some(e => e.type === 'stop' && e.seq > decision.seq)) return refuse('stopped');
   if (events.some(e => e.type === 'op_intent' && e.seq > decision.seq)) return refuse('approval_used');
   if (await backend.now() >= approval.expiry) return refuse('expired');
   if (!priced.escalations.every(x => approval.confirmed_escalations.includes(x))) return refuse('escalation_unconfirmed');

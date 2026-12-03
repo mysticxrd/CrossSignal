@@ -49,7 +49,7 @@ for (const [name, answer, halt] of [
   ['a read that throws', () => { throw new Error('disk gone'); }, 'unreadable'],
   ['an answer that is not two booleans', () => ({ stop: 'no', switch: false }), 'unreadable'],
 ]) {
-  test(`${name} before the first operation: stop is written and nothing is announced or sent`, async t => {
+  test(`${name} before the first operation: stop is written, nothing is sent, and the approval is spent`, async t => {
     const dir = fresh(t);
     const { sim, log, proposal, events } = await approvedRun(dir);
     onEnd(t, () => { sim.close(); log.close('crashed'); });
@@ -58,8 +58,23 @@ for (const [name, answer, halt] of [
     assert.deepEqual([events().at(-1).type, events().at(-1).by], ['stop', halt]);
     assert.deepEqual(ops(events()), []);
     assert.equal(landedWrites(dir).length, 0);
+    // Nothing ran under the approval, yet the stop spends it: a second execute with the halt gone still refuses.
+    const again = await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend });
+    assert.deepEqual(again, { status: 'refused', refusal: 'stopped', applied: [] });
+    assert.equal(landedWrites(dir).length, 0);
   });
 }
+
+test('a caller that passes no controls throws before anything is written, and so does a bad run id', async t => {
+  const dir = fresh(t);
+  const { sim, log, proposal, events } = await approvedRun(dir);
+  onEnd(t, () => { sim.close(); log.close('crashed'); });
+  const before = events().length;
+  await assert.rejects(execute({ log, events: events(), proposal, backend: sim.backend }), /need controls/);
+  await assert.rejects(resume({ log, events: events(), proposal, backend: sim.backend }), /need controls/);
+  assert.equal(events().length, before);
+  for (const runId of [undefined, '', '../r_1']) assert.throws(() => fileControls(dir, runId), /bad run id/);
+});
 
 test('a crash resumes under the same approval, and a stop read then closes the open intent unsent', async t => {
   const dir = fresh(t);

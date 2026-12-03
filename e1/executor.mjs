@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { checkApproval } from './approval.mjs';
 import { RAZORPAY_PLUGIN } from './backend.mjs';
-import { readControls } from './controls.mjs';
+import { readControls, requireControls } from './controls.mjs';
 import { sha256 } from './run-log.mjs';
 import { paymentOf } from './tools/pricing.mjs';
 
@@ -253,6 +253,7 @@ const current = (log, events) => requireThat(events.length === log.seq, 'executo
 // checked first (single use, hashes, expiry, targets), then every effect, and only then does anything write.
 // `controls` (e1/controls.mjs) holds the stop and the switch, read before every operation.
 export async function execute({ log, events, proposal, backend, controls }) {
+  requireControls(controls);
   current(log, events);
   const approval = await checkApproval({ events, proposal, backend });
   if (!approval.ok) return refuse(log, 'approval', approval.refusal);
@@ -273,6 +274,7 @@ export async function execute({ log, events, proposal, backend, controls }) {
 // targets (section 5 decision 9). A crash is not a stop, so it resumes under the same approval, still reading the
 // controls before every operation.
 export async function resume({ log, events, proposal, backend, controls, torn = {} }) {
+  requireControls(controls);
   current(log, events);
   const decision = events.find(e => e.type === 'decision');
   requireThat(decision, 'executor: resume needs a run log with a decision');
