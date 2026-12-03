@@ -86,6 +86,12 @@ async function plan(proposal, backend, nonce) {
   return { ops };
 }
 
+// The intent names the operation and saves its target as it stood, which a resume needs (beforeOwn); each field is
+// listed, so nothing reaches the run log by being added to a planned operation.
+const intentOf = ({ key, op, effect, order_id, payment_id, amount_paise, transaction_id, before }) =>
+  (op === 'capture_payment' ? { key, op, effect, order_id, payment_id, amount_paise, before }
+    : { key, op, effect, order_id, transaction_id, before });
+
 // The backend call an operation makes: Razorpay's capture, or WooCommerce's PUT with our key in `meta_data` (section
 // 6 item 6: one PUT, the note an echo WooCommerce writes).
 const call = (backend, op) => (op.op === 'capture_payment'
@@ -118,7 +124,7 @@ const refuse = (log, stage, refusal, detail = {}) => {
 async function run(log, backend, ops, open = new Map()) {
   const applied = [];
   for (const op of ops) {
-    const intent = open.get(op.key) ?? log.append('op_intent', op).seq;
+    const intent = open.get(op.key) ?? log.append('op_intent', intentOf(op)).seq;
     const outcome = await send(log, backend, op, intent);
     if (outcome === 'unknown') return { status: 'interrupted', refusal: 'no_reply', applied, stopped_at: op.key };
     if (outcome === 'refused') return { status: applied.length > 0 ? 'partially_applied' : 'refused', refusal: 'op_refused', applied, stopped_at: op.key };

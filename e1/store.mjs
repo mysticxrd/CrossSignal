@@ -105,7 +105,8 @@ export function openStore({ version, seed, orders, injection = null }) {
     };
   };
   const visible = (id, now) => (byId.get(id)?.created_at <= now ? byId.get(id) : null);
-  let nextNote = Math.max(store.first_note_id - 1, ...[...notes.values()].flat().map(n => n.id)) + 1;
+  // Ids were given in time order from first_note_id, so the next is one past the last.
+  let nextNote = store.first_note_id + [...notes.values()].reduce((sum, list) => sum + list.length, 0);
 
   return {
     // GET /wc/v3/orders with after/before in site time, per_page and offset. WooCommerce sorts by date; section 3
@@ -161,8 +162,9 @@ export function openStore({ version, seed, orders, injection = null }) {
     },
     // PUT /wc/v3/orders/<id>, cut to the one update the executor makes (section 6 item 6): status `processing`, a
     // `transaction_id` and `meta_data` entries. As WooCommerce does, a move to processing sets date_paid and writes
-    // its own status-change note (the echo); a meta entry replaces the order's entry with the same key, so a repeat
-    // never adds a second. `check` changes nothing; `apply` is what the simulator journals and replays.
+    // its own status-change note (the echo); a meta entry replaces the order's entry with the same key, the last of a
+    // request's entries winning, so a repeat never adds a second. `check` changes nothing; `apply` is what the
+    // simulator journals and replays.
     checkUpdate(id, { status, transaction_id, meta_data } = {}, at) {
       if (!visible(id, at)) return noOrder;
       if (status !== 'processing') return invalid('status');
@@ -174,12 +176,16 @@ export function openStore({ version, seed, orders, injection = null }) {
       const order = byId.get(id), was = stateAt(order, at).status;
       if (was !== 'processing') {
         order.paid_at = at;
-        // A paid order is no longer pending, so a later failure the world held for it (#670's cron) never comes.
-        if (order.failed_at > at) delete order.failed_at;
+        // Paid now, the order leaves the future the world held for it: a failure in this second or later (#670's
+        // cron) never comes, and the notes the world wrote for its later changes, which every note after `at` is
+        // (world.mjs orderNotes), are never written.
+        if (order.failed_at >= at) delete order.failed_at;
+        notes.set(id, notes.get(id).filter(n => n.at <= at));
         notes.get(id).push({ id: nextNote++, woo_id: id, at, note: `Order status changed from ${LABEL[was]} to Processing.` });
       }
       order.transaction_id = transaction_id;
-      order.meta_data = [...(order.meta_data ?? []).filter(m => !meta_data.some(n => n.key === m.key)), ...structuredClone(meta_data)];
+      const incoming = [...new Map(meta_data.map(m => [m.key, m])).values()];
+      order.meta_data = [...(order.meta_data ?? []).filter(m => !incoming.some(n => n.key === m.key)), ...structuredClone(incoming)];
       return asOf(order, at);
     },
     // GET /wc/v3/system_status: each plugin at its last update by now.

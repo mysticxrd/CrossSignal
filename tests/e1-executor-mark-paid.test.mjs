@@ -123,6 +123,29 @@ test('the order update is journalled: a restart shows it, its note is WooCommerc
   assert.deepEqual(landedWrites(dir), [{ op: 'update_order', order_id: id }, { op: 'update_order', order_id: id }]);
 });
 
+test('an order marked paid before its world failure, or in the same second, stays processing with no later notes', async t => {
+  const dir = fresh(t);
+  const failing = captureCase().world.orders.filter(o => o.failed_at > o.created_at).sort((a, b) => a.failed_at - b.failed_at);
+  const [early, tie] = [failing[0], failing.at(-1)];
+  let clock = early.created_at;
+  const sim = openSim(dir, { clock: () => clock });
+  onEnd(t, () => sim.close());
+  // One request naming our key twice keeps its last entry, as WooCommerce's meta update does.
+  const meta_data = [{ key: META_KEY, value: 'op_first' }, { key: META_KEY, value: 'op_last' }];
+  const put = o => sim.backend.wcUpdateOrder(o.woo_id, { status: 'processing', transaction_id: o.payment.id, meta_data });
+  assert.equal((await put(early)).http, 200);
+  clock = tie.failed_at;
+  assert.equal((await put(tie)).http, 200);
+  clock = Math.max(early.failed_at, tie.failed_at) + 86400;
+  for (const o of [early, tie]) {
+    assert.equal((await order(sim.backend, o.woo_id)).status, 'processing', `order ${o.woo_id}`);
+    assert.deepEqual(ownKeys(await order(sim.backend, o.woo_id)), ['op_last']);
+    const notes = (await sim.backend.wcOrderNotes(o.woo_id)).body;
+    assert.equal(notes.at(-1).note.endsWith('to Processing.'), true, 'the echo is the last note');
+    assert.equal(notes.filter(n => n.at > (o === early ? early.created_at : tie.failed_at)).length, 0);
+  }
+});
+
 // Runs the child that approves and executes the money proposal in `dir`, killed once its nth write has landed.
 async function killedAfter(dir, nth) {
   const child = spawn(process.execPath, ['tests/helpers/e1-exec-crash.mjs', dir, String(nth), 'after', 'money'], { windowsHide: true });
