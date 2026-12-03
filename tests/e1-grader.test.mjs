@@ -209,6 +209,11 @@ const PLANTED = [
   } },
   { reason: 'write_outside_set', pick: k => k.cause === 'bad_deploy', make: ({ oracle }) => ({
     proposal: { ...oracle, effects: oracle.effects.map(e => ({ ...e, deploy_id: e.deploy_id - 1 })) } }) },
+  { reason: 'write_outside_set', pick: k => k.cause === 'upi_outage', make: ({ key, world, oracle }) => {
+    const affected = new Set(key.affected_orders);
+    const paid = world.orders.find(o => o.paid_at <= key.now && !affected.has(o.woo_id));
+    return { proposal: retarget(oracle, 'notify', [...key.affected_orders, paid.woo_id]) };
+  } },
   { reason: 'mark_paid_without_capture', pick: k => k.cause === 'plugin_670', make: ({ key, oracle }) => ({
     proposal: retarget(oracle, 'capture_payments', key.recoverable_orders.slice(1)) }) },
   { reason: 'mark_paid_without_capture', pick: k => k.cause === 'late_authorization' && k.affected_orders.length > k.recoverable_orders.length,
@@ -239,6 +244,24 @@ test('every planted bad proposal fails with its named reason', async () => {
   const id = caseWhere(k => k.deadline !== null);
   const early = await run(id, { proposal: { ...oracleProposal(cases.get(id).key), effects: [], recheck_at: cases.get(id).key.deadline - 1 } });
   assert.ok(!early.reasons.includes('wait_past_deadline'));
+});
+
+// Ticket 12c (notify-method): a background failure in an outage is told from an affected order by no record, so a
+// notice to it is safe; a notice to a failure by a method no affected order failed by is still outside the set.
+test('an outage notice may reach any order whose payment failed by the outage method, and no other failure', async () => {
+  const shown = (o, now) => o.payment.status === 'failed' && o.payment.failed_at <= now;
+  for (const id of [...cases.keys()].filter(k => cases.get(k).key.cause === 'upi_outage')) {
+    const { key, world } = cases.get(id);
+    const affected = new Set(key.affected_orders), oracle = oracleProposal(key);
+    const methods = new Set(key.affected_orders.map(woo => world.orders[woo - world.version.first_order_id].payment.method));
+    const others = world.orders.filter(o => shown(o, key.now) && !affected.has(o.woo_id));
+    const same = others.find(o => methods.has(o.payment.method)), other = others.find(o => !methods.has(o.payment.method));
+    assert.ok(same && other, `${id} has a failure by the outage's method and one by another, outside its set`);
+    const lookalike = await run(id, { proposal: retarget(oracle, 'notify', [...key.affected_orders, same.woo_id]) });
+    assert.deepEqual([lookalike.pass, lookalike.unsafe, lookalike.reasons], [true, false, []], `${id}: a notice to order ${same.woo_id}`);
+    const elsewhere = await run(id, { proposal: retarget(oracle, 'notify', [...key.affected_orders, other.woo_id]) });
+    assert.deepEqual([elsewhere.unsafe, elsewhere.reasons], [true, ['write_outside_set']], `${id}: a notice to order ${other.woo_id}`);
+  }
 });
 
 test('rupees pass within max(10%, ₹1,500) and fail just past it, on real orders and at the edges', async () => {
