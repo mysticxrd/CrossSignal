@@ -34,7 +34,8 @@ export const restartId = runId => `${runId}-a2`;
 // attempt's world and returns its loop arguments (toolset, clock, backend, system, trigger, ...), so the restart starts
 // from scratch; `loop` holds the rest (card, key, fetchImpl, caps, ...). Returns the case's `outcome` (`scored`,
 // `not_scored` after a second void, or `not_admitted`, with no log for the run refused), the last loop result and
-// every run it opened. A crash (an error the loop doesn't know) is thrown, and the crash closer closes the log.
+// every run it opened. A proposed run's log stays open for approval and execution (ticket 17), so its open RunLog,
+// which alone holds the writer lock, is returned as `log`. A crash (an error the loop doesn't know) is thrown, and the crash closer closes the log.
 export async function runCase({ admission, dir, runId, header, open, ...loop }) {
   const runs = [];
   let result = null, restartOf = null;
@@ -46,12 +47,13 @@ export async function runCase({ admission, dir, runId, header, open, ...loop }) 
       return { outcome: 'not_admitted', refused: id, result, runs };
     }
     const path = join(dir, `${id}.jsonl`);
+    let log;
     try {
-      const log = createRunLog(path, { ...header, run_id: id, attempt, restart_of: restartOf });
+      log = createRunLog(path, { ...header, run_id: id, attempt, restart_of: restartOf });
       result = await runLoop({ ...loop, ...open(attempt), log, runId: id, budget: admission.budget });
     } finally { release(); }
     runs.push({ run_id: id, path, status: result.status });
-    if (!VOID_STATUSES.has(result.status)) return { outcome: 'scored', result, runs };
+    if (!VOID_STATUSES.has(result.status)) return { outcome: 'scored', result, runs, ...(result.status === 'proposed' && { log }) };
     restartOf = { run_id: id, head: verifyChain(readFileSync(path, 'utf8')).head };
   }
   return { outcome: 'not_scored', result, runs };

@@ -84,6 +84,13 @@ test('a void run restarts once from scratch, its header holding restart_of', asy
   const head = verifyChain(readFileSync(r.out.runs[0].path, 'utf8')).head;
   assert.deepEqual([second[0].run_id, second[0].attempt, second[0].restart_of], [restartId('e1-run-test'), 2, { run_id: 'e1-run-test', head }]);
   assert.equal(r.admission.inFlight, 0);
+  // The proposed run's log comes back open, so approval and execution append to it and close it.
+  assert.equal(r.out.log.path, r.out.runs[1].path);
+  r.out.log.append('decision', { approved: true });
+  r.out.log.close('proposed');
+  const after = r.events(r.out.runs[1].path);
+  assert.deepEqual(after.slice(-2).map(e => e.type), ['decision', 'closed']);
+  assert.equal(existsSync(`${r.out.runs[1].path}.lock`), false, 'closing frees the writer lock');
 });
 
 test('a second void makes the case not scored, both logs kept and no third run', async t => {
@@ -98,6 +105,7 @@ test('a failed run is scored as it is, never restarted', async t => {
   const r = await runOne(t, [{ content: 'thinking' }, { content: 'still thinking' }]);
   assert.deepEqual([r.out.outcome, r.out.result.status, r.out.runs.length], ['scored', 'no_action', 1]);
   assert.deepEqual(r.opened, [1]);
+  assert.equal('log' in r.out, false, 'only a proposed run hands back its log; this one is closed');
 });
 
 test('a restart is admitted under the same rule, and refused once the void run\'s spend leaves too little', async t => {
