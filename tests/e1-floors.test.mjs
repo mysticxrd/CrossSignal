@@ -17,11 +17,12 @@ const committed = JSON.parse(readFileSync(keysPath, 'utf8'));
 const dir = mkdtempSync(join(tmpdir(), 'e1-floors-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
-const worlds = new Map(committed.cases.map(c => {
+const specs = new Map(committed.cases.map(c => {
   const spec = { ...c.spec, rows };
   delete spec.from;
-  return [c.id, buildCase(spec)];
+  return [c.id, spec];
 }));
+const worlds = new Map([...specs].map(([id, spec]) => [id, buildCase(spec)]));
 // Which keys each floor's constant answer fits: no cause and no effect; the wait; and none for #670, since a floor
 // reads no order, names none to recover, and every #670 key has some.
 const FITS = {
@@ -39,7 +40,7 @@ test('every #670 development key has orders to recover, so the #670 floor fits n
 for (const [name, policy] of Object.entries(FLOORS)) {
   test(`the ${name} floor reads no record and passes exactly the cases its answer fits`, async () => {
     for (const c of committed.cases) {
-      const r = await codeRun({ name, policy, id: c.id, world: worlds.get(c.id), key: c.key, dir });
+      const r = await codeRun({ name, policy, id: c.id, world: worlds.get(c.id), key: c.key, rebuild: fix => buildCase({ ...specs.get(c.id), fix }), dir });
       const events = verifyChain(readFileSync(r.path, 'utf8')).events;
       assert.deepEqual(events.filter(e => e.type === 'call_intent').map(e => e.tool), ['propose'], `${name} ${c.id}`);
       assert.equal(r.verdict.pass, FITS[name](c.key), `${name} ${c.id}: ${r.verdict.reasons.join(', ')}`);

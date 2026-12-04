@@ -121,9 +121,10 @@ export function openStore({ version, seed, orders, injection = null }) {
       if (Number.isNaN(to)) return invalid('before');
       if (!(Number.isInteger(per_page) && per_page >= 1 && per_page <= 100)) return invalid('per_page');
       if (!(Number.isInteger(skip) && skip >= 0)) return invalid('offset');
-      const matching = inOrder.filter(o => o.created_at >= from && o.created_at <= Math.min(to, now)).map(o => asOf(o, now));
+      // The page is cut before each order is read as of now, so a whole-store read costs one pass, not one per page.
+      const matching = inOrder.filter(o => o.created_at >= from && o.created_at <= Math.min(to, now));
       return { ok: true, http: 200, headers: { 'X-WP-Total': matching.length, 'X-WP-TotalPages': Math.ceil(matching.length / per_page) },
-        body: matching.slice(skip, skip + per_page) };
+        body: matching.slice(skip, skip + per_page).map(o => asOf(o, now)) };
     },
     getOrder(id, now) {
       const order = visible(id, now);

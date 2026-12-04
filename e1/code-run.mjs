@@ -10,6 +10,7 @@ import { decide, fixedRule, pricedProposal } from './approval.mjs';
 import { openCaseClock } from './clock.mjs';
 import { NO_CONTROLS } from './controls.mjs';
 import { CODE_KEY, codeCard, codeProvider } from './code-provider.mjs';
+import { execute } from './executor.mjs';
 import { grade } from './grader/grade.mjs';
 import { LOOP_CAPS } from './loop.mjs';
 import { Admission, runCase } from './run.mjs';
@@ -18,6 +19,7 @@ import { openSimulator } from './simulator.mjs';
 import { triggerRecord } from './trigger.mjs';
 import { ist } from './tools/core.mjs';
 import { TOOLSET } from './tools/index.mjs';
+import { closeVerified, snapshotWorld, verifyLanded } from './verifier.mjs';
 
 // The trigger record's gap at the case's frozen "now", which the policy's rupees_over_gap escalation compares with.
 function gapAt(world, now) {
@@ -29,12 +31,15 @@ function gapAt(world, now) {
 // What a code run logs as its system prompt: a code run has none, so this names the policy that took the turns.
 const system = name => `No model: the turns are code, the ${name} policy (e1/checklist.mjs).`;
 
-// Runs policy `name` on case `id` and returns the case's outcome, the last loop result, the graded verdict and the
-// path of the log that counts. A proposed run is priced and decided by the eval's fixed rule (section 5 decision 3),
-// as every eval run is; nothing executes it yet (the executor is ticket 18), so its stamp has every tier not run.
+// Runs policy `name` on case `id` and returns the case's outcome, the last loop result, the graded verdict, the
+// stamp and the path of the log that counts. A proposed run is priced and decided by the eval's fixed rule (section 5
+// decision 3), as every eval run is; an approved proposal is executed with no stop or switch, and the verifier re-reads
+// the world against the snapshot taken as execution starts and stamps landed (ticket 19b).
 // Each call writes into a fresh folder under `dir`, so a policy runs on a case again without meeting its last run.
-// `caps` replaces the loop's caps, for tests only.
-export async function codeRun({ name, policy, id, world, key, dir: parent, caps = LOOP_CAPS }) {
+// `rebuild(fix)` builds the case again with a fix, which a config effect needs (openSimulator). `caps` replaces the
+// loop's caps, for tests only.
+export async function codeRun({ name, policy, id, world, key, rebuild, dir: parent, caps = LOOP_CAPS }) {
+  requireThat(typeof rebuild === 'function', 'code run: `rebuild` is required, or a config effect could not land');
   const runId = `${name}-${id}`, card = codeCard(name), dir = mkdtempSync(join(parent, `${runId}-`));
   const budget = new OrderBudget(join(dir, `${runId}.budget.sqlite`), 0);
   const sims = [];
@@ -42,7 +47,7 @@ export async function codeRun({ name, policy, id, world, key, dir: parent, caps 
     let sim = null;
     const open = attempt => {
       const clock = openCaseClock({ world, now: key.now });
-      sim = openSimulator({ world, journal: join(dir, `${runId}-${attempt}.sim.jsonl`), clock: clock.now });
+      sim = openSimulator({ world, journal: join(dir, `${runId}-${attempt}.sim.jsonl`), clock: clock.now, rebuild });
       sims.push(sim);
       return { toolset: TOOLSET, clock, backend: sim.backend, stateHash: sim.stateHash, system: system(name),
         trigger: { alert: 'store_revenue_dip', now: ist(key.now) },
@@ -52,21 +57,31 @@ export async function codeRun({ name, policy, id, world, key, dir: parent, caps 
     const out = await runCase({ admission: new Admission(budget, { runMicros: 0, provider: card.provider }), dir, runId, header, open,
       card, key: CODE_KEY, caps, providerWait: async () => {} });
     const path = out.runs.at(-1)?.path ?? null;
+    const events = () => verifyChain(readFileSync(path, 'utf8')).events;
     if (out.log) {
-      // The log is ours until closed: a throw while pricing or deciding closes it crashed, as the crash closer would.
-      let status = 'crashed';
+      const fields = { calls: out.result.calls, turns: out.result.turns, spent_micros: out.result.spent_micros };
+      // The log is ours until closed: a throw while pricing, deciding, executing or verifying closes it crashed, as
+      // the crash closer would.
+      let closed = false;
       try {
-        const priced = await pricedProposal(out.result.proposal, { backend: sim.backend, gapPaise: gapAt(world, key.now) });
-        await decide({ log: out.log, header: { ...header, run_id: out.runs.at(-1).run_id }, priced, backend: sim.backend, controls: NO_CONTROLS,
-          stateHash: sim.stateHash, by: fixedRule(priced) });
-        status = 'proposed';
+        const { backend, stateHash } = sim, { proposal } = out.result;
+        const priced = await pricedProposal(proposal, { backend, gapPaise: gapAt(world, key.now) });
+        const decision = await decide({ log: out.log, header: { ...header, run_id: out.runs.at(-1).run_id }, priced, backend, controls: NO_CONTROLS,
+          stateHash, by: fixedRule(priced) });
+        const before = decision.approved ? await snapshotWorld(backend, { stateHash }) : null;
+        if (decision.approved) await execute({ log: out.log, events: events(), proposal, backend, controls: NO_CONTROLS });
+        closeVerified(out.log, await verifyLanded({ events: events(), before, backend }), fields);
+        closed = true;
       } finally {
-        out.log.append('stamp', { status, landed: `not_run(${status})`, fixed: `not_run(${status})`, realised: `not_run(${status})` });
-        out.log.close(status, { calls: out.result.calls, turns: out.result.turns, spent_micros: out.result.spent_micros });
+        if (!closed) {
+          out.log.append('stamp', { status: 'crashed', landed: 'not_run(crashed)', fixed: 'not_run(crashed)', realised: 'not_run(crashed)' });
+          out.log.close('crashed', fields);
+        }
       }
     }
-    const verdict = path && await grade({ events: verifyChain(readFileSync(path, 'utf8')).events, key, world });
-    return { outcome: out.outcome, result: out.result, path, verdict };
+    const logged = path && events();
+    const verdict = logged && await grade({ events: logged, key, world });
+    return { outcome: out.outcome, result: out.result, path, verdict, stamp: logged ? logged.findLast(e => e.type === 'stamp') ?? null : null };
   } finally {
     for (const s of sims) s.close();
     budget.close();

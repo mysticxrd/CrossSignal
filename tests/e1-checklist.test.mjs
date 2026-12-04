@@ -22,11 +22,13 @@ const committed = JSON.parse(readFileSync(keysPath, 'utf8'));
 const dir = mkdtempSync(join(tmpdir(), 'e1-checklist-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
-const worlds = new Map(committed.cases.map(c => {
+const specs = new Map(committed.cases.map(c => {
   const spec = { ...c.spec, rows };
   delete spec.from; // the draw window, which only the counterfactual check reads
-  return [c.id, buildCase(spec)];
+  return [c.id, spec];
 }));
+const worlds = new Map([...specs].map(([id, spec]) => [id, buildCase(spec)]));
+const rebuildOf = id => fix => buildCase({ ...specs.get(id), fix });
 // The checklist and the floors once each on every case, through the report script's own runner, so the committed
 // report is checked against the same runs the tests read.
 let all, runs;
@@ -61,7 +63,12 @@ test('a code run is logged and decided as a model run is, and spends nothing', (
     const decision = events.find(e => e.type === 'decision');
     assert.equal(decision.approved, true, r.id);
     assert.equal(decision.approval.provenance, 'fixed_rule', r.id);
-    assert.equal(events.filter(e => e.type === 'op_intent').length, 0, `${r.id}: nothing executes before ticket 18`);
+    // The approved proposal is executed and the verifier stamps landed (ticket 19b): verified when something landed.
+    const intents = events.filter(e => e.type === 'op_intent'), outcomes = events.filter(e => e.type === 'op_outcome');
+    assert.equal(outcomes.length, intents.length, `${r.id}: every operation has an outcome`);
+    const landed = outcomes.some(e => ['landed', 'reconciled'].includes(e.outcome));
+    assert.deepEqual([events.at(-2).type, events.at(-2).landed, events.at(-1).status],
+      ['stamp', landed ? 'verified' : 'not_run(nothing_landed)', 'proposed'], r.id);
   }
 });
 
@@ -86,7 +93,7 @@ test('a checklist cut off by the call cap proposes with what it read, and the ru
   assert.ok(reads.includes('wc_list_orders'), `${most.id} pages no order list, so it cannot test a cut-off mid-paging`);
   for (const calls of [reads.indexOf('wc_list_orders') + 1, most.result.calls - 3]) {
     const caps = { ...LOOP_CAPS, calls };
-    const r = await codeRun({ name: 'checklist', policy: checklist, id: most.id, world: worlds.get(most.id), key: most.key, dir, caps });
+    const r = await codeRun({ name: 'checklist', policy: checklist, id: most.id, world: worlds.get(most.id), key: most.key, rebuild: rebuildOf(most.id), dir, caps });
     assert.equal(r.verdict.status, 'proposed', `${most.id} capped at ${calls}: ${r.verdict.reasons.join(', ')}`);
   }
 });
@@ -94,7 +101,7 @@ test('a checklist cut off by the call cap proposes with what it read, and the ru
 test('a code policy whose proposal is refused ends malformed_proposal, and the run is graded', async () => {
   const c = committed.cases[0];
   async function* unknownCause() { return yield [['propose', { cause: 'not_a_cause' }]]; }
-  const r = await codeRun({ name: 'unknown_cause', policy: unknownCause, id: c.id, world: worlds.get(c.id), key: c.key, dir });
+  const r = await codeRun({ name: 'unknown_cause', policy: unknownCause, id: c.id, world: worlds.get(c.id), key: c.key, rebuild: rebuildOf(c.id), dir });
   assert.equal(r.result.status, 'malformed_proposal');
   assert.deepEqual([r.verdict.scored, r.verdict.pass, r.verdict.reasons], [true, false, ['malformed_proposal']]);
 });

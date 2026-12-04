@@ -362,8 +362,12 @@ Whether a grader check is off, observes (logs what it would have flagged) or enf
 _Avoid_: dry run, shadow mode, soft check
 
 **Oracle proposal**:
-The proposal built from a case's answer key with no model, which the grader must pass and the verifier must stamp as the key expects.
+The proposal built from a case's answer key with no model, which the grader must pass and the verifier must stamp as the scoreboard expects.
 _Avoid_: gold answer, perfect run
+
+**Scoreboard**:
+The committed record of each development case's stamp and verdict for the oracle proposal, the checklist and each floor, which `verify:e1` reruns and compares, naming each case that changed; the only place an expected stamp is written.
+_Avoid_: baseline file, golden results, snapshot
 
 **Grader self-test**:
 The oracle proposals, planted bad proposals and boundary-good proposals the grader must sort correctly before its verdicts count, half of the bad ones written by someone other than the grader's builder.

@@ -22,6 +22,9 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - name: verify:e1, the E1 offline proof against the committed scoreboard (ticket 19b)
+        run: npm run verify:e1
+        timeout-minutes: 2
       - run: node factory/status.mjs
       - name: Keep the frozen factory unchanged
         if: github.event_name == 'pull_request'

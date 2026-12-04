@@ -170,7 +170,10 @@ export function openSimulator({ world, journal, clock, onJournaled, rebuild } = 
   let injection, messages, orders, payments, razorpayOrders, store, analytics, hook;
   // What the writes read and change. Notices and the order writes so far outlive a rebuild.
   const state = { version, notices: new Map(), orderWrites: [] };
+  // The last world-state hash, kept until a write or a load changes what it covers (the clock is not in it).
+  let hashed = null;
   const load = w => {
+    hashed = null;
     ({ injection, messages } = structuredClone({ injection: w.injection, messages: w.messages ?? [] }));
     const bad = messages.find(m => !isMessage(m));
     requireThat(bad === undefined, `simulator: a message is not { ${MESSAGE_KEYS} } with a msg_ id and text of at most 280 characters: ${bad?.id}`);
@@ -208,6 +211,7 @@ export function openSimulator({ world, journal, clock, onJournaled, rebuild } = 
   };
   const apply = (op, args) => {
     const record = WRITES[op].apply(state, args);
+    hashed = null;
     if (ON_ORDERS.has(op)) state.orderWrites.push({ op, args });
     return record;
   };
@@ -328,8 +332,10 @@ export function openSimulator({ world, journal, clock, onJournaled, rebuild } = 
     // The world-state hash the run log records before and after each call (section 3 item 12).
     // Notices are state too; with none sent the hash is the world's alone, as before the notice store.
     stateHash: () => {
+      if (hashed !== null) return hashed;
       const world = worldHash({ version, seed, days, injection, orders, messages });
-      return state.notices.size === 0 ? world : createHash('sha256').update(canonicalJson({ world, notices: [...state.notices.values()] })).digest('hex');
+      hashed = state.notices.size === 0 ? world : createHash('sha256').update(canonicalJson({ world, notices: [...state.notices.values()] })).digest('hex');
+      return hashed;
     },
     close: () => { closeSync(out); openJournals.delete(resolve(journal)); },
   };
