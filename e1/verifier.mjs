@@ -111,6 +111,8 @@ export async function verifyLanded({ events, before, backend }) {
   const decision = events.find(e => e.type === 'decision');
   const result = (landed, extra = {}) => ({ landed, snapshot_hash: hash(before), ...extra });
   if (!decision?.approved) return result('not_run(not_approved)');
+  // A snapshot taken without the simulator's hash would read as a moved world: a caller's slip, not the run's.
+  requireThat(!decision.approval.world_state_hash || before.world_state_hash, 'verifier: the approval has a world-state hash, so the snapshot needs stateHash');
   const intents = events.filter(e => e.type === 'op_intent' && e.seq > decision.seq);
   const outcomes = new Map(events.filter(e => e.type === 'op_outcome').map(e => [e.intent, e.outcome]));
   if (intents.some(e => !outcomes.has(e.seq))) return result('not_run(open_intent)');

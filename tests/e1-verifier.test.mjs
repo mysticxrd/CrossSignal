@@ -112,11 +112,13 @@ test('our key on a second order is a duplicate key', async t => {
     [{ kind: 'duplicate_key', key: mark.key, ids: [mark.order_id, other.woo_id].sort((a, b) => a - b) }]);
 });
 
-test('nothing landed is not run, not verified', async t => {
+test('nothing landed is not run, not verified; a snapshot without the world hash throws', async t => {
   const controls = { read: async () => ({ stop: true, switch: false }) };
-  const { result, verification } = await verified(t, { controls });
+  const { sim, events, before, result, verification } = await verified(t, { controls });
   assert.equal(result.status, 'stopped');
   assert.equal(verification.landed, 'not_run(nothing_landed)');
+  // A snapshot without the simulator's hash is the caller's slip, never a charged world_moved.
+  await assert.rejects(verifyLanded({ events: events(), before: { ...before, world_state_hash: null }, backend: sim.backend }), /needs stateHash/);
 });
 
 // Section 6 decision 2: the stamp is computed without the answer key, and the verifier cannot lean on the executor's
