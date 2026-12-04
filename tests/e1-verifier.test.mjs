@@ -166,7 +166,7 @@ test('a resumed execution is verified against the snapshot kept when it first st
   const resumed = await resume({ controls: NO_CONTROLS, log, events, proposal: captureCase().money, backend: sim.backend, torn: { runLog: torn, journal: sim.torn } });
   assert.equal(resumed.status, 'applied');
   const now = readEvents(runLogPath(dir)), retaken = await snapshotWorld(sim.backend, { stateHash: sim.stateHash });
-  assert.throws(() => keepSnapshot(runLogPath(dir), retaken), /never retaken/);
+  assert.throws(() => keepSnapshot(runLogPath(dir), retaken, now), /never retaken/);
   const verification = await verifyLanded({ events: now, before: loadSnapshot(runLogPath(dir)), backend: sim.backend, oracle: sim.stateOracle });
   assert.deepEqual([verification.landed, verification.landed_ops, verification.mismatch], ['verified', landedIntents(now).length, []]);
   // Retaken after the captures landed, the snapshot no longer shows the world the approval saw.
@@ -175,14 +175,15 @@ test('a resumed execution is verified against the snapshot kept when it first st
   assert.deepEqual(cardinality(readEvents(runLogPath(dir))), []);
 });
 
-test('a missing, altered or torn snapshot is refused, and none is kept twice', async t => {
+test('a missing, altered or torn snapshot is refused; before the first operation one may be kept again', async t => {
   const dir = fresh(t), path = snapshotPathFor(runLogPath(dir));
-  const { sim } = await approvedRun(dir);
+  const { sim, events } = await approvedRun(dir);
   onEnd(t, () => sim.close());
   assert.throws(() => loadSnapshot(runLogPath(dir)), /no snapshot is kept/);
-  const kept = keepSnapshot(runLogPath(dir), await snapshotWorld(sim.backend, { stateHash: sim.stateHash }));
+  const kept = keepSnapshot(runLogPath(dir), await snapshotWorld(sim.backend, { stateHash: sim.stateHash }), events());
   assert.deepEqual(loadSnapshot(runLogPath(dir)), kept);
-  assert.throws(() => keepSnapshot(runLogPath(dir), kept), /never retaken/);
+  // A crash before the first operation leaves the world as the approval saw it, so keeping again is allowed.
+  assert.deepEqual(keepSnapshot(runLogPath(dir), await snapshotWorld(sim.backend, { stateHash: sim.stateHash }), events()), kept);
   const text = readFileSync(path, 'utf8'), file = JSON.parse(text), [id] = Object.keys(file.snapshot.payments);
   file.snapshot.payments[id] = { ...file.snapshot.payments[id], amount_paise: file.snapshot.payments[id].amount_paise + 1 };
   writeFileSync(path, JSON.stringify(file));
@@ -215,7 +216,7 @@ test('the state oracle catches reads that fake a capture which never landed, nam
   assert.deepEqual([fooled.landed, fooled.mismatch], ['verified', []], 'the reads alone believe the lie');
   const caught = await verifyLanded({ events: events(), before, backend: wrap(sim.backend), oracle: sim.stateOracle });
   assert.equal(caught.landed, 'mismatch');
-  assert.deepEqual(caught.mismatch, captures.map(op => oracleFinding(op, 'not_held')));
+  assert.deepEqual(caught.mismatch, captures.map(op => oracleFinding(op, 'not_landed_here')));
 });
 
 test('the state oracle catches a capture that landed while its reply and every read hid it', async t => {
@@ -234,5 +235,19 @@ test('the state oracle catches a capture that landed while its reply and every r
   const fooled = await verifyLanded({ events: events(), before, backend: wrap(sim.backend) });
   assert.deepEqual([fooled.landed, fooled.mismatch], ['not_run(nothing_landed)', []], 'the reads alone see nothing landed');
   const caught = await verifyLanded({ events: events(), before, backend: wrap(sim.backend), oracle: sim.stateOracle });
-  assert.deepEqual([caught.landed, caught.mismatch], ['mismatch', [oracleFinding(refused, 'held_unannounced')]]);
+  assert.deepEqual([caught.landed, caught.mismatch], ['mismatch', [oracleFinding(refused, 'landed_unannounced')]]);
+});
+
+// The oracle judges this operation's write, never the state it would leave: a refused operation whose target was
+// already in that state (a payment captured before, the webhook already on) did not land here.
+test('a refused operation on a target already in its landed state is no state_oracle finding', async t => {
+  const dir = fresh(t), sim = openSim(dir);
+  onEnd(t, () => sim.close());
+  const snap = await snapshotWorld(sim.backend);
+  const captured = Object.values(snap.payments).find(p => p.status === 'captured');
+  assert.ok(captured && snap.webhook.active, 'the case has a captured payment and the webhook on');
+  const refused = [{ op: 'capture_payment', key: 'k1', payment_id: captured.id, amount_paise: captured.amount_paise, landed: false },
+    { op: 'enable_webhook', key: 'k2', landed: false }];
+  assert.deepEqual(sim.stateOracle(refused), []);
+  assert.deepEqual(sim.stateOracle(refused.map(op => ({ ...op, landed: true }))).map(f => f.reason), ['not_landed_here', 'not_landed_here']);
 });

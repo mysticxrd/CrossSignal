@@ -19,7 +19,7 @@
 // verified against the world as it stood at its first start (loadSnapshot), never against one retaken after some
 // operations landed. In the simulator, a state oracle the caller passes in also judges every announced operation's
 // target against the simulator's own state, so a backend read that lies is caught (`state_oracle`).
-import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, renameSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { META_KEY, RAZORPAY_PLUGIN } from './backend.mjs';
@@ -70,17 +70,20 @@ export function snapshotPathFor(runLogPath) {
   requireThat(/\.jsonl$/.test(runLogPath) && !/\.sim\.jsonl$/.test(runLogPath), `verifier: ${runLogPath} is not a run log's name`);
   return runLogPath.replace(/\.jsonl$/, '.snapshot.json');
 }
-// Keeps the snapshot taken as execution first starts beside the run log, on disk before execution goes on, and
-// returns it. A second keep for the same run is refused: the snapshot is never retaken, not even by a resume.
-export function keepSnapshot(runLogPath, snapshot) {
-  const path = snapshotPathFor(runLogPath);
-  let fd;
-  try { fd = openSync(path, 'wx'); } catch (error) {
-    if (error.code === 'EEXIST') requireThat(false, `verifier: ${path} is already kept; a snapshot is never retaken`);
-    throw error;
-  }
-  try { writeAll(fd, `${canonicalJson({ sha256: hash(snapshot), snapshot })}\n`); } finally { closeSync(fd); }
-  return snapshot;
+// Keeps the snapshot taken as execution starts beside the run log, on disk before execution goes on, and returns
+// it as loadSnapshot will read it back, so a first run and a resumed one compare the same values. `events` is the
+// run log so far: once execution has begun (an op_intent after the decision) the snapshot is never retaken, not even
+// by a resume. Before that nothing of ours can have changed the world, so a crash before the first operation may
+// keep it again. The file is written whole under a temporary name and renamed, so a crash never leaves it torn.
+export function keepSnapshot(runLogPath, snapshot, events) {
+  const path = snapshotPathFor(runLogPath), decision = events.find(e => e.type === 'decision');
+  requireThat(!events.some(e => e.type === 'op_intent' && e.seq > (decision?.seq ?? -1)),
+    `verifier: execution has begun under ${runLogPath}, so its snapshot is never retaken`);
+  const text = `${canonicalJson({ sha256: hash(snapshot), snapshot })}\n`, temporary = `${path}.writing`;
+  const fd = openSync(temporary, 'w');
+  try { writeAll(fd, text); } finally { closeSync(fd); }
+  renameSync(temporary, path);
+  return JSON.parse(text).snapshot;
 }
 // The snapshot kept beside the run log, as it was written. A missing file, a torn one, or one whose contents no
 // longer hash to what was written is refused: a resume never verifies against another world.

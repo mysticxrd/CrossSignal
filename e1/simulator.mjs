@@ -209,9 +209,12 @@ export function openSimulator({ world, journal, clock, onJournaled, rebuild } = 
       WRITES[op].apply(state, args);
     }
   };
+  // Every write applied, in journal order, replayed ones included: what the state oracle judges against.
+  const written = [];
   const apply = (op, args) => {
     hashed = null; // before the write, so one that throws partway cannot leave the old hash standing
     const record = WRITES[op].apply(state, args);
+    written.push({ op, args });
     if (ON_ORDERS.has(op)) state.orderWrites.push({ op, args });
     return record;
   };
@@ -325,30 +328,29 @@ export function openSimulator({ world, journal, clock, onJournaled, rebuild } = 
     sendNotice: ({ key, order_id, template } = {}) => write('send_notice', { key, order_id, template }),
     fetchNotice: key => (state.notices.has(key) ? ok(state.notices.get(key)) : { ok: false, http: 404, error: { code: 'NOT_FOUND', description: 'No notice with this key' } }),
   });
-  // Whether an announced operation (an op_intent the executor wrote) holds in the simulator's own state now, read past every
-  // backend read: a capture in the payment's record, a mark-paid's key on the order, a notice in the store under its
-  // key, the webhook enabled, a fix in the injection.
-  const holds = (op, now) => {
-    if (op.op === 'capture_payment') {
-      const p = payments.get(op.payment_id);
-      return p?.captured_at !== undefined && p.captured_at <= now && p.amount_paise === op.amount_paise;
-    }
-    if (op.op === 'mark_paid') {
-      const order = store.getOrder(op.order_id, now).body;
-      return order?.status === 'processing' && (order.meta_data ?? []).some(m => m.key === META_KEY && m.value === op.key);
-    }
-    if (op.op === 'notify') return state.notices.get(op.key)?.order_id === op.order_id;
-    if (op.op === 'enable_webhook') return hook.enabledAt(now);
-    requireThat(['update_plugin', 'rollback_deploy'].includes(op.op), `simulator: the state oracle knows no ${op.op}`);
-    return injection?.fix?.effect === op.op;
+  // Whether an announced operation (an op_intent the executor wrote) landed here: some write the simulator applied is
+  // that operation's, read past every backend read and never from the state it left, so a target already in the
+  // landed state, or put there by someone else's write, is not this operation landing.
+  const ITS_WRITE = {
+    capture_payment: (w, op) => w.op === 'capture_payment' && w.args.payment_id === op.payment_id && w.args.amount_paise === op.amount_paise,
+    mark_paid: (w, op) => w.op === 'update_order' && w.args.order_id === op.order_id
+      && (w.args.meta_data ?? []).some(m => m.key === META_KEY && m.value === op.key),
+    notify: (w, op) => w.op === 'send_notice' && w.args.key === op.key,
+    enable_webhook: w => w.op === 'enable_webhook',
+    update_plugin: (w, op) => w.op === 'update_plugin' && w.args.plugin === op.plugin,
+    rollback_deploy: (w, op) => w.op === 'rollback_deploy' && w.args.deploy_id === op.deploy_id,
+  };
+  const landedHere = op => {
+    requireThat(Object.hasOwn(ITS_WRITE, op.op), `simulator: the state oracle knows no ${op.op}`);
+    return written.some(w => ITS_WRITE[op.op](w, op));
   };
   return {
     backend,
     // Section 6 decision 2's state oracle (ticket 19c): each announced operation, with `landed` as the run log says,
-    // against the simulator's own state. One that landed must hold here, one that did not must not; each that
-    // disagrees comes back naming its target.
-    stateOracle: ops => ops.filter(op => holds(op, clock()) !== op.landed).map(op => ({ op: op.op, key: op.key,
-      target: op.payment_id ?? op.order_id ?? op.deploy_id ?? op.plugin ?? op.op, reason: op.landed ? 'not_held' : 'held_unannounced' })),
+    // against the writes the simulator applied. One logged landed must have landed here, one logged not landed must
+    // not have; each that disagrees comes back naming its target.
+    stateOracle: ops => ops.filter(op => landedHere(op) !== op.landed).map(op => ({ op: op.op, key: op.key,
+      target: op.payment_id ?? op.order_id ?? op.deploy_id ?? op.plugin ?? op.op, reason: op.landed ? 'not_landed_here' : 'landed_unannounced' })),
     // The cut tail this open found, or null; the executor copies it into the run log when it resumes.
     torn,
     // The world-state hash the run log records before and after each call (section 3 item 12).

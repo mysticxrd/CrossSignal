@@ -22,6 +22,6 @@ const counted = method => async (...args) => {
   return sim.backend[method](...args);
 };
 const backend = { ...sim.backend, capturePayment: counted('capturePayment'), wcUpdateOrder: counted('wcUpdateOrder') };
-keepSnapshot(runLogPath(dir), await snapshotWorld(sim.backend, { stateHash: sim.stateHash }));
+keepSnapshot(runLogPath(dir), await snapshotWorld(sim.backend, { stateHash: sim.stateHash }), events());
 await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend });
 writeSync(1, 'finished\n');
