@@ -45,7 +45,7 @@ export async function runAll({ keys = JSON.parse(readFileSync(keysPath, 'utf8'))
       delete spec.from; // the draw window, which only the counterfactual check reads
       const world = worlds?.get(c.id) ?? buildCase(spec);
       for (const [name, policy] of Object.entries(METHODS)) {
-        const { outcome, result, path, verdict } = await codeRun({ name, policy, id: c.id, world, key: c.key, dir });
+        const { outcome, result, path, verdict } = await codeRun({ name, policy, id: c.id, world, key: c.key, rebuild: fix => buildCase({ ...spec, fix }), dir });
         runs[name].push({ id: c.id, key: c.key, outcome, path, result, proposed: result?.proposal?.cause ?? null, calls: result?.calls ?? 0,
           verdict: verdict ?? notRun(outcome) });
       }
