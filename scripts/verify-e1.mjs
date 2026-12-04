@@ -5,10 +5,11 @@
 // expected stamp lives there only, never in the answer keys). Cases run in parallel child processes.
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { cpus, tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { requireThat } from '../db/benchmark/contracts.mjs';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { CHECKLIST_VERSION, FLOORS, checklist } from '../e1/checklist.mjs';
@@ -24,8 +25,12 @@ const self = fileURLToPath(import.meta.url);
 const oracle = key => async function* oracle() { return yield [['propose', oracleProposal(key)]]; };
 export const methods = key => ({ oracle: oracle(key), checklist, ...FLOORS });
 
-// What the scoreboard keeps of one run: the stamp's status and landed tier, and the verdict.
-const row = ({ outcome, verdict, stamp }) => ({ status: stamp?.status ?? outcome, landed: stamp?.landed ?? null,
+// What the scoreboard keeps of one run: how execution ended (its status, and its refusal if any; null when nothing
+// was approved), the stamp's status and landed tier, the kinds of any mismatch, and the verdict.
+const row = ({ outcome, verdict, execution, verification, stamp }) => ({
+  executed: execution && (execution.refusal ? `${execution.status}(${execution.refusal})` : execution.status),
+  status: stamp?.status ?? outcome, landed: stamp?.landed ?? null,
+  mismatch: [...new Set((verification?.mismatch ?? []).map(m => m.kind))].sort(),
   pass: verdict?.pass ?? null, reasons: verdict?.reasons ?? [] });
 
 // Every method on one development case, in a fresh folder removed after.
@@ -43,7 +48,7 @@ export async function scoreCase(c, rows = loadDaily()) {
 }
 
 // The scoreboard of every development case, `jobs` cases at a time, each in its own process.
-export async function scoreboard({ keys = JSON.parse(readFileSync(keysPath, 'utf8')), jobs = Math.min(4, cpus().length) } = {}) {
+export async function scoreboard({ keys = JSON.parse(readFileSync(keysPath, 'utf8')), jobs = Math.max(1, Math.min(4, availableParallelism())) } = {}) {
   const run = promisify(execFile), queue = [...keys.cases], cases = {};
   const worker = async () => {
     for (let c = queue.shift(); c; c = queue.shift()) {
@@ -52,6 +57,7 @@ export async function scoreboard({ keys = JSON.parse(readFileSync(keysPath, 'utf
     }
   };
   await Promise.all(Array.from({ length: jobs }, worker));
+  for (const c of keys.cases) requireThat(cases[c.id], `verify:e1: ${c.id} gave no row`);
   return { world_version: keys.world_version, checklist_version: CHECKLIST_VERSION, grader_version: GRADER_VERSION,
     cases: Object.fromEntries(keys.cases.map(c => [c.id, cases[c.id]])) };
 }
@@ -65,7 +71,7 @@ export function compareScoreboards(expected, actual) {
   for (const id of new Set([...Object.keys(expected.cases), ...Object.keys(actual.cases)])) {
     for (const name of new Set([...Object.keys(expected.cases[id] ?? {}), ...Object.keys(actual.cases[id] ?? {})])) {
       const was = expected.cases[id]?.[name], now = actual.cases[id]?.[name];
-      const fields = ['status', 'landed', 'pass', 'reasons'].filter(f => JSON.stringify(was?.[f]) !== JSON.stringify(now?.[f]));
+      const fields = ['executed', 'status', 'landed', 'mismatch', 'pass', 'reasons'].filter(f => JSON.stringify(was?.[f]) !== JSON.stringify(now?.[f]));
       if (fields.length) out.push(`${id} ${name}: ${fields.map(f => `${f} ${JSON.stringify(was?.[f])} is now ${JSON.stringify(now?.[f])}`).join(', ')}`);
     }
   }
@@ -82,6 +88,7 @@ if (process.argv[1] && resolve(process.argv[1]) === self) {
   const at = process.argv.indexOf('--case');
   if (at > 0) {
     const c = JSON.parse(readFileSync(keysPath, 'utf8')).cases.find(x => x.id === process.argv[at + 1]);
+    requireThat(c, `verify:e1: no development case ${process.argv[at + 1]}`);
     process.stdout.write(JSON.stringify(await scoreCase(c)));
   } else {
     const started = Date.now(), board = await scoreboard();

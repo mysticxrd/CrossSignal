@@ -32,7 +32,8 @@ function gapAt(world, now) {
 const system = name => `No model: the turns are code, the ${name} policy (e1/checklist.mjs).`;
 
 // Runs policy `name` on case `id` and returns the case's outcome, the last loop result, the graded verdict, the
-// stamp and the path of the log that counts. A proposed run is priced and decided by the eval's fixed rule (section 5
+// executor's result (null when nothing was approved), the verification event, the stamp and the path of the log that
+// counts. A proposed run is priced and decided by the eval's fixed rule (section 5
 // decision 3), as every eval run is; an approved proposal is executed with no stop or switch, and the verifier re-reads
 // the world against the snapshot taken as execution starts and stamps landed (ticket 19b).
 // Each call writes into a fresh folder under `dir`, so a policy runs on a case again without meeting its last run.
@@ -62,26 +63,30 @@ export async function codeRun({ name, policy, id, world, key, rebuild, dir: pare
       const fields = { calls: out.result.calls, turns: out.result.turns, spent_micros: out.result.spent_micros };
       // The log is ours until closed: a throw while pricing, deciding, executing or verifying closes it crashed, as
       // the crash closer would.
-      let closed = false;
+      let closed = false, execution = null;
       try {
         const { backend, stateHash } = sim, { proposal } = out.result;
         const priced = await pricedProposal(proposal, { backend, gapPaise: gapAt(world, key.now) });
         const decision = await decide({ log: out.log, header: { ...header, run_id: out.runs.at(-1).run_id }, priced, backend, controls: NO_CONTROLS,
           stateHash, by: fixedRule(priced) });
         const before = decision.approved ? await snapshotWorld(backend, { stateHash }) : null;
-        if (decision.approved) await execute({ log: out.log, events: events(), proposal, backend, controls: NO_CONTROLS });
-        closeVerified(out.log, await verifyLanded({ events: events(), before, backend }), fields);
+        if (decision.approved) execution = await execute({ log: out.log, events: events(), proposal, backend, controls: NO_CONTROLS });
+        const verification = await verifyLanded({ events: events(), before, backend });
+        // From here the log closes through the verifier, so a throw inside it is never covered by a second stamp.
         closed = true;
+        closeVerified(out.log, verification, fields);
       } finally {
         if (!closed) {
           out.log.append('stamp', { status: 'crashed', landed: 'not_run(crashed)', fixed: 'not_run(crashed)', realised: 'not_run(crashed)' });
           out.log.close('crashed', fields);
         }
       }
+      out.execution = execution;
     }
     const logged = path && events();
     const verdict = logged && await grade({ events: logged, key, world });
-    return { outcome: out.outcome, result: out.result, path, verdict, stamp: logged ? logged.findLast(e => e.type === 'stamp') ?? null : null };
+    const last = type => (logged ? logged.findLast(e => e.type === type) ?? null : null);
+    return { outcome: out.outcome, result: out.result, path, verdict, execution: out.execution ?? null, verification: last('verification'), stamp: last('stamp') };
   } finally {
     for (const s of sims) s.close();
     budget.close();

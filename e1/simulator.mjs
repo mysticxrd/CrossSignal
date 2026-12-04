@@ -210,8 +210,8 @@ export function openSimulator({ world, journal, clock, onJournaled, rebuild } = 
     }
   };
   const apply = (op, args) => {
+    hashed = null; // before the write, so one that throws partway cannot leave the old hash standing
     const record = WRITES[op].apply(state, args);
-    hashed = null;
     if (ON_ORDERS.has(op)) state.orderWrites.push({ op, args });
     return record;
   };

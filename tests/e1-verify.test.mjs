@@ -29,17 +29,19 @@ test('the oracle proposal passes every case, and stamps verified exactly when it
   }
 });
 
-test('a changed stamp, verdict or floor fails, naming the case and method', () => {
-  const ids = keys.cases.map(c => c.id), [stamped, judged, floored] = [ids.at(0), ids.at(1), ids.at(-1)];
+test('a changed execution, stamp, verdict or floor fails, naming the case and method', () => {
+  const ids = keys.cases.map(c => c.id), [stamped, judged, executed, floored] = [ids.at(0), ids.at(1), ids.at(2), ids.at(-1)];
   const changed = copy();
   changed.cases[stamped].oracle.landed = 'mismatch';
   changed.cases[judged].checklist.pass = !board.cases[judged].checklist.pass;
+  changed.cases[executed].always_670.executed = `${board.cases[executed].always_670.executed}-changed`;
   changed.cases[floored].no_cause.reasons = [...board.cases[floored].no_cause.reasons, 'harness_error'];
   const found = compareScoreboards(board, changed);
-  assert.equal(found.length, 3);
+  assert.equal(found.length, 4);
   assert.ok(found[0].startsWith(`${stamped} oracle: landed`), found[0]);
   assert.ok(found[1].startsWith(`${judged} checklist: pass`), found[1]);
-  assert.ok(found[2].startsWith(`${floored} no_cause: reasons`), found[2]);
+  assert.ok(found[2].startsWith(`${executed} always_670: executed`), found[2]);
+  assert.ok(found[3].startsWith(`${floored} no_cause: reasons`), found[3]);
   const gone = copy();
   delete gone.cases[stamped];
   assert.ok(compareScoreboards(board, gone).every(line => line.startsWith(`${stamped} `)));
