@@ -80,9 +80,13 @@ const disagreements = snap => new Map(Object.keys(snap.orders).map(Number).map(i
 const razorpayVersion = plugins => plugins.find(p => p.plugin === RAZORPAY_PLUGIN)?.version ?? null;
 const keysOn = order => (order?.meta_data ?? []).filter(m => m.key === META_KEY).map(m => m.value);
 // The fields a capture and a mark-paid write, which may change on their target; every other field must not. A
-// capture drops an empty `refunds` list, so that field may go too; the landed check still requires no refund.
+// capture drops an empty `refunds` list, so that field may go too; the landed check still requires no refund. A
+// mark-paid writes only our entry in `meta_data`, so every other entry is compared.
 const WRITES = { payment: new Set(['status', 'captured_at', 'refunds']), order: new Set(['status', 'modified_at', 'paid_at', 'payment_id', 'meta_data']) };
-const without = (record, fields) => record && Object.fromEntries(Object.entries(record).filter(([k]) => !fields.has(k)));
+const without = (record, fields) => record && {
+  ...Object.fromEntries(Object.entries(record).filter(([k]) => !fields.has(k))),
+  ...(fields.has('meta_data') && { meta_data: (record.meta_data ?? []).filter(m => m.key !== META_KEY) }),
+};
 
 // Section 6 decision 3: whether a landed operation's record is in the world now, as its intent says. Null when it
 // is, or what is wrong.
@@ -131,8 +135,11 @@ export async function verifyLanded({ events, before, backend }) {
     const wrong = LANDED[op.op](after, op, notice?.ok ? notice.body : null);
     if (wrong) mismatch.push({ kind: 'outcome_contradicted', key: op.key, op: op.op, reason: wrong });
   }
+  // The recipient set is checked once every approved notice landed; a stop partway sends a subset, by design.
   const notices = landed.filter(op => op.op === 'notify');
-  if (notices.length > 0 && notices.length === ops.filter(op => op.op === 'notify').length) {
+  const priced = events.find(e => e.seq === decision.approval.priced_proposal);
+  const approvedNotices = new Set(priced.proposal.effects.find(e => e.type === 'notify')?.order_ids ?? []);
+  if (notices.length > 0 && new Set(notices.map(op => op.order_id)).size === approvedNotices.size) {
     const emails = [...new Set(notices.map(op => after.orders[op.order_id]?.customer.email.toLowerCase()))].sort();
     if (hash(emails) !== decision.approval.recipient_set_hash) mismatch.push({ kind: 'outcome_contradicted', op: 'notify', reason: 'recipient_set_differs' });
   }

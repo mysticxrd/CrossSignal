@@ -89,6 +89,29 @@ test("an outcome the backend contradicts is a mismatch: the executor's word is n
   }
 });
 
+test('a stop between notices sends a subset of the recipients, which is no mismatch', async t => {
+  const c = effectCases().find(x => x.key.effects.includes('notify'));
+  const targets = c.full.effects.find(e => e.type === 'notify').order_ids;
+  assert.ok(targets.length > 1, 'the case notifies more than one order');
+  let reads = 0;
+  const controls = { read: async () => ({ stop: ++reads > 1, switch: false }) };
+  const { result, verification } = await verified(t, { c, controls });
+  assert.equal(result.status, 'partially_applied');
+  assert.deepEqual([verification.landed, verification.landed_ops, verification.mismatch], ['verified', 1, []]);
+});
+
+test('another meta entry written on a mark-paid target is a change its operation did not make', async t => {
+  const c = captureCase();
+  let target = null;
+  const { verification } = await verified(t, { c, proposal: c.money, after: async (backend, events) => {
+    target = landedIntents(events).find(e => e.op === 'mark_paid');
+    const order = (await backend.wcGetOrder(target.order_id)).body;
+    assert.equal((await backend.wcUpdateOrder(order.woo_id, { status: 'processing', transaction_id: order.payment_id,
+      meta_data: [{ key: 'other', value: 'unannounced' }] })).ok, true);
+  } });
+  assert.deepEqual(verification.mismatch, [{ kind: 'changed_unwritten', record: 'order', id: target.order_id }]);
+});
+
 test('a world that moved between the approval and the snapshot is a mismatch', async t => {
   // A notice changes the world-state hash and no record the snapshot lists.
   const c = captureCase(), [first] = c.proposal.effects[0].order_ids;
