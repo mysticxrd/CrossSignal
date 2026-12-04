@@ -8,7 +8,7 @@
 
 **Status:** ready-for-agent
 
-**Owner's call first:** whether the expected stamp lives only in the committed scoreboard, or in every answer key as section 6 "handed to later sections" says (that changes `e1/answer-key.mjs` and `e1/development-keys.json`).
+**Owner's decision (2026-12-04):** the expected stamp lives in the committed scoreboard only. Answer keys, `e1/answer-key.mjs`, `e1/development-keys.json` and the world version stay as they are; this overrules section 6's "an expected stamp in every answer key".
 
 - [ ] `verify:e1` is green in under 2 minutes, locally and in CI.
 - [ ] A changed stamp, verdict or floor fails it, naming the case.
