@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { checkApproval, decide, fixedRule, pricedProposal, targetState } from '../e1/approval.mjs';
 import { buildCase } from '../e1/case.mjs';
@@ -15,6 +14,7 @@ import { openSimulator } from '../e1/simulator.mjs';
 import { paymentOf, priceProposal } from '../e1/tools/pricing.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
 import { NO_CONTROLS } from '../e1/controls.mjs';
+import { reachedFrom } from './helpers/import-walk.mjs';
 
 // Every figure comes from the committed keys and the worlds rebuilt from their specs, never from a literal.
 const rows = loadDaily();
@@ -155,18 +155,7 @@ test('a person who does not confirm an escalation has not approved it; the fixed
 // Section 5 decision 2: the agent's process cannot reach approval. Walks the static imports of the loop and the
 // toolset; neither may load approval.mjs or policy.mjs.
 test('nothing the loop or the toolset loads can reach approval', () => {
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  const seen = new Set();
-  const walk = file => {
-    if (seen.has(file)) return;
-    seen.add(file);
-    // Static imports and re-exports, bare imports and dynamic import(), in either quote.
-    const specs = /(?:\bfrom\s*|\bimport\s*\(?\s*)(['"])(\.[^'"]+)\1/g;
-    for (const [, , spec] of readFileSync(file, 'utf8').matchAll(specs)) walk(resolve(dirname(file), spec));
-  };
-  walk(join(root, 'e1/loop.mjs'));
-  walk(join(root, 'e1/tools/index.mjs'));
-  const reached = [...seen].map(f => relative(root, f).replaceAll('\\', '/'));
+  const reached = reachedFrom('e1/loop.mjs', 'e1/tools/index.mjs');
   assert.ok(reached.includes('e1/tools/pricing.mjs'), 'the walk follows imports');
   for (const banned of ['e1/approval.mjs', 'e1/policy.mjs']) assert.ok(!reached.includes(banned), banned);
 });

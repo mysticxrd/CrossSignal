@@ -31,6 +31,11 @@ export const TEMPLATES = Object.freeze(['order_confirmed', 'payment_retry', 'ref
 // The Razorpay plugin's file, the plugin wcUpdatePlugin updates.
 export const RAZORPAY_PLUGIN = 'woo-razorpay/woo-razorpay.php';
 
+// The order meta entry a mark-paid writes, holding its op key: WooCommerce's PUT carries no idempotency key, so the
+// key on the order is what proves, on a re-read, that the order was marked paid by this operation. It lives here,
+// with the interface, because the executor writes it and the verifier, which may not import the executor, reads it.
+export const META_KEY = '_crosssignal_op';
+
 // Only the interface's methods, frozen: whoever holds a backend cannot reach the simulator's state or journal.
 export function asBackend(impl) {
   return Object.freeze(Object.fromEntries(BACKEND_METHODS.map(name => {

@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+**Slices** (one ticket and one PR each, each built on `origin/main`): 19a: The verifier stamps landed · 19b: `verify:e1` runs the offline proof in CI.
+
 - [ ] `verify:e1` is green in under 2 minutes.
 - [ ] The stamp is computed without the answer key.
 - [ ] `npm test` and `npm run lint` pass.
