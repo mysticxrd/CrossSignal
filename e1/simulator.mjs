@@ -8,7 +8,7 @@ import { closeSync, openSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { openAnalytics } from './analytics.mjs';
-import { RAZORPAY_PLUGIN, TEMPLATES, asBackend } from './backend.mjs';
+import { META_KEY, RAZORPAY_PLUGIN, TEMPLATES, asBackend } from './backend.mjs';
 import { canonicalJson } from './canonical.mjs';
 import { cutTornTail, readAll, writeAll } from './durable.mjs';
 import { openStore } from './store.mjs';
@@ -325,8 +325,30 @@ export function openSimulator({ world, journal, clock, onJournaled, rebuild } = 
     sendNotice: ({ key, order_id, template } = {}) => write('send_notice', { key, order_id, template }),
     fetchNotice: key => (state.notices.has(key) ? ok(state.notices.get(key)) : { ok: false, http: 404, error: { code: 'NOT_FOUND', description: 'No notice with this key' } }),
   });
+  // Whether an announced operation (an op_intent the executor wrote) holds in the simulator's own state now, read past every
+  // backend read: a capture in the payment's record, a mark-paid's key on the order, a notice in the store under its
+  // key, the webhook enabled, a fix in the injection.
+  const holds = (op, now) => {
+    if (op.op === 'capture_payment') {
+      const p = payments.get(op.payment_id);
+      return p?.captured_at !== undefined && p.captured_at <= now && p.amount_paise === op.amount_paise;
+    }
+    if (op.op === 'mark_paid') {
+      const order = store.getOrder(op.order_id, now).body;
+      return order?.status === 'processing' && (order.meta_data ?? []).some(m => m.key === META_KEY && m.value === op.key);
+    }
+    if (op.op === 'notify') return state.notices.get(op.key)?.order_id === op.order_id;
+    if (op.op === 'enable_webhook') return hook.enabledAt(now);
+    requireThat(['update_plugin', 'rollback_deploy'].includes(op.op), `simulator: the state oracle knows no ${op.op}`);
+    return injection?.fix?.effect === op.op;
+  };
   return {
     backend,
+    // Section 6 decision 2's state oracle (ticket 19c): each announced operation, with `landed` as the run log says,
+    // against the simulator's own state. One that landed must hold here, one that did not must not; each that
+    // disagrees comes back naming its target.
+    stateOracle: ops => ops.filter(op => holds(op, clock()) !== op.landed).map(op => ({ op: op.op, key: op.key,
+      target: op.payment_id ?? op.order_id ?? op.deploy_id ?? op.plugin ?? op.op, reason: op.landed ? 'not_held' : 'held_unannounced' })),
     // The cut tail this open found, or null; the executor copies it into the run log when it resumes.
     torn,
     // The world-state hash the run log records before and after each call (section 3 item 12).

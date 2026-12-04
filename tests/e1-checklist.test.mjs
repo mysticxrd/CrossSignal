@@ -4,13 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
+import { canonicalJson } from '../e1/canonical.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { checklist } from '../e1/checklist.mjs';
 import { codeRun } from '../e1/code-run.mjs';
 import { LOOP_CAPS } from '../e1/loop.mjs';
 import { POLICY } from '../e1/policy.mjs';
-import { verifyChain } from '../e1/run-log.mjs';
+import { sha256, verifyChain } from '../e1/run-log.mjs';
 import { triggerRecord } from '../e1/trigger.mjs';
+import { loadSnapshot } from '../e1/verifier.mjs';
 import { gateFour, renderChecklistReport, reportPath, runAll } from '../scripts/run-e1-checklist.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
 
@@ -63,6 +65,8 @@ test('a code run is logged and decided as a model run is, and spends nothing', (
     const decision = events.find(e => e.type === 'decision');
     assert.equal(decision.approved, true, r.id);
     assert.equal(decision.approval.provenance, 'fixed_rule', r.id);
+    // The world snapshot was kept beside the log as execution started, and is what the verification names.
+    assert.equal(events.find(e => e.type === 'verification').snapshot_hash, sha256(canonicalJson(loadSnapshot(r.path))), r.id);
     // The approved proposal is executed and the verifier stamps landed (ticket 19b): verified when something landed.
     const intents = events.filter(e => e.type === 'op_intent'), outcomes = events.filter(e => e.type === 'op_outcome');
     assert.equal(outcomes.length, intents.length, `${r.id}: every operation has an outcome`);

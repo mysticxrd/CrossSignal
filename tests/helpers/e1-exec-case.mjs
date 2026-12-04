@@ -2,6 +2,8 @@
 // first committed development case that captures at least three payments; `proposal` is its oracle proposal cut to
 // the capture effect (ticket 18a), `money` cut to capture and mark-paid (18b), `full` the whole of it. Every figure
 // comes from the committed keys.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -51,6 +53,18 @@ export const readEvents = path => verifyChain(readFileSync(path, 'utf8')).events
 export const landedWrites = dir => readFileSync(journalPathFor(runLogPath(dir)), 'utf8').trimEnd().split('\n')
   .map(line => JSON.parse(line)).filter(e => e.type === 'op')
   .map(e => (e.op === 'capture_payment' ? { op: e.op, payment_id: e.args.payment_id } : { op: e.op, order_id: e.args.order_id }));
+
+// Runs the child that approves and executes `which` proposal (e1-exec-crash.mjs) in `dir`, killed at the nth write,
+// `before` or `after` it lands.
+export async function killedAt(dir, nth, when, which = 'capture') {
+  const child = spawn(process.execPath, ['tests/helpers/e1-exec-crash.mjs', dir, String(nth), when, which], { windowsHide: true });
+  let out = '';
+  const exited = new Promise(resolve => child.on('exit', (code, signal) => resolve({ code, signal })));
+  child.stdout.on('data', chunk => { out += chunk; if (out.includes('stopped')) child.kill('SIGKILL'); });
+  child.stderr.on('data', chunk => { out += chunk; });
+  const { code, signal } = await exited;
+  assert.equal(signal, 'SIGKILL', `the child was killed, not finished (code ${code}, output ${out})`);
+}
 
 // Opens the run log and the simulator in `dir` for case `c`, lets `before(backend)` change the world, then prices
 // and approves `proposal` under the fixed rule. Returns the open log and simulator.

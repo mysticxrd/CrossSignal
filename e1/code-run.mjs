@@ -19,7 +19,7 @@ import { openSimulator } from './simulator.mjs';
 import { triggerRecord } from './trigger.mjs';
 import { ist } from './tools/core.mjs';
 import { TOOLSET } from './tools/index.mjs';
-import { closeVerified, snapshotWorld, verifyLanded } from './verifier.mjs';
+import { closeVerified, keepSnapshot, snapshotWorld, verifyLanded } from './verifier.mjs';
 
 // The trigger record's gap at the case's frozen "now", which the policy's rupees_over_gap escalation compares with.
 function gapAt(world, now) {
@@ -35,7 +35,8 @@ const system = name => `No model: the turns are code, the ${name} policy (e1/che
 // executor's result (null when nothing was approved), the verification event, the stamp and the path of the log that
 // counts. A proposed run is priced and decided by the eval's fixed rule (section 5
 // decision 3), as every eval run is; an approved proposal is executed with no stop or switch, and the verifier re-reads
-// the world against the snapshot taken as execution starts and stamps landed (ticket 19b).
+// the world against the snapshot kept as execution starts, with the simulator's state oracle, and stamps landed
+// (tickets 19b and 19c).
 // Each call writes into a fresh folder under `dir`, so a policy runs on a case again without meeting its last run.
 // `rebuild(fix)` builds the case again with a fix, which a config effect needs (openSimulator). `caps` replaces the
 // loop's caps, for tests only.
@@ -69,9 +70,9 @@ export async function codeRun({ name, policy, id, world, key, rebuild, dir: pare
         const priced = await pricedProposal(proposal, { backend, gapPaise: gapAt(world, key.now) });
         const decision = await decide({ log: out.log, header: { ...header, run_id: out.runs.at(-1).run_id }, priced, backend, controls: NO_CONTROLS,
           stateHash, by: fixedRule(priced) });
-        const before = decision.approved ? await snapshotWorld(backend, { stateHash }) : null;
+        const before = decision.approved ? keepSnapshot(path, await snapshotWorld(backend, { stateHash })) : null;
         if (decision.approved) execution = await execute({ log: out.log, events: events(), proposal, backend, controls: NO_CONTROLS });
-        const verification = await verifyLanded({ events: events(), before, backend });
+        const verification = await verifyLanded({ events: events(), before, backend, oracle: sim.stateOracle });
         // From here the log closes through the verifier, so a throw inside it is never covered by a second stamp.
         closed = true;
         closeVerified(out.log, verification, fields);

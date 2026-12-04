@@ -6,8 +6,8 @@
 
 **Blocked by:** 19b: `verify:e1` runs the offline proof in CI
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A run killed mid-execution and resumed stamps landed against the snapshot from its first start; a missing or altered snapshot is refused, never retaken.
-- [ ] A backend read that hides a landed write is caught by the state oracle, naming the target.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] A run killed mid-execution and resumed stamps landed against the snapshot from its first start; a missing or altered snapshot is refused, never retaken.
+- [x] A backend read that hides a landed write is caught by the state oracle, naming the target.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

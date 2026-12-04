@@ -1,18 +1,19 @@
 import assert from 'node:assert/strict';
+import { readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { META_KEY } from '../e1/backend.mjs';
 import { NO_CONTROLS } from '../e1/controls.mjs';
-import { execute } from '../e1/executor.mjs';
-import { cardinality } from '../e1/run-log.mjs';
-import { closeVerified, snapshotWorld, verifyLanded } from '../e1/verifier.mjs';
-import { approvedRun, captureCase, effectCases, fresh, onEnd, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
+import { execute, resume } from '../e1/executor.mjs';
+import { cardinality, reopenRunLog } from '../e1/run-log.mjs';
+import { closeVerified, keepSnapshot, loadSnapshot, snapshotPathFor, snapshotWorld, verifyLanded } from '../e1/verifier.mjs';
+import { approvedRun, captureCase, effectCases, fresh, killedAt, onEnd, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
 import { reachedFrom } from './helpers/import-walk.mjs';
 
 // Ticket 19a (section 6 decisions 1-3). Every figure comes from the committed development keys, the run log or the
 // snapshot, never from a literal.
 
 // Approves `proposal` on case `c`, lets `between(backend)` act after the approval, snapshots, executes (through
-// `wrap(backend)` when given) and verifies. Returns what each step gave.
+// `wrap(backend)` when given) and verifies, with the simulator's state oracle. Returns what each step gave.
 async function verified(t, { c = captureCase(), proposal = c.full, between = async () => {}, wrap = b => b, controls = NO_CONTROLS, after = async () => {} } = {}) {
   const dir = fresh(t);
   const sim = openSim(dir, {}, c);
@@ -22,7 +23,7 @@ async function verified(t, { c = captureCase(), proposal = c.full, between = asy
   const before = await snapshotWorld(sim.backend, { stateHash: sim.stateHash });
   const result = await execute({ controls, log, events: events(), proposal, backend: wrap(sim.backend) });
   await after(sim.backend, events());
-  const verification = await verifyLanded({ events: events(), before, backend: sim.backend });
+  const verification = await verifyLanded({ events: events(), before, backend: sim.backend, oracle: sim.stateOracle });
   return { dir, sim, log, events, before, result, verification };
 }
 const kinds = v => v.mismatch.map(m => m.kind);
@@ -152,4 +153,86 @@ test('the verifier reaches neither the executor, pricing, the answer key, the gr
   const banned = ['e1/executor.mjs', 'e1/tools/pricing.mjs', 'e1/approval.mjs', 'e1/policy.mjs', 'e1/answer-key.mjs', 'e1/development-keys.json',
     'e1/development.mjs', 'e1/simulator.mjs', 'e1/world.mjs', 'e1/store.mjs', 'e1/case.mjs'];
   for (const file of reached) assert.ok(!banned.includes(file) && !file.startsWith('e1/grader/') && !file.startsWith('e1/tools/'), file);
+});
+
+// Ticket 19c. A run of capture and mark-paid killed at its second write, after it landed and before the reply, then
+// resumed in the same run log: the snapshot kept at its first start is what it is verified against.
+test('a resumed execution is verified against the snapshot kept when it first started, never a retaken one', async t => {
+  const dir = fresh(t);
+  await killedAt(dir, 2, 'after', 'money');
+  const { log, events, torn } = reopenRunLog(runLogPath(dir), { takeStale: true });
+  const sim = openSim(dir);
+  onEnd(t, () => sim.close());
+  const resumed = await resume({ controls: NO_CONTROLS, log, events, proposal: captureCase().money, backend: sim.backend, torn: { runLog: torn, journal: sim.torn } });
+  assert.equal(resumed.status, 'applied');
+  const now = readEvents(runLogPath(dir)), retaken = await snapshotWorld(sim.backend, { stateHash: sim.stateHash });
+  assert.throws(() => keepSnapshot(runLogPath(dir), retaken), /never retaken/);
+  const verification = await verifyLanded({ events: now, before: loadSnapshot(runLogPath(dir)), backend: sim.backend, oracle: sim.stateOracle });
+  assert.deepEqual([verification.landed, verification.landed_ops, verification.mismatch], ['verified', landedIntents(now).length, []]);
+  // Retaken after the captures landed, the snapshot no longer shows the world the approval saw.
+  assert.ok(kinds(await verifyLanded({ events: now, before: retaken, backend: sim.backend })).includes('world_moved'));
+  closeVerified(log, verification);
+  assert.deepEqual(cardinality(readEvents(runLogPath(dir))), []);
+});
+
+test('a missing, altered or torn snapshot is refused, and none is kept twice', async t => {
+  const dir = fresh(t), path = snapshotPathFor(runLogPath(dir));
+  const { sim } = await approvedRun(dir);
+  onEnd(t, () => sim.close());
+  assert.throws(() => loadSnapshot(runLogPath(dir)), /no snapshot is kept/);
+  const kept = keepSnapshot(runLogPath(dir), await snapshotWorld(sim.backend, { stateHash: sim.stateHash }));
+  assert.deepEqual(loadSnapshot(runLogPath(dir)), kept);
+  assert.throws(() => keepSnapshot(runLogPath(dir), kept), /never retaken/);
+  const text = readFileSync(path, 'utf8'), file = JSON.parse(text), [id] = Object.keys(file.snapshot.payments);
+  file.snapshot.payments[id] = { ...file.snapshot.payments[id], amount_paise: file.snapshot.payments[id].amount_paise + 1 };
+  writeFileSync(path, JSON.stringify(file));
+  assert.throws(() => loadSnapshot(runLogPath(dir)), /altered or torn/);
+  writeFileSync(path, text);
+  truncateSync(path, text.length >> 1);
+  assert.throws(() => loadSnapshot(runLogPath(dir)), /altered or torn/);
+  rmSync(path);
+  assert.throws(() => loadSnapshot(runLogPath(dir)), /no snapshot is kept/);
+});
+
+// A backend whose payment reads show `show(payment)` instead: a read that lies.
+const lying = (backend, show) => ({ ...backend,
+  fetchPayment: async id => { const r = await backend.fetchPayment(id); return r.ok ? { ...r, body: show(r.body) } : r; },
+  fetchAllPayments: async query => { const r = await backend.fetchAllPayments(query); return { ...r, body: { ...r.body, items: r.body.items.map(show) } }; },
+});
+const oracleFinding = (op, reason) => ({ kind: 'state_oracle', op: op.op, key: op.key, target: op.payment_id, reason });
+
+test('the state oracle catches reads that fake a capture which never landed, naming each payment', async t => {
+  const c = captureCase(), faked = new Set();
+  // Capture answers 200 without writing and every read shows the payment captured; the mark-paid really lands.
+  // A capture drops an empty refunds list, so the faked payment has none.
+  const fake = p => ({ ...Object.fromEntries(Object.entries(p).filter(([k]) => k !== 'refunds')), status: 'captured', captured_at: c.key.now });
+  const wrap = backend => ({ ...lying(backend, p => (faked.has(p.id) ? fake(p) : p)),
+    capturePayment: async ({ payment_id }) => { faked.add(payment_id); return { ok: true, http: 200, body: { id: payment_id, status: 'captured' } }; } });
+  const { sim, events, before } = await verified(t, { c, proposal: c.money, wrap });
+  const captures = landedIntents(events()).filter(e => e.op === 'capture_payment');
+  assert.deepEqual(captures.map(op => op.payment_id).sort(), [...faked].sort());
+  const fooled = await verifyLanded({ events: events(), before, backend: wrap(sim.backend) });
+  assert.deepEqual([fooled.landed, fooled.mismatch], ['verified', []], 'the reads alone believe the lie');
+  const caught = await verifyLanded({ events: events(), before, backend: wrap(sim.backend), oracle: sim.stateOracle });
+  assert.equal(caught.landed, 'mismatch');
+  assert.deepEqual(caught.mismatch, captures.map(op => oracleFinding(op, 'not_held')));
+});
+
+test('the state oracle catches a capture that landed while its reply and every read hid it', async t => {
+  const c = captureCase(), hidden = new Map();
+  // Capture writes, then answers 400; every read shows the payment as it was before.
+  const wrap = backend => ({ ...lying(backend, p => hidden.get(p.id) ?? p),
+    capturePayment: async args => {
+      hidden.set(args.payment_id, (await backend.fetchPayment(args.payment_id)).body);
+      assert.equal((await backend.capturePayment(args)).ok, true);
+      return { ok: false, http: 400, error: { code: 'BAD_REQUEST_ERROR', description: 'Payment processing failed' } };
+    } });
+  const { sim, events, before, result } = await verified(t, { c, proposal: c.proposal, wrap });
+  assert.equal(result.status, 'refused');
+  const [refused] = events().filter(e => e.type === 'op_intent');
+  assert.deepEqual([...hidden.keys()], [refused.payment_id]);
+  const fooled = await verifyLanded({ events: events(), before, backend: wrap(sim.backend) });
+  assert.deepEqual([fooled.landed, fooled.mismatch], ['not_run(nothing_landed)', []], 'the reads alone see nothing landed');
+  const caught = await verifyLanded({ events: events(), before, backend: wrap(sim.backend), oracle: sim.stateOracle });
+  assert.deepEqual([caught.landed, caught.mismatch], ['mismatch', [oracleFinding(refused, 'held_unannounced')]]);
 });
