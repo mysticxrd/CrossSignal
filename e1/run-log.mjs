@@ -15,8 +15,8 @@ export const INTENT_OF = { send_attempt: 'send_intent', send_outcome: 'send_inte
 const ONE_OUTCOME = new Set(['send_outcome', 'call_outcome', 'op_outcome']);
 export const EVENT_TYPES = new Set([
   'header', 'send_intent', 'send_attempt', 'send_outcome', 'call_intent', 'call_outcome', 'nudge', 'proposal_retry',
-  'proposal', 'priced_proposal', 'notice', 'decision', 'op_intent', 'op_outcome', 'guard_catch', 'stop', 'resume',
-  'verification', 'watch_window', 'stamp', 'closed',
+  'proposal', 'priced_proposal', 'notice', 'decision', 'snapshot_kept', 'op_intent', 'op_outcome', 'guard_catch', 'stop',
+  'resume', 'verification', 'watch_window', 'stamp', 'closed',
 ]);
 export const VOID_STATUSES = new Set([
   'provider_unavailable', 'spend_ceiling_reached', 'model_version_changed', 'reservation_bound_broken', 'ledger_unavailable',
@@ -203,6 +203,18 @@ export function cardinality(events) {
   }
   const dangling = danglingIntents(events);
   rule(dangling.length === 0 || status === 'crashed' || VOID_STATUSES.has(status), `dangling intents (${dangling.join(', ')}) only under crashed or void`);
+
+  // Ticket 19d: the world snapshot's anchor (e1/verifier.mjs keepSnapshot) sits after the approval and before its
+  // first operation, since a snapshot is never retaken once one ran; the verification names the latest anchor.
+  const decision = events.find(e => e.type === 'decision');
+  const firstOp = events.find(e => e.type === 'op_intent' && e.seq > (decision?.seq ?? Infinity));
+  const anchors = events.filter(e => e.type === 'snapshot_kept');
+  for (const a of anchors) {
+    rule(decision?.approved === true && a.seq > decision.seq && a.seq < (firstOp?.seq ?? Infinity) && /^[0-9a-f]{64}$/.test(a.sha256),
+      `snapshot_kept at seq ${a.seq} carries a sha256, after the approval and before its first operation`);
+  }
+  const checked = events.find(e => e.type === 'verification');
+  if (anchors.length > 0 && checked) rule(checked.snapshot_hash === anchors.at(-1).sha256, 'the verification names the anchored snapshot');
 
   const stamp = events.find(e => e.type === 'stamp');
   rule(stamp?.status === status, 'stamp names the status closed carries');

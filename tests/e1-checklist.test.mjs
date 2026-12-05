@@ -66,7 +66,7 @@ test('a code run is logged and decided as a model run is, and spends nothing', (
     assert.equal(decision.approved, true, r.id);
     assert.equal(decision.approval.provenance, 'fixed_rule', r.id);
     // The world snapshot was kept beside the log as execution started, and is what the verification names.
-    assert.equal(events.find(e => e.type === 'verification').snapshot_hash, sha256(canonicalJson(loadSnapshot(r.path))), r.id);
+    assert.equal(events.find(e => e.type === 'verification').snapshot_hash, sha256(canonicalJson(loadSnapshot(r.path, events))), r.id);
     // The approved proposal is executed and the verifier stamps landed (ticket 19b): verified when something landed.
     const intents = events.filter(e => e.type === 'op_intent'), outcomes = events.filter(e => e.type === 'op_outcome');
     assert.equal(outcomes.length, intents.length, `${r.id}: every operation has an outcome`);
