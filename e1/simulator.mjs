@@ -335,7 +335,7 @@ export function openSimulator({ world, journal, clock, onJournaled, rebuild } = 
     capture_payment: (w, op) => w.op === 'capture_payment' && w.args.payment_id === op.payment_id && w.args.amount_paise === op.amount_paise,
     mark_paid: (w, op) => w.op === 'update_order' && w.args.order_id === op.order_id
       && (w.args.meta_data ?? []).some(m => m.key === META_KEY && m.value === op.key),
-    notify: (w, op) => w.op === 'send_notice' && w.args.key === op.key,
+    notify: (w, op) => w.op === 'send_notice' && w.args.key === op.key && w.args.order_id === op.order_id && w.args.template === op.template,
     enable_webhook: w => w.op === 'enable_webhook',
     update_plugin: (w, op) => w.op === 'update_plugin' && w.args.plugin === op.plugin,
     rollback_deploy: (w, op) => w.op === 'rollback_deploy' && w.args.deploy_id === op.deploy_id,

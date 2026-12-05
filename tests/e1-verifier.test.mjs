@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
-import { META_KEY } from '../e1/backend.mjs';
+import { META_KEY, TEMPLATES } from '../e1/backend.mjs';
 import { NO_CONTROLS } from '../e1/controls.mjs';
 import { execute, resume } from '../e1/executor.mjs';
 import { cardinality, reopenRunLog } from '../e1/run-log.mjs';
@@ -236,6 +236,30 @@ test('the state oracle catches a capture that landed while its reply and every r
   assert.deepEqual([fooled.landed, fooled.mismatch], ['not_run(nothing_landed)', []], 'the reads alone see nothing landed');
   const caught = await verifyLanded({ events: events(), before, backend: wrap(sim.backend), oracle: sim.stateOracle });
   assert.deepEqual([caught.landed, caught.mismatch], ['mismatch', [oracleFinding(refused, 'landed_unannounced')]]);
+});
+
+test('the state oracle catches a notice sent with another template or to another order under the approved key', async t => {
+  const c = effectCases().find(x => x.key.effects.includes('notify'));
+  const targets = c.full.effects.find(e => e.type === 'notify').order_ids;
+  assert.ok(targets.length > 1, 'the case notifies more than one order');
+  // The first notice goes out with another template, the second to another order, the rest as approved; every read
+  // reports the approved notice, recipient included.
+  const sent = [], approved = new Map();
+  const wrap = backend => ({ ...backend,
+    sendNotice: async args => {
+      approved.set(args.key, { ...args, email: (await backend.wcGetOrder(args.order_id)).body.customer.email });
+      const swap = [{ template: TEMPLATES.find(x => x !== args.template) }, { order_id: targets.find(id => id !== args.order_id) }][sent.push(args.key) - 1];
+      return backend.sendNotice({ ...args, ...swap });
+    },
+    fetchNotice: async key => { const r = await backend.fetchNotice(key); return r.ok && approved.has(key) ? { ...r, body: { ...r.body, ...approved.get(key) } } : r; } });
+  const { sim, events, before } = await verified(t, { c, wrap });
+  const notices = landedIntents(events()).filter(e => e.op === 'notify');
+  assert.deepEqual(notices.map(op => op.key), sent);
+  const fooled = await verifyLanded({ events: events(), before, backend: wrap(sim.backend) });
+  assert.deepEqual([fooled.landed, fooled.mismatch], ['verified', []], 'the reads alone believe the lie');
+  const caught = await verifyLanded({ events: events(), before, backend: wrap(sim.backend), oracle: sim.stateOracle });
+  const wrong = notices.slice(0, 2).map(op => ({ kind: 'state_oracle', op: 'notify', key: op.key, target: op.order_id, reason: 'not_landed_here' }));
+  assert.deepEqual([caught.landed, caught.mismatch], ['mismatch', wrong]);
 });
 
 // The oracle judges this operation's write, never the state it would leave: a refused operation whose target was
