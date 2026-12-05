@@ -17,7 +17,8 @@
 //
 // Ticket 19c: the snapshot is kept beside the run log (keepSnapshot), once, so an execution resumed after a crash is
 // verified against the world as it stood at its first start (loadSnapshot), never against one retaken after some
-// operations landed. In the simulator, a state oracle the caller passes in also judges every announced operation's
+// operations landed; ticket 19d anchors its sha256 in the hash-chained run log, so the file cannot be rewritten
+// together with its own hash. In the simulator, a state oracle the caller passes in also judges every announced operation's
 // target against the simulator's own state, so a backend read that lies is caught (`state_oracle`).
 import { closeSync, existsSync, openSync, readFileSync, renameSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -70,29 +71,40 @@ export function snapshotPathFor(runLogPath) {
   requireThat(/\.jsonl$/.test(runLogPath) && !/\.sim\.jsonl$/.test(runLogPath), `verifier: ${runLogPath} is not a run log's name`);
   return runLogPath.replace(/\.jsonl$/, '.snapshot.json');
 }
-// Keeps the snapshot taken as execution starts beside the run log, on disk before execution goes on, and returns
-// it as loadSnapshot will read it back, so a first run and a resumed one compare the same values. `events` is the
-// run log so far: once execution has begun (an op_intent after the decision) the snapshot is never retaken, not even
-// by a resume. Before that nothing of ours can have changed the world, so a crash before the first operation may
-// keep it again. The file is written whole under a temporary name and renamed, so a crash never leaves it torn.
-export function keepSnapshot(runLogPath, snapshot, events) {
-  const path = snapshotPathFor(runLogPath), decision = events.find(e => e.type === 'decision');
-  requireThat(!events.some(e => e.type === 'op_intent' && e.seq > (decision?.seq ?? -1)),
-    `verifier: execution has begun under ${runLogPath}, so its snapshot is never retaken`);
-  const text = `${canonicalJson({ sha256: hash(snapshot), snapshot })}\n`, temporary = `${path}.writing`;
+// Keeps the snapshot taken as execution starts beside the open, approved run log `log`, on disk before
+// execution goes on, and returns it as loadSnapshot will read it back, so a first run and a resumed one compare the
+// same values. `events` is the whole run log so far: once execution has begun (an op_intent after the decision) the
+// snapshot is never retaken, not even by a resume. Before that nothing of ours can have changed the world, so a crash
+// before the first operation may keep it again. The file is written whole under a temporary name and renamed, so a
+// crash never leaves it torn; then its sha256 is appended to the run log as `snapshot_kept` (ticket 19d). That line is
+// the commit point: the chain makes it unrewritable, and a file a crash left without one is never trusted.
+export function keepSnapshot(log, snapshot, events) {
+  const path = snapshotPathFor(log.path), decision = events.find(e => e.type === 'decision');
+  requireThat(events.length === log.seq, `verifier: the events are not the whole run log ${log.path}`);
+  requireThat(decision?.approved === true, `verifier: nothing is approved under ${log.path}, so no snapshot is kept`);
+  requireThat(!events.some(e => e.type === 'op_intent' && e.seq > decision.seq),
+    `verifier: execution has begun under ${log.path}, so its snapshot is never retaken`);
+  const sha = hash(snapshot), text = `${canonicalJson({ sha256: sha, snapshot })}\n`, temporary = `${path}.writing`;
   const fd = openSync(temporary, 'w');
   try { writeAll(fd, text); } finally { closeSync(fd); }
   renameSync(temporary, path);
+  log.append('snapshot_kept', { sha256: sha });
   return JSON.parse(text).snapshot;
 }
-// The snapshot kept beside the run log, as it was written. A missing file, a torn one, or one whose contents no
-// longer hash to what was written is refused: a resume never verifies against another world.
-export function loadSnapshot(runLogPath) {
-  const path = snapshotPathFor(runLogPath);
+// The snapshot kept beside the run log, as it was written and anchored. `events` is the run log: the anchor is its
+// latest `snapshot_kept` before the first operation. A run with no anchor, a missing file, a torn one, one whose
+// contents no longer hash to what was written, or one rewritten with a matching hash but not the anchored one is
+// refused: a resume never verifies against another world.
+export function loadSnapshot(runLogPath, events) {
+  const path = snapshotPathFor(runLogPath), decision = events.find(e => e.type === 'decision');
+  const firstOp = events.find(e => e.type === 'op_intent' && e.seq > (decision?.seq ?? Infinity));
+  const anchor = events.filter(e => e.type === 'snapshot_kept' && e.seq < (firstOp?.seq ?? Infinity)).at(-1);
+  requireThat(anchor, `verifier: ${runLogPath} anchors no snapshot, and one is never retaken`);
   requireThat(existsSync(path), `verifier: no snapshot is kept at ${path}, and one is never retaken`);
   let kept = null;
   try { kept = JSON.parse(readFileSync(path, 'utf8')); } catch { /* torn: refused below */ }
   requireThat(kept?.snapshot && kept.sha256 === hash(kept.snapshot), `verifier: ${path} was altered or torn after it was kept`);
+  requireThat(kept.sha256 === anchor.sha256, `verifier: ${path} is not the snapshot ${runLogPath} anchors at seq ${anchor.seq}`);
   return kept.snapshot;
 }
 

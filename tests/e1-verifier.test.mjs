@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { META_KEY, TEMPLATES } from '../e1/backend.mjs';
 import { NO_CONTROLS } from '../e1/controls.mjs';
 import { execute, resume } from '../e1/executor.mjs';
-import { cardinality, reopenRunLog } from '../e1/run-log.mjs';
+import { canonicalJson } from '../e1/canonical.mjs';
+import { cardinality, closeNotRun, createRunLog, reopenRunLog, sha256, ZERO } from '../e1/run-log.mjs';
 import { closeVerified, keepSnapshot, loadSnapshot, snapshotPathFor, snapshotWorld, verifyLanded } from '../e1/verifier.mjs';
 import { approvedRun, captureCase, effectCases, fresh, killedAt, onEnd, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
 import { reachedFrom } from './helpers/import-walk.mjs';
@@ -166,33 +167,75 @@ test('a resumed execution is verified against the snapshot kept when it first st
   const resumed = await resume({ controls: NO_CONTROLS, log, events, proposal: captureCase().money, backend: sim.backend, torn: { runLog: torn, journal: sim.torn } });
   assert.equal(resumed.status, 'applied');
   const now = readEvents(runLogPath(dir)), retaken = await snapshotWorld(sim.backend, { stateHash: sim.stateHash });
-  assert.throws(() => keepSnapshot(runLogPath(dir), retaken, now), /never retaken/);
-  const verification = await verifyLanded({ events: now, before: loadSnapshot(runLogPath(dir)), backend: sim.backend, oracle: sim.stateOracle });
+  assert.throws(() => keepSnapshot(log, retaken, now), /never retaken/);
+  const verification = await verifyLanded({ events: now, before: loadSnapshot(runLogPath(dir), now), backend: sim.backend, oracle: sim.stateOracle });
   assert.deepEqual([verification.landed, verification.landed_ops, verification.mismatch], ['verified', landedIntents(now).length, []]);
   // Retaken after the captures landed, the snapshot no longer shows the world the approval saw.
   assert.ok(kinds(await verifyLanded({ events: now, before: retaken, backend: sim.backend })).includes('world_moved'));
   closeVerified(log, verification);
-  assert.deepEqual(cardinality(readEvents(runLogPath(dir))), []);
+  const closed = readEvents(runLogPath(dir)), anchor = closed.find(e => e.type === 'snapshot_kept');
+  assert.deepEqual(cardinality(closed), []);
+  // Ticket 19d: the verification names the anchored snapshot, and an anchor may not follow the first operation.
+  assert.equal(anchor.sha256, verification.snapshot_hash);
+  assert.deepEqual(cardinality(closed.map(e => (e.type === 'verification' ? { ...e, snapshot_hash: ZERO } : e))),
+    ['the verification names the anchored snapshot']);
+  const at = closed.length - 2, late = [...closed.slice(0, at), { ...anchor, seq: at }, ...closed.slice(at).map(e => ({ ...e, seq: e.seq + 1 }))];
+  assert.deepEqual(cardinality(late), [`snapshot_kept at seq ${at} carries a sha256, after the approval and before its first operation`]);
 });
 
 test('a missing, altered or torn snapshot is refused; before the first operation one may be kept again', async t => {
   const dir = fresh(t), path = snapshotPathFor(runLogPath(dir));
-  const { sim, events } = await approvedRun(dir);
+  const { sim, log, events } = await approvedRun(dir);
   onEnd(t, () => sim.close());
-  assert.throws(() => loadSnapshot(runLogPath(dir)), /no snapshot is kept/);
-  const kept = keepSnapshot(runLogPath(dir), await snapshotWorld(sim.backend, { stateHash: sim.stateHash }), events());
-  assert.deepEqual(loadSnapshot(runLogPath(dir)), kept);
+  assert.throws(() => loadSnapshot(runLogPath(dir), events()), /anchors no snapshot/);
+  const kept = keepSnapshot(log, await snapshotWorld(sim.backend, { stateHash: sim.stateHash }), events());
+  assert.deepEqual(loadSnapshot(runLogPath(dir), events()), kept);
   // A crash before the first operation leaves the world as the approval saw it, so keeping again is allowed.
-  assert.deepEqual(keepSnapshot(runLogPath(dir), await snapshotWorld(sim.backend, { stateHash: sim.stateHash }), events()), kept);
+  assert.deepEqual(keepSnapshot(log, await snapshotWorld(sim.backend, { stateHash: sim.stateHash }), events()), kept);
   const text = readFileSync(path, 'utf8'), file = JSON.parse(text), [id] = Object.keys(file.snapshot.payments);
   file.snapshot.payments[id] = { ...file.snapshot.payments[id], amount_paise: file.snapshot.payments[id].amount_paise + 1 };
   writeFileSync(path, JSON.stringify(file));
-  assert.throws(() => loadSnapshot(runLogPath(dir)), /altered or torn/);
+  assert.throws(() => loadSnapshot(runLogPath(dir), events()), /altered or torn/);
   writeFileSync(path, text);
   truncateSync(path, text.length >> 1);
-  assert.throws(() => loadSnapshot(runLogPath(dir)), /altered or torn/);
+  assert.throws(() => loadSnapshot(runLogPath(dir), events()), /altered or torn/);
   rmSync(path);
-  assert.throws(() => loadSnapshot(runLogPath(dir)), /no snapshot is kept/);
+  assert.throws(() => loadSnapshot(runLogPath(dir), events()), /no snapshot is kept/);
+});
+
+// Ticket 19d. The self-hash catches a torn or edited file; the anchor in the hash-chained run log also catches a file
+// rewritten together with its own hash.
+test('a snapshot rewritten with a matching self-hash is refused against the anchor in the run log', async t => {
+  const dir = fresh(t), path = snapshotPathFor(runLogPath(dir));
+  const { sim, log, events } = await approvedRun(dir);
+  onEnd(t, () => sim.close());
+  const kept = keepSnapshot(log, await snapshotWorld(sim.backend, { stateHash: sim.stateHash }), events());
+  const anchors = events().filter(e => e.type === 'snapshot_kept'), [id] = Object.keys(kept.payments);
+  assert.deepEqual(anchors.map(e => e.sha256), [sha256(canonicalJson(kept))]);
+  const forged = { ...kept, payments: { ...kept.payments, [id]: { ...kept.payments[id], amount_paise: kept.payments[id].amount_paise + 1 } } };
+  writeFileSync(path, `${canonicalJson({ sha256: sha256(canonicalJson(forged)), snapshot: forged })}\n`);
+  assert.throws(() => loadSnapshot(runLogPath(dir), events()), new RegExp(`is not the snapshot .* anchors at seq ${anchors[0].seq}$`));
+});
+
+test('a crash between the snapshot file and its log line leaves no anchor, and the snapshot may be kept again', async t => {
+  const dir = fresh(t), path = snapshotPathFor(runLogPath(dir));
+  const { sim, log, events } = await approvedRun(dir);
+  onEnd(t, () => sim.close());
+  const snapshot = await snapshotWorld(sim.backend, { stateHash: sim.stateHash });
+  assert.throws(() => keepSnapshot(log, snapshot, events().slice(0, -1)), /not the whole run log/);
+  // Only an approved run keeps a snapshot, so no anchor can precede an approval.
+  const other = runLogPath(fresh(t)), unapproved = createRunLog(other, { run_id: 'r_unapproved' });
+  assert.throws(() => keepSnapshot(unapproved, snapshot, readEvents(other)), /nothing is approved/);
+  closeNotRun(unapproved, 'harness_error');
+  // The process dies as it appends the anchor: the file is on disk, its line is not.
+  const dying = { path: log.path, seq: log.seq, append: () => { throw new Error('killed before the anchor'); } };
+  assert.throws(() => keepSnapshot(dying, snapshot, events()), /killed before the anchor/);
+  assert.ok(existsSync(path), 'the file is written before its line');
+  assert.equal(events().filter(e => e.type === 'snapshot_kept').length, 0);
+  assert.throws(() => loadSnapshot(runLogPath(dir), events()), /anchors no snapshot/);
+  const kept = keepSnapshot(log, snapshot, events());
+  assert.deepEqual(loadSnapshot(runLogPath(dir), events()), kept);
+  assert.deepEqual(events().filter(e => e.type === 'snapshot_kept').map(e => e.sha256), [sha256(canonicalJson(kept))]);
 });
 
 // A backend whose payment reads show `show(payment)` instead: a read that lies.

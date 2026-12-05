@@ -70,7 +70,7 @@ export async function codeRun({ name, policy, id, world, key, rebuild, dir: pare
         const priced = await pricedProposal(proposal, { backend, gapPaise: gapAt(world, key.now) });
         const decision = await decide({ log: out.log, header: { ...header, run_id: out.runs.at(-1).run_id }, priced, backend, controls: NO_CONTROLS,
           stateHash, by: fixedRule(priced) });
-        const before = decision.approved ? keepSnapshot(path, await snapshotWorld(backend, { stateHash }), events()) : null;
+        const before = decision.approved ? keepSnapshot(out.log, await snapshotWorld(backend, { stateHash }), events()) : null;
         if (decision.approved) execution = await execute({ log: out.log, events: events(), proposal, backend, controls: NO_CONTROLS });
         const verification = await verifyLanded({ events: events(), before, backend, oracle: sim.stateOracle });
         // From here the log closes through the verifier, so a throw inside it is never covered by a second stamp.
