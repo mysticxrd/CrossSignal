@@ -232,8 +232,9 @@ const refuse = (log, stage, refusal, detail = {}) => {
 async function run(log, backend, ops, controls, { open = new Map(), earlier = [], fresh = () => {} } = {}) {
   const applied = [...earlier], unsent = new Map(open);
   let first = true;
-  const halted = async before => {
-    const { halt } = await readControls(controls);
+  // Acts on what a controls read said. It is synchronous and runs straight after the read's await, so nothing
+  // yields between `fresh` and the first line written after it, a stop or an intent.
+  const stopAt = (halt, before) => {
     if (first) { first = false; fresh(); }
     if (!halt) return null;
     log.append('stop', { by: halt, before, applied: applied.length });
@@ -241,11 +242,11 @@ async function run(log, backend, ops, controls, { open = new Map(), earlier = []
     return { status: applied.length > 0 ? 'partially_applied' : 'stopped', refusal: 'stopped', halt, applied, stopped_at: before };
   };
   if (ops.length === 0 && applied.length === 0) {
-    const stopped = await halted(null);
+    const stopped = stopAt((await readControls(controls)).halt, null);
     if (stopped) return stopped;
   }
   for (const op of ops) {
-    const stopped = await halted(op.key);
+    const stopped = stopAt((await readControls(controls)).halt, op.key);
     if (stopped) return stopped;
     unsent.delete(op.key);
     const intent = open.get(op.key) ?? log.append('op_intent', intentOf(op)).seq;

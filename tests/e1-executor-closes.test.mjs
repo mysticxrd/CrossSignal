@@ -145,3 +145,16 @@ test('a plan with nothing to send still reads the controls and checks it holds t
   await assert.rejects(second, /not the whole run log/);
   assert.equal(landedWrites(dir).length, writes, 'nothing was sent');
 });
+
+test('two executions started together on the same copy of the log: one runs, the other writes nothing', async t => {
+  const dir = fresh(t);
+  const { sim, log, proposal, events } = await approvedRun(dir);
+  onEnd(t, () => { sim.close(); log.close('crashed'); });
+  const stale = events();
+  const both = await Promise.allSettled([1, 2].map(() => execute({ controls: NO_CONTROLS, log, events: stale, proposal, backend: sim.backend })));
+  assert.deepEqual(both.map(r => r.status).sort(), ['fulfilled', 'rejected']);
+  assert.match(String(both.find(r => r.status === 'rejected').reason), /not the whole run log/);
+  const intents = events().filter(e => e.type === 'op_intent');
+  assert.equal(new Set(intents.map(e => e.key)).size, intents.length, 'each operation is announced once');
+  assert.equal(landedWrites(dir).length, intents.length, 'each operation is sent once');
+});
