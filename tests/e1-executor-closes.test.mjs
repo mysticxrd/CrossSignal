@@ -52,6 +52,11 @@ test('a resume that finishes closes an open intent the plan no longer makes, as 
   const closed = outcomeOf(events(), stray);
   assert.deepEqual([closed?.outcome, closed?.error], ['refused', { code: 'not_sent', reason: 'not_planned' }]);
   assert.equal(landedWrites(dir).filter(w => w.op !== 'capture_payment').length, 0, 'the stray mark-paid was never sent');
+  // A crash after the run finished, before the verification: the next resume finds it applied, not refused.
+  const writes = landedWrites(dir).length;
+  const again = await resume({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend });
+  assert.deepEqual([again.status, again.applied], ['applied', result.applied.map(a => ({ ...a, outcome: 'landed' }))]);
+  assert.equal(landedWrites(dir).length, writes, 'nothing is sent again');
   closeProposed(log);
   assert.deepEqual(cardinality(readEvents(runLogPath(dir))), []);
 });
@@ -92,21 +97,23 @@ test('a crash between a stop and the closures it writes still resumes as stopped
   assert.deepEqual(cardinality(readEvents(runLogPath(dir))), []);
 });
 
-test('a crash between a refused resume\'s reason and its closures gives the same reason on the next resume', async t => {
+test("a crash between a refused resume's reason and its closures still refuses for that reason, though the cause has passed", async t => {
   const dir = fresh(t);
-  await killedAt(dir, 2, 'before');
+  await killedAt(dir, 1, 'before');
   const { log, sim, events } = reopened(t, dir);
   const proposal = captureCase().proposal;
-  const last = Math.max(...proposal.effects[0].order_ids);
-  const p = await paymentOf(sim.backend, last);
-  await sim.backend.capturePayment({ payment_id: p.id, amount_paise: p.amount_paise });
-  const first = await resume({ controls: NO_CONTROLS, log: crashingAfter(log, 2), events: events(), proposal, backend: sim.backend })
-    .catch(error => error);
-  assert.match(String(first), /crashed/);
+  // The first resume reads the clock at the approval's expiry, so it refuses; the second reads it as it really is.
+  const { expiry } = events().find(e => e.type === 'decision').approval;
+  const late = { ...sim.backend, now: async () => expiry };
+  await assert.rejects(resume({ controls: NO_CONTROLS, log: crashingAfter(log, 2), events: events(), proposal, backend: late }), /crashed/);
   const reason = events().find(e => e.type === 'guard_catch')?.refusal;
   assert.ok(reason, 'the refusal reached the log before the crash');
+  const intent = events().find(e => e.type === 'op_intent');
+  assert.equal(outcomeOf(events(), intent), undefined, 'the crash took the closure');
   const again = await resume({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend });
-  assert.equal(again.refusal, reason);
+  assert.deepEqual(again, { status: 'refused', refusal: reason, applied: [] });
+  assert.deepEqual(outcomeOf(events(), intent)?.error, { code: 'not_sent', reason });
+  assert.equal(landedWrites(dir).length, 0, 'going on needs a fresh approval');
   closeProposed(log);
   assert.deepEqual(cardinality(readEvents(runLogPath(dir))), []);
 });

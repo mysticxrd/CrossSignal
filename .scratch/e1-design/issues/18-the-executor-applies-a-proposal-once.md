@@ -4,7 +4,7 @@
 
 **Blocked by:** 07: A simulator that remembers landed writes; 17: Approval record and fixed rule
 
-**Status:** done
+**Status:** ready-for-agent
 
 **Slices** (one ticket and one PR each, each built on `origin/main`): 18a: The executor captures once and reconciles on resume · 18b: Mark-paid lands once, keyed in the order · 18c: Config effects and customer updates · 18d: Stops and the global switch are read before every operation · 18e: The executor closes every intent it opens · 18f: Approval and the stop's key.
 

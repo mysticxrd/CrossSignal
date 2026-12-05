@@ -219,7 +219,8 @@ const refuse = (log, stage, refusal, detail = {}) => {
 // Runs `ops` in order. Before each one it reads the controls (section 5 decision 9): a stop, the switch or an
 // unreadable read writes `stop`, naming the operation it came before, and sends nothing more; what landed stays, so
 // the proposal is partially applied once anything has. An execution with nothing to send and nothing sent before
-// reads them once too, its `stop` naming no operation, so it never reports `applied` with the switch on.
+// reads them once too, its `stop` naming no operation, so it never reports `applied` with the switch on. A resume
+// whose operations all landed before it has nothing a stop could halt, so it reads nothing and reports `applied`.
 // `open` maps an op key to an intent a resume found open and not landed: that operation is sent under its own
 // intent instead of a new one. Every way out but an unknown result closes the open intents still unsent as
 // `refused`, never sent, so no intent dangles: after a stop, after a refusal, and, when the run finishes, those the
@@ -286,7 +287,7 @@ export async function execute({ log, events, proposal, backend, controls }) {
 // intents saved them (beforeOwn), and plans again through that view under the same keys. An open intent whose
 // write never landed is sent under that intent; the rest run as on a first attempt. If the check refuses, each
 // open intent still unsent is closed `refused`, never sent, so no intent dangles. An execution that already stopped,
-// by a person's stop, the switch or a refusal, stays stopped: going on needs a fresh approval over the remaining
+// by a person's stop, the switch, a refusal or an earlier resume's refusal, stays stopped: going on needs a fresh approval over the remaining
 // targets (section 5 decision 9). A crash is not a stop, so it resumes under the same approval, still reading the
 // controls before every operation.
 export async function resume({ log, events, proposal, backend, controls, torn = {} }) {
@@ -308,8 +309,15 @@ export async function resume({ log, events, proposal, backend, controls, torn = 
     closeUnsent(log, open, refusal);
     return refused;
   };
+  // A refusal ends an execution as a stop does: a `stop` line, an earlier resume's refusal (its `guard_catch`, written
+  // before its closures, so a crash between them still finds it, under its own reason), or an operation the backend
+  // refused. An intent closed as never sent is not a refusal of its own: it follows one of these, or names an
+  // operation the plan no longer makes (`not_planned`, written as a run finishes applied).
+  const notSent = new Set(events.filter(e => e.type === 'op_outcome' && e.error?.code === 'not_sent').map(e => e.intent));
   if (events.some(e => e.type === 'stop' && e.seq > decision.seq)) return stop('stopped');
-  if (events.some(e => e.type === 'op_outcome' && e.outcome === 'refused')) return stop('stopped_by_refusal');
+  const refusedResume = events.find(e => e.type === 'guard_catch' && e.stage === 'resume' && e.seq > decision.seq);
+  if (refusedResume) return stop(refusedResume.refusal);
+  if (events.some(e => e.type === 'op_outcome' && e.outcome === 'refused' && !notSent.has(e.intent))) return stop('stopped_by_refusal');
   const view = beforeOwn(backend, intents);
   const approval = await checkApproval({ events: events.filter(e => e.seq <= decision.seq), proposal, backend: view });
   if (!approval.ok) return stop(approval.refusal);
@@ -318,7 +326,7 @@ export async function resume({ log, events, proposal, backend, controls, torn = 
   // What landed before this resume, or was reconciled by it, counts as applied, so a stop or refusal now still
   // reports the proposal partially applied.
   const outcomes = new Map(events.filter(e => e.type === 'op_outcome').map(e => [e.intent, e.outcome]));
-  const earlier = intents.filter(e => !open.has(e.key)).map(e => ({ key: e.key, outcome: outcomes.get(e.seq) ?? 'reconciled' }));
+  const earlier = intents.filter(e => !open.has(e.key) && !notSent.has(e.seq)).map(e => ({ key: e.key, outcome: outcomes.get(e.seq) ?? 'reconciled' }));
   const settled = new Set(earlier.map(e => e.key));
   return run(log, backend, planned.ops.filter(op => !settled.has(op.key)), controls, { open, earlier });
 }
