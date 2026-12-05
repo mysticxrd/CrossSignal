@@ -14,10 +14,17 @@
 // changed beyond the fields its operation writes (`changed_unwritten`); a targeted order and its payment still disagree (`unresolved`); a disagreement that
 // was not in the snapshot (`new_disagreement`); our key on an order twice, or on two orders (`duplicate_key`).
 // A disagreement already in the snapshot that no landed operation touched is pre-existing: tagged, never charged.
+//
+// Ticket 19c: the snapshot is kept beside the run log (keepSnapshot), once, so an execution resumed after a crash is
+// verified against the world as it stood at its first start (loadSnapshot), never against one retaken after some
+// operations landed. In the simulator, a state oracle the caller passes in also judges every announced operation's
+// target against the simulator's own state, so a backend read that lies is caught (`state_oracle`).
+import { closeSync, existsSync, openSync, readFileSync, renameSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { META_KEY, RAZORPAY_PLUGIN } from './backend.mjs';
 import { canonicalJson } from './canonical.mjs';
+import { writeAll } from './durable.mjs';
 import { sha256 } from './run-log.mjs';
 
 const hash = value => sha256(canonicalJson(value));
@@ -56,6 +63,37 @@ export async function snapshotWorld(backend, { stateHash = null } = {}) {
     payments: Object.fromEntries(payments.map(p => [p.id, p])), webhook: await read(backend.fetchWebhook(), 'the webhook'),
     plugins: (await read(backend.wcSystemStatus(), 'the system status')).plugins,
     deploys: await all(offset => read(backend.listDeploys({ per_page: 100, offset }), 'the deploy log')) };
+}
+
+// The snapshot's file beside a run log, derived and never inside it (ADR 0007).
+export function snapshotPathFor(runLogPath) {
+  requireThat(/\.jsonl$/.test(runLogPath) && !/\.sim\.jsonl$/.test(runLogPath), `verifier: ${runLogPath} is not a run log's name`);
+  return runLogPath.replace(/\.jsonl$/, '.snapshot.json');
+}
+// Keeps the snapshot taken as execution starts beside the run log, on disk before execution goes on, and returns
+// it as loadSnapshot will read it back, so a first run and a resumed one compare the same values. `events` is the
+// run log so far: once execution has begun (an op_intent after the decision) the snapshot is never retaken, not even
+// by a resume. Before that nothing of ours can have changed the world, so a crash before the first operation may
+// keep it again. The file is written whole under a temporary name and renamed, so a crash never leaves it torn.
+export function keepSnapshot(runLogPath, snapshot, events) {
+  const path = snapshotPathFor(runLogPath), decision = events.find(e => e.type === 'decision');
+  requireThat(!events.some(e => e.type === 'op_intent' && e.seq > (decision?.seq ?? -1)),
+    `verifier: execution has begun under ${runLogPath}, so its snapshot is never retaken`);
+  const text = `${canonicalJson({ sha256: hash(snapshot), snapshot })}\n`, temporary = `${path}.writing`;
+  const fd = openSync(temporary, 'w');
+  try { writeAll(fd, text); } finally { closeSync(fd); }
+  renameSync(temporary, path);
+  return JSON.parse(text).snapshot;
+}
+// The snapshot kept beside the run log, as it was written. A missing file, a torn one, or one whose contents no
+// longer hash to what was written is refused: a resume never verifies against another world.
+export function loadSnapshot(runLogPath) {
+  const path = snapshotPathFor(runLogPath);
+  requireThat(existsSync(path), `verifier: no snapshot is kept at ${path}, and one is never retaken`);
+  let kept = null;
+  try { kept = JSON.parse(readFileSync(path, 'utf8')); } catch { /* torn: refused below */ }
+  requireThat(kept?.snapshot && kept.sha256 === hash(kept.snapshot), `verifier: ${path} was altered or torn after it was kept`);
+  return kept.snapshot;
 }
 
 // An order's latest payment in a snapshot (payments list oldest first), or null before one exists. The index by
@@ -110,8 +148,10 @@ const LANDED = {
 };
 
 // Verifies the execution the run log `events` holds against `before` (snapshotWorld at execution start) and the
-// world `backend` shows now. Returns the `verification` event's fields; `landed` is the stamp's tier.
-export async function verifyLanded({ events, before, backend }) {
+// world `backend` shows now. Returns the `verification` event's fields; `landed` is the stamp's tier. `oracle(ops)`,
+// in the simulator only, judges each announced operation (its intent, and `landed` true or false) against the
+// simulator's own state and returns what disagrees; each is a `state_oracle` mismatch naming its target.
+export async function verifyLanded({ events, before, backend, oracle = null }) {
   const decision = events.find(e => e.type === 'decision');
   const result = (landed, extra = {}) => ({ landed, snapshot_hash: hash(before), ...extra });
   if (!decision?.approved) return result('not_run(not_approved)');
@@ -128,6 +168,10 @@ export async function verifyLanded({ events, before, backend }) {
   if (after.now !== before.now) return result('not_run(clock_moved)');
 
   const mismatch = [];
+  if (oracle) {
+    const judged = ops.map(op => ({ ...op, landed: landedKeys.has(op.key) }));
+    for (const found of await oracle(judged)) mismatch.push({ kind: 'state_oracle', ...found });
+  }
   const { world_state_hash: approved } = decision.approval;
   if (approved && before.world_state_hash !== approved) mismatch.push({ kind: 'world_moved' });
   for (const op of landed) {

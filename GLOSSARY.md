@@ -233,8 +233,12 @@ An order and its latest payment that tell different stories: the order is paid b
 _Avoid_: mismatch (that is a disagreement or change the run caused), inconsistency
 
 **World snapshot**:
-Every order, payment, webhook, plugin and deploy the backend shows when execution starts, which the verifier compares with the world after it.
+Every order, payment, webhook, plugin and deploy the backend shows when execution starts, which the verifier compares with the world after it; kept once beside the run log, so a resumed execution is verified against the snapshot from its first start.
 _Avoid_: target state (that is only what the effects touch), baseline
+
+**State oracle**:
+The simulator's own check, past every backend read, that each operation the run log says landed holds in its state and each it says did not land does not; the verifier calls it without importing the simulator.
+_Avoid_: ground truth check, internal verifier
 
 **Pre-existing disagreement**:
 A payment and its order that already disagreed when execution began; it is tagged and never charged to the run.

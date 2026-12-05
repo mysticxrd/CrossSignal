@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import test from 'node:test';
 import { execute, opKey, resume } from '../e1/executor.mjs';
 import { cardinality, reopenRunLog } from '../e1/run-log.mjs';
 import { paymentOf } from '../e1/tools/pricing.mjs';
-import { approvedRun, captureCase, capturingCases, fresh, landedWrites, onEnd, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
+import { approvedRun, captureCase, capturingCases, fresh, killedAt, landedWrites, onEnd, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
 import { NO_CONTROLS } from '../e1/controls.mjs';
 
 // Ticket 18a: the executor's lost-ack and crash rows of the fault table (section 6 item 11), on captures. Every
@@ -174,17 +173,6 @@ test('an order listed twice gets one operation', async t => {
   assert.equal((await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend })).status, 'applied');
   assert.equal(ops(events()).filter(e => e.type === 'op_intent').length, targets().length);
 });
-
-// Runs the child that approves and executes in `dir`, killed at the nth capture, `before` or `after` it lands.
-async function killedAt(dir, nth, when) {
-  const child = spawn(process.execPath, ['tests/helpers/e1-exec-crash.mjs', dir, String(nth), when], { windowsHide: true });
-  let out = '';
-  const exited = new Promise(resolve => child.on('exit', (code, signal) => resolve({ code, signal })));
-  child.stdout.on('data', chunk => { out += chunk; if (out.includes('stopped')) child.kill('SIGKILL'); });
-  child.stderr.on('data', chunk => { out += chunk; });
-  const { code, signal } = await exited;
-  assert.equal(signal, 'SIGKILL', `the child was killed, not finished (code ${code}, output ${out})`);
-}
 
 // Reopens the crashed run's log and journal, as the restart does, and resumes.
 async function resumed(t, dir, before = async () => {}) {
