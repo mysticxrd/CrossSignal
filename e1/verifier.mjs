@@ -71,7 +71,7 @@ export function snapshotPathFor(runLogPath) {
   requireThat(/\.jsonl$/.test(runLogPath) && !/\.sim\.jsonl$/.test(runLogPath), `verifier: ${runLogPath} is not a run log's name`);
   return runLogPath.replace(/\.jsonl$/, '.snapshot.json');
 }
-// Keeps the snapshot taken as execution starts beside the open run log `log`, on disk before
+// Keeps the snapshot taken as execution starts beside the open, approved run log `log`, on disk before
 // execution goes on, and returns it as loadSnapshot will read it back, so a first run and a resumed one compare the
 // same values. `events` is the whole run log so far: once execution has begun (an op_intent after the decision) the
 // snapshot is never retaken, not even by a resume. Before that nothing of ours can have changed the world, so a crash
@@ -81,7 +81,8 @@ export function snapshotPathFor(runLogPath) {
 export function keepSnapshot(log, snapshot, events) {
   const path = snapshotPathFor(log.path), decision = events.find(e => e.type === 'decision');
   requireThat(events.length === log.seq, `verifier: the events are not the whole run log ${log.path}`);
-  requireThat(!events.some(e => e.type === 'op_intent' && e.seq > (decision?.seq ?? -1)),
+  requireThat(decision?.approved === true, `verifier: nothing is approved under ${log.path}, so no snapshot is kept`);
+  requireThat(!events.some(e => e.type === 'op_intent' && e.seq > decision.seq),
     `verifier: execution has begun under ${log.path}, so its snapshot is never retaken`);
   const sha = hash(snapshot), text = `${canonicalJson({ sha256: sha, snapshot })}\n`, temporary = `${path}.writing`;
   const fd = openSync(temporary, 'w');

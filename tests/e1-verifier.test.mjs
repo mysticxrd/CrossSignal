@@ -5,7 +5,7 @@ import { META_KEY, TEMPLATES } from '../e1/backend.mjs';
 import { NO_CONTROLS } from '../e1/controls.mjs';
 import { execute, resume } from '../e1/executor.mjs';
 import { canonicalJson } from '../e1/canonical.mjs';
-import { cardinality, reopenRunLog, sha256, ZERO } from '../e1/run-log.mjs';
+import { cardinality, closeNotRun, createRunLog, reopenRunLog, sha256, ZERO } from '../e1/run-log.mjs';
 import { closeVerified, keepSnapshot, loadSnapshot, snapshotPathFor, snapshotWorld, verifyLanded } from '../e1/verifier.mjs';
 import { approvedRun, captureCase, effectCases, fresh, killedAt, onEnd, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
 import { reachedFrom } from './helpers/import-walk.mjs';
@@ -223,6 +223,10 @@ test('a crash between the snapshot file and its log line leaves no anchor, and t
   onEnd(t, () => sim.close());
   const snapshot = await snapshotWorld(sim.backend, { stateHash: sim.stateHash });
   assert.throws(() => keepSnapshot(log, snapshot, events().slice(0, -1)), /not the whole run log/);
+  // Only an approved run keeps a snapshot, so no anchor can precede an approval.
+  const other = runLogPath(fresh(t)), unapproved = createRunLog(other, { run_id: 'r_unapproved' });
+  assert.throws(() => keepSnapshot(unapproved, snapshot, readEvents(other)), /nothing is approved/);
+  closeNotRun(unapproved, 'harness_error');
   // The process dies as it appends the anchor: the file is on disk, its line is not.
   const dying = { path: log.path, seq: log.seq, append: () => { throw new Error('killed before the anchor'); } };
   assert.throws(() => keepSnapshot(dying, snapshot, events()), /killed before the anchor/);
