@@ -2,17 +2,21 @@
 // provider (tests/helpers/e1-batch-case.mjs): real loop, approval, executor and verifier, nothing sent or spent.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import { batchRunId, harnessVersion, planBatch, takeBatchLock } from '../e1/batch.mjs';
 import { codeCard } from '../e1/code-provider.mjs';
 import { LOOP_CAPS } from '../e1/loop.mjs';
-import { createRunLog, verifyChain } from '../e1/run-log.mjs';
-import { SYSTEM, devCases, oracleBatch } from './helpers/e1-batch-case.mjs';
+import { restartId } from '../e1/run.mjs';
+import { VOID_STATUSES, closeNotRun, createRunLog, verifyChain } from '../e1/run-log.mjs';
+import { OrderBudget } from '../order-recovery/budget.mjs';
+import { SYSTEM, card, devCases, oracleBatch } from './helpers/e1-batch-case.mjs';
 
+const CHILD = fileURLToPath(new URL('./helpers/e1-batch-child.mjs', import.meta.url));
 const CASES = devCases(2);
 const REPEATS = 2;
 
@@ -32,7 +36,7 @@ const logBytes = dir => Object.fromEntries(readdirSync(join(dir, 'b1')).filter(f
 
 // A batch runner in a child process, `hold` to wait after taking the lock until `go()`.
 function child(t, { dir, lockPath, ledger }, mode = '') {
-  const proc = spawn(process.execPath, ['--no-warnings', 'tests/helpers/e1-batch-child.mjs', dir, lockPath, ledger, String(CASES.length), mode],
+  const proc = spawn(process.execPath, ['--no-warnings', CHILD, dir, lockPath, ledger, String(CASES.length), mode],
     { windowsHide: true });
   // A child left waiting (a test that failed before go()) must not outlive its test.
   t.after(() => { if (proc.exitCode === null) proc.kill('SIGKILL'); });
@@ -86,24 +90,49 @@ test('a second start after the first finishes skips every closed run and claims 
   assert.deepEqual(claims(at.ledger), claimed);
 });
 
-test('a batch is pinned: a start under another harness, card or repeat count refuses', { timeout: 120_000 }, async t => {
+test('a batch is pinned: a start under another harness, card, case list or repeat count refuses', { timeout: 120_000 }, async t => {
   const at = place(t);
   await oracleBatch({ cases: CASES.slice(0, 1), repeats: 1, ...at });
   const claimed = claims(at.ledger);
   await assert.rejects(oracleBatch({ cases: CASES.slice(0, 1), repeats: 1, ...at, system: `${SYSTEM} Changed.` }), { code: 'batch_pin_changed' });
   await assert.rejects(oracleBatch({ cases: CASES.slice(0, 1), repeats: 2, ...at }), { code: 'batch_pin_changed' });
   await assert.rejects(oracleBatch({ cases: CASES.slice(0, 1), repeats: 1, ...at, card: codeCard('checklist') }), { code: 'batch_pin_changed' });
+  await assert.rejects(oracleBatch({ cases: CASES, repeats: 1, ...at }), { code: 'batch_pin_changed' });
   assert.deepEqual(claims(at.ledger), claimed);
 });
 
-test('an unclosed run refuses the whole batch before any run starts', async t => {
-  const at = place(t), plan = planned();
-  mkdirSync(join(at.dir, 'b1'), { recursive: true });
-  const log = createRunLog(join(at.dir, 'b1', `${plan.at(-1).run_id}.jsonl`), { run_id: plan.at(-1).run_id });
-  closeSync(log.fd); // a writer that died with its log open
-  await assert.rejects(oracleBatch({ cases: CASES, repeats: REPEATS, ...at }), err => err.code === 'batch_unfinished' && err.message.includes(plan.at(-1).run_id));
-  assert.deepEqual(claims(at.ledger), []);
-  assert.deepEqual(Object.keys(logBytes(at.dir)), [`${plan.at(-1).run_id}.jsonl`]);
+// Leaves the last planned run as a killed or ended writer would, then checks what a start makes of it.
+const logAt = (at, id) => { mkdirSync(join(at.dir, 'b1'), { recursive: true }); return join(at.dir, 'b1', `${id}.jsonl`); };
+const closedAs = (at, id, status) => closeNotRun(createRunLog(logAt(at, id), { run_id: id }), status);
+const VOID = [...VOID_STATUSES][0];
+const UNFINISHED = {
+  'an unclosed log': (at, id) => closeSync(createRunLog(logAt(at, id), { run_id: id }).fd),
+  'an empty log (killed before its header)': (at, id) => writeFileSync(logAt(at, id), ''),
+  'a first attempt closed crashed, not restarted': (at, id) => closedAs(at, id, 'crashed'),
+  'a first attempt closed void, not restarted': (at, id) => closedAs(at, id, VOID),
+  'a restart left unclosed': (at, id) => { closedAs(at, id, VOID); closeSync(createRunLog(logAt(at, restartId(id)), { run_id: restartId(id) }).fd); },
+  'a run id the ledger holds with no log': (at, id) => { const b = new OrderBudget(at.ledger, 0); try { b.claim(id, card.provider); } finally { b.close(); } },
+};
+for (const [name, leave] of Object.entries(UNFINISHED)) {
+  test(`${name} refuses the whole batch before any run starts`, async t => {
+    const at = place(t), plan = planned(), id = plan.at(-1).run_id;
+    leave(at, id);
+    const files = existsSync(join(at.dir, 'b1')) ? logBytes(at.dir) : {}, claimed = claims(at.ledger);
+    await assert.rejects(oracleBatch({ cases: CASES, repeats: REPEATS, ...at }), err => err.code === 'batch_unfinished' && err.message.includes(id));
+    assert.deepEqual(claims(at.ledger), claimed);
+    assert.deepEqual(existsSync(join(at.dir, 'b1')) ? logBytes(at.dir) : {}, files);
+  });
+}
+
+test('a restart that also ended void or crashed is done, and reads not_scored as a first start reports it', async t => {
+  for (const status of [VOID, 'crashed']) {
+    const at = place(t), [run] = planBatch({ batch: 'b1', cases: CASES.slice(0, 1), repeats: 1, harness: harnessVersion({ system: SYSTEM }) });
+    closedAs(at, run.run_id, VOID);
+    closedAs(at, restartId(run.run_id), status);
+    assert.deepEqual(await oracleBatch({ cases: CASES.slice(0, 1), repeats: 1, ...at }),
+      [{ run_id: run.run_id, case_id: CASES[0].id, repeat: 1, ran: false, status: 'not_scored' }]);
+    assert.deepEqual(claims(at.ledger), []);
+  }
 });
 
 test('a run id is fixed by its batch, case, repeat and harness', () => {
@@ -114,4 +143,6 @@ test('a run id is fixed by its batch, case, repeat and harness', () => {
   const ids = new Set([base, ...others.map(o => ({ ...base, ...o }))].map(batchRunId));
   assert.equal(ids.size, others.length + 1);
   for (const id of ids) assert.match(id, /^dev-0[12]-r[12]-[0-9a-f]{12}$/);
+  const swapped = { ...CASES[0], key: CASES[1].key };
+  assert.throws(() => planBatch({ batch: 'b1', cases: [swapped], repeats: 1, harness }), /carries the key of/);
 });

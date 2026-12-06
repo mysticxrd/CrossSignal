@@ -1,9 +1,9 @@
 // Ticket 20a (Fix F5): a batch runner that never runs a run twice. One batch runner runs at a time, under a lock the
 // operating system holds for it; each run's id is fixed by (batch, case, repeat, harness version), so a second start
 // finds the runs the first one closed and skips them. A batch is pinned to the harness and world it started under.
-// Unclosed runs and a void first attempt with no restart are refused here, never guessed at: ticket 20b closes them
-// crashed and restarts them under ticket 16's rule.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+// Unclosed runs and a void or crashed first attempt with no restart are refused here, never guessed at: ticket 20b
+// closes them crashed and restarts them under ticket 16's rule.
+import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { requireThat } from '../db/benchmark/contracts.mjs';
@@ -36,7 +36,11 @@ export function takeBatchLock(path) {
     try { db?.close(); } catch { /* the open itself failed */ }
     throw Object.assign(refuse(error.errcode === 5 ? 'batch_locked' : 'batch_lock_unavailable', `${path}: ${error.message}`), { cause: error });
   }
-  return () => { db.exec('ROLLBACK'); db.close(); };
+  // Closing the connection ends the transaction and frees the lock even if the rollback fails, and a failed rollback
+  // must not hide the error the batch is already throwing.
+  return () => {
+    try { db.exec('ROLLBACK'); } catch { /* closing below ends the transaction */ } finally { db.close(); }
+  };
 }
 
 // The harness version (GLOSSARY): the prompt, the toolset and its sources, and the loop's caps. The policy version
@@ -53,44 +57,56 @@ export function planBatch({ batch, cases, repeats, harness }) {
   requireThat(Number.isInteger(repeats) && repeats >= 1, `batch: repeats must be a positive integer, not ${repeats}`);
   return cases.flatMap(c => {
     requireThat(NAME.test(c.id), `batch: bad case id ${c.id}`);
+    requireThat(c.key?.case_id === c.id, `batch: case ${c.id} carries the key of ${c.key?.case_id}`);
     return Array.from({ length: repeats }, (_, i) => ({ case: c, repeat: i + 1, run_id: batchRunId({ batch, caseId: c.id, repeat: i + 1, harness }) }));
   });
 }
 
 // The pin (decision `pin-harness`): the first start writes batch.json; a later one under another harness version,
-// world version, price card or repeat count is refused, so one batch never mixes two. A pin that cannot be read
-// refuses too.
+// world version, price card, case list or repeat count is refused, so one batch never mixes two. A pin that cannot
+// be read refuses too. It is written whole in a private file and hard-linked into place, so a kill mid-write never
+// leaves a torn pin that would refuse every later start.
 function pin(folder, want) {
-  const path = join(folder, 'batch.json');
-  try { writeFileSync(path, `${canonicalJson(want)}\n`, { flag: 'wx' }); return; } catch (error) {
+  const path = join(folder, 'batch.json'), own = `${path}.${process.pid}`;
+  writeFileSync(own, `${canonicalJson(want)}\n`);
+  try { linkSync(own, path); return; } catch (error) {
     if (error.code !== 'EEXIST') throw error;
+  } finally {
+    unlinkSync(own);
   }
   let have = null;
   try { have = JSON.parse(readFileSync(path, 'utf8')); } catch { /* refused below */ }
   if (canonicalJson(have) !== canonicalJson(want)) throw refuse('batch_pin_changed', `${path} holds ${JSON.stringify(have)}, this start is ${JSON.stringify(want)}`);
 }
 
-// Where a planned run stands, from its logs alone: `new` (no log), `done` (its last attempt closed, and not a void
-// first attempt) or `unfinished` (anything 20b must settle: an unclosed log, a broken chain, a void with no restart).
-function standing(folder, runId) {
+// A first attempt that ended void or crashed is restarted once (ticket 16; decision `restart`); a restart that ends
+// so too leaves its case not scored.
+const restarts = status => VOID_STATUSES.has(status) || status === 'crashed';
+
+// Where a planned run stands, from its logs and the ledger: `new` (no log, no claim), `done` (closed for good, with
+// its status, `not_scored` when its restart also ended void or crashed, as a first start reports it) or `unfinished`
+// (anything 20b must settle: an unclosed, empty or broken log, a first attempt to restart, or a run id the ledger
+// holds with no log, its writer killed between the claim and the header).
+function standing(folder, runId, claimed) {
   const read = id => {
     const path = join(folder, `${id}.jsonl`);
     if (!existsSync(path)) return null;
     const chain = verifyChain(readFileSync(path, 'utf8'));
-    return chain.ok ? chain.events.at(-1) : { type: 'broken' };
+    return chain.ok && chain.events.length > 0 ? chain.events.at(-1) : { type: 'unreadable' };
   };
-  const first = read(runId), second = read(restartId(runId));
-  if (!first && !second) return { state: 'new' };
-  const last = second ?? first;
-  const done = last.type === 'closed' && (second !== null || !VOID_STATUSES.has(last.status));
-  return done ? { state: 'done', status: last.status } : { state: 'unfinished' };
+  const first = read(runId), second = read(restartId(runId)), unfinished = { state: 'unfinished' };
+  if (second) return second.type === 'closed' ? { state: 'done', status: restarts(second.status) ? 'not_scored' : second.status } : unfinished;
+  if (first) return first.type === 'closed' && !restarts(first.status) ? { state: 'done', status: first.status } : unfinished;
+  return claimed(runId) ? unfinished : { state: 'new' };
 }
 
 // Runs a batch: `cases` are { id, world, key, rebuild } (a development case, built), each run `repeats` times. A run's
 // turns come from `fetchFor({ caseId, repeat, runId, attempt })`, the provider's fetch for that attempt, at `apiKey`.
 // Logs and simulator journals go to `dir/<batch>/`. `budget` is the ledger every send reserves in, and `runMicros`
 // admission's run cap. Every run is checked before any starts; a run already closed is skipped. A proposed run is
-// closed through finishProposed with no stop or switch (ticket 20c reads them from files). `onLocked` is for tests.
+// closed through finishProposed with no stop or switch (ticket 20c reads them from files). A run that throws stops
+// the batch, its log left as the throw left it (open, or closed crashed by finishProposed): the next start refuses
+// with `batch_unfinished` until ticket 20b settles it, never skipping it or running past it. `onLocked` is for tests.
 // Returns each planned run's id, case, repeat, whether this start ran it, and its status (its case's outcome when the
 // case was not admitted or not scored).
 export async function runBatch({ batch, cases, repeats, card, system, fetchFor, apiKey, budget, runMicros = LOOP_CAPS.run_micros,
@@ -104,8 +120,8 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
     const plan = planBatch({ batch, cases, repeats, harness });
     const folder = join(dir, batch);
     mkdirSync(folder, { recursive: true });
-    pin(folder, { batch, harness_version: harness, world_version: worldVersions[0], card, repeats });
-    const stands = plan.map(run => ({ ...run, ...standing(folder, run.run_id) }));
+    pin(folder, { batch, harness_version: harness, world_version: worldVersions[0], card, cases: cases.map(c => c.id), repeats });
+    const stands = plan.map(run => ({ ...run, ...standing(folder, run.run_id, id => budget.claimed(id)) }));
     const unfinished = stands.filter(r => r.state === 'unfinished').map(r => r.run_id);
     if (unfinished.length) throw refuse('batch_unfinished', `${unfinished.join(', ')} must be settled before the batch goes on (ticket 20b)`);
 
