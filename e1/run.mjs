@@ -36,10 +36,12 @@ export const restartId = runId => `${runId}-a2`;
 // `not_scored` after a second void, or `not_admitted`, with no log for the run refused), the last loop result and
 // every run it opened. A proposed run's log stays open for approval and execution (ticket 17), so its open RunLog,
 // which alone holds the writer lock, is returned as `log`. A crash (an error the loop doesn't know) is thrown, and the crash closer closes the log.
-export async function runCase({ admission, dir, runId, header, open, ...loop }) {
+// `restart` starts at the restart instead, `{ run_id, head }` of the first attempt that ended void or crashed in an
+// earlier process (ticket 20b): the batch runner closed it, and the ledger already holds its claim.
+export async function runCase({ admission, dir, runId, header, open, restart = null, ...loop }) {
   const runs = [];
-  let result = null, restartOf = null;
-  for (const attempt of [1, 2]) {
+  let result = null, restartOf = restart;
+  for (const attempt of restart ? [2] : [1, 2]) {
     const id = attempt === 1 ? runId : restartId(runId);
     let release;
     try { release = admission.admit(id); } catch (error) {
