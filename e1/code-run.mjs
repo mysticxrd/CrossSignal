@@ -49,7 +49,7 @@ export async function codeRun({ name, policy, id, world, key, rebuild, dir: pare
     const events = () => verifyChain(readFileSync(path, 'utf8')).events;
     if (out.log) {
       const fields = { calls: out.result.calls, turns: out.result.turns, spent_micros: out.result.spent_micros };
-      out.execution = await finishProposed({ out, sim, world, key, controls: NO_CONTROLS, fields });
+      out.execution = await finishProposed({ out, sim, world, key, controlsFor: () => NO_CONTROLS, fields });
     }
     const logged = path && events();
     const verdict = logged && await grade({ events: logged, key, world });

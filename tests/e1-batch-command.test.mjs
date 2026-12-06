@@ -3,7 +3,7 @@
 // before the batch stops, and `npm run e1:batch` runs a code-policy batch once. Stub provider and code policies only:
 // nothing leaves the process.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -105,7 +105,11 @@ test('a run that throws stops the batch only after the runs in flight have close
   const held = [], boom = new Error('test: this run throws');
   const fetchWrap = (f, run) => {
     if (run.runId === ids[0]) {
-      setTimeout(() => held.splice(0).forEach(go => go()), 100);
+      // Free the others once every run in flight is held at its send, however long they take to get there.
+      (async () => {
+        for (let i = 0; i < 2000 && held.length < CONCURRENCY_LIMIT - 1; i++) await new Promise(r => setTimeout(r, 10));
+        held.splice(0).forEach(go => go());
+      })();
       throw boom;
     }
     return async (...args) => { await new Promise(go => held.push(go)); return f(...args); };
@@ -115,6 +119,14 @@ test('a run that throws stops the batch only after the runs in flight have close
   const inFlight = ids.slice(1, CONCURRENCY_LIMIT);
   assert.deepEqual(logged.sort(), ids.slice(0, CONCURRENCY_LIMIT).sort(), 'no run starts after the throw');
   for (const id of inFlight) assert.equal(eventsOf(at, id).at(-1).type, 'closed', `${id} finished before the batch stopped`);
+});
+
+test('a start that finds the switch on refuses and runs nothing', async t => {
+  const at = place(t);
+  mkdirSync(controlsOf(at), { recursive: true });
+  writeFileSync(join(controlsOf(at), 'switch'), '');
+  await assert.rejects(stubBatch({ cases: ACTING, repeats: 1, ...at }), /batch_switch_on/);
+  assert.deepEqual(readdirSync(join(at.dir, 'b1')).filter(f => f.endsWith('.jsonl')), []);
 });
 
 test('npm run e1:batch runs a code-policy batch once, and a second start skips it', { timeout: 120_000 }, async t => {
@@ -131,4 +143,11 @@ test('e1:batch --live refuses, and writes nothing', async t => {
   await assert.rejects(batchCommand(['--batch', 'c1', '--live'], { dir: at.dir, lockPath: at.lockPath, log: () => {} }), /live_batch_refused/);
   assert.equal(existsSync(at.dir), false);
   assert.equal(existsSync(at.lockPath), false);
+});
+
+test('e1:batch refuses a batch name that is not a plain name, before it writes anything', async t => {
+  const at = place(t);
+  await assert.rejects(batchCommand(['--batch', '../outside'], { dir: at.dir, lockPath: at.lockPath, log: () => {} }), /give --batch/);
+  assert.equal(existsSync(at.dir), false);
+  assert.equal(existsSync(join(at.root, 'outside')), false);
 });

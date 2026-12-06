@@ -294,7 +294,7 @@ The one lock every batch runner must hold, kept by the operating system for as l
 _Avoid_: mutex, pid file
 
 **Controls folder**:
-A batch's folder of control files: the global switch is on while `switch` exists, a run's stop while `stop-<run id>` exists for that run or the run it restarts; the runner makes the folder at start, so a folder missing later counts as unreadable.
+A batch's folder of control files: the global switch is on while `switch` exists, a run's stop while `stop-<run id>` exists for that run or the run it restarts; the runner makes the folder at start, so a folder missing later counts as unreadable, and a batch that starts with the switch on runs nothing.
 _Avoid_: flags folder, kill files
 
 **Replay**:

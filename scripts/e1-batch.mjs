@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
-import { runBatch } from '../e1/batch.mjs';
+import { NAME, runBatch } from '../e1/batch.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { CODE_KEY, codeCard, codeProvider } from '../e1/code-provider.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
@@ -28,11 +28,11 @@ export const sharedLockPath = () => resolve(execFileSync('git', ['rev-parse', '-
   { cwd: root, encoding: 'utf8' }).trim(), 'crosssignal-e1-batch-lock.sqlite');
 
 // Runs the command `args` with logs under `dir` and the lock at `lockPath`; returns runBatch's list of runs.
-export async function batchCommand(args, { dir = resolve(root, 'outputs/e1-runlogs'), lockPath = sharedLockPath(), log = console.log } = {}) {
+export async function batchCommand(args, { dir = resolve(root, 'outputs/e1-runlogs'), lockPath, log = console.log } = {}) {
   const { values } = parseArgs({ args, options: { batch: { type: 'string' }, method: { type: 'string', default: 'checklist' },
     repeats: { type: 'string', default: String(PREREGISTERED.runs_per_case) }, cases: { type: 'string' }, live: { type: 'boolean' } } });
   requireThat(!values.live, 'live_batch_refused: a model batch is paid and waits for the owner to ask for one');
-  requireThat(typeof values.batch === 'string', 'give --batch <name>');
+  requireThat(typeof values.batch === 'string' && NAME.test(values.batch), `give --batch <name>, letters, digits, _ and - only, not ${values.batch}`);
   requireThat(METHODS.includes(values.method), `--method is one of ${METHODS.join(', ')}, not ${values.method}`);
   const keyed = JSON.parse(readFileSync(keysPath, 'utf8')).cases, wanted = values.cases?.split(',') ?? keyed.map(c => c.id);
   for (const id of wanted) requireThat(keyed.some(c => c.id === id), `no development case ${id}`);
@@ -45,9 +45,9 @@ export async function batchCommand(args, { dir = resolve(root, 'outputs/e1-runlo
   mkdirSync(join(dir, values.batch), { recursive: true });
   const budget = new OrderBudget(join(dir, values.batch, 'ledger.sqlite'), 0);
   try {
-    const runs = await runBatch({ batch: values.batch, cases, repeats: Number(values.repeats), card, apiKey: CODE_KEY, budget, runMicros: 0, dir, lockPath,
+    const runs = await runBatch({ batch: values.batch, cases, repeats: Number(values.repeats), card, apiKey: CODE_KEY, budget, runMicros: 0, dir,
       system: `No model: the turns are code, the ${values.method} policy (e1/checklist.mjs, scripts/verify-e1.mjs).`,
-      fetchFor: ({ caseId }) => codeProvider(card, methods(byId.get(caseId).key)[values.method]).fetchImpl });
+      lockPath: lockPath ?? sharedLockPath(), fetchFor: ({ caseId }) => codeProvider(card, methods(byId.get(caseId).key)[values.method]).fetchImpl });
     for (const r of runs) log(`${r.run_id.padEnd(32)} ${r.ran ? 'ran    ' : 'skipped'} ${r.status}`);
     log(`${runs.filter(r => r.ran).length} ran, ${runs.filter(r => !r.ran).length} already closed; logs in ${join(dir, values.batch)}`);
     return runs;

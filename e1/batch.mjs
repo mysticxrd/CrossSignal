@@ -19,7 +19,7 @@ import { openSimulator } from './simulator.mjs';
 import { ist } from './tools/core.mjs';
 import { TOOLSET, TOOLSET_HASH } from './tools/index.mjs';
 
-const NAME = /^[\w-]+$/;
+export const NAME = /^[\w-]+$/;
 // The preregistered limit on runs in flight (section 9, e1/preregistration.json `batch`).
 export const CONCURRENCY_LIMIT = JSON.parse(readFileSync(new URL('./preregistration.json', import.meta.url), 'utf8')).batch.concurrency_limit;
 const refuse = (code, text) => Object.assign(new Error(`${code}: ${text}`), { code });
@@ -135,7 +135,8 @@ function standing(folder, runId, claimed) {
 // the preregistered limit) are in flight at once. A proposed run is closed through finishProposed under file controls
 // (decision `file-controls`): the switch is `dir/<batch>/controls/switch`, a run's stop `stop-<run id>` there, read
 // with the run log's own header, so a restart honours a stop under its own id or the id it restarts. The runner
-// creates the folder at start, so a folder missing later reads as unreadable and halts. A run that throws stops the
+// creates the folder at start, so a folder missing later reads as unreadable and halts; a start that finds the switch
+// on refuses (`batch_switch_on`). A run that throws stops the
 // batch: no further run starts, the runs in flight finish (the lock is never freed under a live writer; decision
 // `drain`), and the first error is thrown; the next start settles what it left. `onLocked` and `onJournaled` (handed
 // to every simulator) are for tests.
@@ -157,6 +158,9 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
     pin(folder, { batch, harness_version: harness, world_version: worldVersions[0], card, cases: cases.map(c => c.id), repeats });
     const controlsDir = join(folder, 'controls');
     mkdirSync(controlsDir, { recursive: true });
+    // A switch left on from an earlier pause would turn every yes of this start into a no, and close its runs for
+    // good: a start under the switch runs nothing.
+    if (existsSync(join(controlsDir, 'switch'))) throw refuse('batch_switch_on', `${join(controlsDir, 'switch')} exists: remove it to run the batch`);
     const survey = () => plan.map(run => ({ ...run, ...standing(folder, run.run_id, id => budget.claimed(id)) }));
     let stands = survey();
     const broken = stands.filter(r => r.state === 'broken');
@@ -211,8 +215,7 @@ async function runOne({ run, folder, controlsDir, harness, batch, card, system, 
     const out = await runCase({ admission, dir: folder, runId: run.run_id, header, open, restart: run.restart ?? null, card, key: apiKey, caps });
     if (out.log) {
       const fields = { calls: out.result.calls, turns: out.result.turns, spent_micros: out.result.spent_micros };
-      const logged = verifyChain(readFileSync(out.runs.at(-1).path, 'utf8')).events[0];
-      await finishProposed({ out, sim, world, key, controls: fileControls(controlsDir, logged), fields });
+      await finishProposed({ out, sim, world, key, controlsFor: logged => fileControls(controlsDir, logged), fields });
     }
     if (out.outcome !== 'scored') return out.outcome;
     return verifyChain(readFileSync(out.runs.at(-1).path, 'utf8')).events.at(-1).status;

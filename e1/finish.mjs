@@ -20,15 +20,17 @@ export function gapAt(world, now) {
 
 // Closes the proposed run that runCase returned open (`out.log`, the only holder of its writer lock), on simulator
 // `sim`. The decision binds the header as the log holds it (its line 0), so a restart's `restart_of` reaches the
-// controls and the approval. `fields` go on the `closed` line. Returns the executor's result, or null when nothing
+// controls and the approval: `controlsFor(header)` gives the stop and the switch that approval and execution read
+// (ticket 20c), built inside the guard below, so a header the controls refuse closes the run too. `fields` go on the
+// `closed` line. Returns the executor's result, or null when nothing
 // was approved. The log is ours until closed: a throw while pricing, deciding, executing or verifying closes it
 // crashed, as the crash closer would.
-export async function finishProposed({ out, sim, world, key, controls, fields }) {
+export async function finishProposed({ out, sim, world, key, controlsFor, fields }) {
   const path = out.runs.at(-1).path;
   const events = () => verifyChain(readFileSync(path, 'utf8')).events;
   let closed = false, execution = null;
   try {
-    const { backend, stateHash } = sim, { proposal } = out.result, header = events()[0];
+    const { backend, stateHash } = sim, { proposal } = out.result, header = events()[0], controls = controlsFor(header);
     const priced = await pricedProposal(proposal, { backend, gapPaise: gapAt(world, key.now) });
     const decision = await decide({ log: out.log, header, priced, backend, controls, stateHash, by: fixedRule(priced) });
     const before = decision.approved ? keepSnapshot(out.log, await snapshotWorld(backend, { stateHash }), events()) : null;
