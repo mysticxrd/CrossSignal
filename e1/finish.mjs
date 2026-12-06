@@ -1,0 +1,47 @@
+// Ticket 20a: what follows a proposed run, shared by a code run (e1/code-run.mjs) and the batch runner (e1/batch.mjs),
+// so the offline proof and a batch close a proposed run the same way. A proposed run is priced and decided by the
+// eval's fixed rule (section 5 decision 3); an approved proposal is executed under `controls`, and the verifier
+// re-reads the world against the snapshot kept as execution starts, with the simulator's state oracle, and stamps
+// landed (tickets 19b and 19c).
+import { readFileSync } from 'node:fs';
+import { requireThat } from '../db/benchmark/contracts.mjs';
+import { decide, fixedRule, pricedProposal } from './approval.mjs';
+import { execute } from './executor.mjs';
+import { verifyChain } from './run-log.mjs';
+import { triggerRecord } from './trigger.mjs';
+import { closeVerified, keepSnapshot, snapshotWorld, verifyLanded } from './verifier.mjs';
+
+// The trigger record's gap at the case's frozen "now", which the policy's rupees_over_gap escalation compares with.
+export function gapAt(world, now) {
+  const record = JSON.parse(triggerRecord(world, now));
+  requireThat(record.now === now, `finish: the trigger does not cross at ${now}`);
+  return record.gap_paise;
+}
+
+// Closes the proposed run that runCase returned open (`out.log`, the only holder of its writer lock), on simulator
+// `sim`. The decision binds the header as the log holds it (its line 0), so a restart's `restart_of` reaches the
+// controls and the approval. `fields` go on the `closed` line. Returns the executor's result, or null when nothing
+// was approved. The log is ours until closed: a throw while pricing, deciding, executing or verifying closes it
+// crashed, as the crash closer would.
+export async function finishProposed({ out, sim, world, key, controls, fields }) {
+  const path = out.runs.at(-1).path;
+  const events = () => verifyChain(readFileSync(path, 'utf8')).events;
+  let closed = false, execution = null;
+  try {
+    const { backend, stateHash } = sim, { proposal } = out.result, header = events()[0];
+    const priced = await pricedProposal(proposal, { backend, gapPaise: gapAt(world, key.now) });
+    const decision = await decide({ log: out.log, header, priced, backend, controls, stateHash, by: fixedRule(priced) });
+    const before = decision.approved ? keepSnapshot(out.log, await snapshotWorld(backend, { stateHash }), events()) : null;
+    if (decision.approved) execution = await execute({ log: out.log, events: events(), proposal, backend, controls });
+    const verification = await verifyLanded({ events: events(), before, backend, oracle: sim.stateOracle });
+    // From here the log closes through the verifier, so a throw inside it is never covered by a second stamp.
+    closed = true;
+    closeVerified(out.log, verification, fields);
+  } finally {
+    if (!closed) {
+      out.log.append('stamp', { status: 'crashed', landed: 'not_run(crashed)', fixed: 'not_run(crashed)', realised: 'not_run(crashed)' });
+      out.log.close('crashed', fields);
+    }
+  }
+  return execution;
+}

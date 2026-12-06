@@ -36,11 +36,12 @@ export class OrderBudget {
   // atomically with the claim.
   claim(runId, provider, admit = () => {}) {
     this.transaction(() => {
-      check(!this.db.prepare('SELECT 1 FROM runs WHERE id=?').get(runId), 'budget_run_already_claimed');
+      check(!this.claimed(runId), 'budget_run_already_claimed');
       admit();
       this.db.prepare('INSERT INTO runs VALUES (?,?)').run(runId, provider);
     });
   }
+  claimed(runId) { return Boolean(this.db.prepare('SELECT 1 FROM runs WHERE id=?').get(runId)); }
   usedMicros() { return this.db.prepare('SELECT COALESCE(SUM(COALESCE(accounted,reserved)),0) AS used FROM sends').get().used; }
   // `admit` runs inside the same write transaction, so a caller's own cap (the E1 probe's) is checked atomically with
   // the insert: no other process can reserve between its read and this one's write.
