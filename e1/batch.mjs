@@ -1,8 +1,7 @@
-// Ticket 20a (Fix F5): a batch runner that never runs a run twice. One batch runner runs at a time, under a lock the
-// operating system holds for it; each run's id is fixed by (batch, case, repeat, harness version), so a second start
-// finds the runs the first one closed and skips them. A batch is pinned to the harness and world it started under.
-// Unclosed runs and a void or crashed first attempt with no restart are refused here, never guessed at: ticket 20b
-// closes them crashed and restarts them under ticket 16's rule.
+// Tickets 20a and 20b (Fix F5): a batch runner that never runs a run twice. One batch runner runs at a time, under a
+// lock the operating system holds for it; each run's id is fixed by (batch, case, repeat, harness version), so a second
+// start finds the runs the first one closed and skips them. A batch is pinned to the harness and world it started
+// under. A rerun after a kill closes what the kill left open `crashed` and restarts it under ticket 16's rule.
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -13,7 +12,7 @@ import { NO_CONTROLS } from './controls.mjs';
 import { finishProposed } from './finish.mjs';
 import { LOOP_CAPS, LOOP_SETTINGS } from './loop.mjs';
 import { Admission, restartId, runCase } from './run.mjs';
-import { VOID_STATUSES, sha256, verifyChain } from './run-log.mjs';
+import { VOID_STATUSES, ZERO, closeCrashed, sha256, verifyChain } from './run-log.mjs';
 import { openSimulator } from './simulator.mjs';
 import { ist } from './tools/core.mjs';
 import { TOOLSET, TOOLSET_HASH } from './tools/index.mjs';
@@ -86,34 +85,52 @@ function pin(folder, want) {
 // so too leaves its case not scored.
 const restarts = status => VOID_STATUSES.has(status) || status === 'crashed';
 
-// Where a planned run stands, from its logs and the ledger: `new` (no log, no claim), `done` (closed for good, with
-// its status, `not_scored` when its restart also ended void or crashed, as a first start reports it) or `unfinished`
-// (anything 20b must settle: an unclosed, empty or broken log, a first attempt to restart, or a run id the ledger
-// holds with no log, its writer killed between the claim and the header).
+// A log as a rerun finds it: null when there is no file; else its whole lines and their head (a torn last line is
+// left to the crash closer, which cuts it), or `broken` when the chain breaks before its last line.
+function readLog(folder, id) {
+  const path = join(folder, `${id}.jsonl`);
+  if (!existsSync(path)) return null;
+  const text = readFileSync(path, 'utf8'), chain = verifyChain(text.slice(0, text.lastIndexOf('\n') + 1));
+  return chain.ok ? { path, events: chain.events, head: chain.head } : { path, broken: chain.error };
+}
+const unclosed = log => log.events.length > 0 && log.events.at(-1).type !== 'closed';
+
+// Where a planned run stands, from its logs and the ledger (decision `restart`; ticket 16's rule, one restart):
+// - `broken`: a chain that breaks before its last line; a person must look, so the batch refuses.
+// - `open`: a log a killed writer left unclosed, which the runner closes `crashed` (closeCrashed) before anything runs.
+// - `done`: closed for good, with its status, `not_scored` when the restart also ended void or crashed or was
+//   claimed and never got a whole header; a restart is never run again.
+// - `restart`: a first attempt to restart as `<id>-a2` with `restart_of: { run_id, head }`: it closed void or crashed,
+//   or it never got a whole header (a log with no whole line, or a claim with no log: nothing was sent, head zeros).
+// - `new`: no log and no claim.
 function standing(folder, runId, claimed) {
-  const read = id => {
-    const path = join(folder, `${id}.jsonl`);
-    if (!existsSync(path)) return null;
-    const chain = verifyChain(readFileSync(path, 'utf8'));
-    return chain.ok && chain.events.length > 0 ? chain.events.at(-1) : { type: 'unreadable' };
-  };
-  const first = read(runId), second = read(restartId(runId)), unfinished = { state: 'unfinished' };
-  if (second) return second.type === 'closed' ? { state: 'done', status: restarts(second.status) ? 'not_scored' : second.status } : unfinished;
-  if (first) return first.type === 'closed' && !restarts(first.status) ? { state: 'done', status: first.status } : unfinished;
-  return claimed(runId) ? unfinished : { state: 'new' };
+  const first = readLog(folder, runId), second = readLog(folder, restartId(runId));
+  for (const log of [first, second]) if (log?.broken) return { state: 'broken', path: log.path, reason: `seq ${log.broken.seq}: ${log.broken.reason}` };
+  for (const log of [second, first]) if (log && unclosed(log)) return { state: 'open', path: log.path };
+  if (second || claimed(restartId(runId))) {
+    const status = second?.events.at(-1)?.status;
+    return { state: 'done', status: status === undefined || restarts(status) ? 'not_scored' : status };
+  }
+  if (first?.events.length > 0) {
+    const { status } = first.events.at(-1);
+    return restarts(status) ? { state: 'restart', restart: { run_id: runId, head: first.head } } : { state: 'done', status };
+  }
+  return first || claimed(runId) ? { state: 'restart', restart: { run_id: runId, head: ZERO } } : { state: 'new' };
 }
 
 // Runs a batch: `cases` are { id, world, key, rebuild } (a development case, built), each run `repeats` times. A run's
 // turns come from `fetchFor({ caseId, repeat, runId, attempt })`, the provider's fetch for that attempt, at `apiKey`.
 // Logs and simulator journals go to `dir/<batch>/`. `budget` is the ledger every send reserves in, and `runMicros`
-// admission's run cap. Every run is checked before any starts; a run already closed is skipped. A proposed run is
-// closed through finishProposed with no stop or switch (ticket 20c reads them from files). A run that throws stops
-// the batch, its log left as the throw left it (open, or closed crashed by finishProposed): the next start refuses
-// with `batch_unfinished` until ticket 20b settles it, never skipping it or running past it. `onLocked` is for tests.
+// admission's run cap. Every run is settled before any starts: a broken log refuses the batch (`batch_broken_log`)
+// with nothing touched; an unclosed one is closed `crashed` (the batch lock keeps a second closer away, so a dead
+// writer's lock is taken; a live one's is refused); a closed run is skipped; a void or crashed first attempt restarts
+// once. A crashed run is never resumed, so `resume()` is never called from a batch. A proposed run is closed through
+// finishProposed with no stop or switch (ticket 20c reads them from files). A run that throws stops the batch, and
+// the next start settles it. `onLocked` and `onJournaled` (handed to every simulator) are for tests.
 // Returns each planned run's id, case, repeat, whether this start ran it, and its status (its case's outcome when the
 // case was not admitted or not scored).
 export async function runBatch({ batch, cases, repeats, card, system, fetchFor, apiKey, budget, runMicros = LOOP_CAPS.run_micros,
-  dir, lockPath, caps = LOOP_CAPS, onLocked = async () => {} }) {
+  dir, lockPath, caps = LOOP_CAPS, onLocked = async () => {}, onJournaled }) {
   const release = takeBatchLock(lockPath);
   try {
     await onLocked();
@@ -124,14 +141,20 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
     const folder = join(dir, batch);
     mkdirSync(folder, { recursive: true });
     pin(folder, { batch, harness_version: harness, world_version: worldVersions[0], card, cases: cases.map(c => c.id), repeats });
-    const stands = plan.map(run => ({ ...run, ...standing(folder, run.run_id, id => budget.claimed(id)) }));
-    const unfinished = stands.filter(r => r.state === 'unfinished').map(r => r.run_id);
-    if (unfinished.length) throw refuse('batch_unfinished', `${unfinished.join(', ')} must be settled before the batch goes on (ticket 20b)`);
+    const survey = () => plan.map(run => ({ ...run, ...standing(folder, run.run_id, id => budget.claimed(id)) }));
+    let stands = survey();
+    const broken = stands.filter(r => r.state === 'broken');
+    if (broken.length) throw refuse('batch_broken_log', broken.map(r => `${r.path} (${r.reason})`).join(', '));
+    // Closing changes what a log says (a stamp already on disk keeps its own status), so every run is read again after.
+    const open = stands.filter(r => r.state === 'open');
+    for (const r of open) closeCrashed(r.path);
+    if (open.length) stands = survey();
 
     const admission = new Admission(budget, { runMicros, provider: card.provider }), done = [];
     for (const run of stands) {
       if (run.state === 'done') { done.push({ run_id: run.run_id, case_id: run.case.id, repeat: run.repeat, ran: false, status: run.status }); continue; }
-      done.push({ run_id: run.run_id, case_id: run.case.id, repeat: run.repeat, ran: true, status: await runOne({ run, folder, harness, batch, card, system, fetchFor, apiKey, admission, caps }) });
+      const status = await runOne({ run, folder, harness, batch, card, system, fetchFor, apiKey, admission, caps, onJournaled });
+      done.push({ run_id: run.run_id, case_id: run.case.id, repeat: run.repeat, ran: true, status });
     }
     return done;
   } finally {
@@ -139,22 +162,23 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
   }
 }
 
-// One planned run: runCase (admission, header, loop, one restart of a void), then a proposed run closed. Returns the
-// status of its last attempt, or its case's outcome when no attempt counts.
-async function runOne({ run, folder, harness, batch, card, system, fetchFor, apiKey, admission, caps }) {
+// One planned run: runCase (admission, header, loop, one restart of a void, or the restart alone when `run.restart`
+// names the first attempt), then a proposed run closed. Returns the status of its last attempt, or its case's outcome
+// when no attempt counts.
+async function runOne({ run, folder, harness, batch, card, system, fetchFor, apiKey, admission, caps, onJournaled }) {
   const { world, key, rebuild } = run.case, sims = [];
   let sim = null;
   const open = attempt => {
     const clock = openCaseClock({ world, now: key.now });
     const id = attempt === 1 ? run.run_id : restartId(run.run_id);
-    sim = openSimulator({ world, journal: join(folder, `${id}.sim.jsonl`), clock: clock.now, rebuild });
+    sim = openSimulator({ world, journal: join(folder, `${id}.sim.jsonl`), clock: clock.now, rebuild, onJournaled });
     sims.push(sim);
     return { toolset: TOOLSET, clock, backend: sim.backend, stateHash: sim.stateHash, system,
       trigger: { alert: 'store_revenue_dip', now: ist(key.now) }, fetchImpl: fetchFor({ caseId: run.case.id, repeat: run.repeat, runId: id, attempt }) };
   };
   const header = { world: 'simulated', world_version: key.world_version, case_id: key.case_id, batch, repeat: run.repeat, harness_version: harness };
   try {
-    const out = await runCase({ admission, dir: folder, runId: run.run_id, header, open, card, key: apiKey, caps });
+    const out = await runCase({ admission, dir: folder, runId: run.run_id, header, open, restart: run.restart ?? null, card, key: apiKey, caps });
     if (out.log) {
       const fields = { calls: out.result.calls, turns: out.result.turns, spent_micros: out.result.spent_micros };
       await finishProposed({ out, sim, world, key, controls: NO_CONTROLS, fields });

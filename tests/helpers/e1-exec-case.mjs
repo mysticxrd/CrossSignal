@@ -56,8 +56,12 @@ export const landedWrites = dir => readFileSync(journalPathFor(runLogPath(dir)),
 
 // Runs the child that approves and executes `which` proposal (e1-exec-crash.mjs) in `dir`, killed at the nth write,
 // `before` or `after` it lands.
-export async function killedAt(dir, nth, when, which = 'capture') {
-  const child = spawn(process.execPath, ['tests/helpers/e1-exec-crash.mjs', dir, String(nth), when, which], { windowsHide: true });
+export const killedAt = (dir, nth, when, which = 'capture') => killedWhen('tests/helpers/e1-exec-crash.mjs', [dir, String(nth), when, which]);
+
+// Runs child `script` with `args` and kills it the moment it says `stopped` on stdout; a child that finishes instead
+// fails the test.
+export async function killedWhen(script, args) {
+  const child = spawn(process.execPath, ['--no-warnings', script, ...args], { windowsHide: true });
   let out = '';
   const exited = new Promise(resolve => child.on('exit', (code, signal) => resolve({ code, signal })));
   child.stdout.on('data', chunk => { out += chunk; if (out.includes('stopped')) child.kill('SIGKILL'); });
