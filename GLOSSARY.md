@@ -195,7 +195,7 @@ A customer's standing no to being contacted; code never sends that customer a cu
 _Avoid_: unsubscribe, consent flag
 
 **Stop**:
-A person halting a proposal's execution between operations; what landed stays, and only a fresh approval resumes the rest.
+A person halting a proposal's execution between operations; what landed stays, and only a fresh approval resumes the rest. A stop that is on or unreadable also turns a new yes into code's no.
 _Avoid_: kill, abort, cancel
 
 **Partially applied**:

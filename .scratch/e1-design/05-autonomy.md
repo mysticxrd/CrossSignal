@@ -16,7 +16,7 @@ Settled with the owner 2026-11-23 (rounds 1-3, Q1-Q13, "yes to all" three times)
    - Escalation, never refusal, above ₹50,000 captured, 30 orders or 30 notices. These are re-set to the p90 of development answer keys.
    - A flag when priced rupees exceed 1.5× the dip's gap.
 8. **Asks.** `asks: [{order_id, reason ≤140}]`, up to 10, never also targeted. They need no approval and are never answered in a run. Each costs 1 in the cost report, and pass pricing counts the order as not recovered. No v1 answer key requires one.
-9. **Stops.** A per-proposal stop (merchant) and a global switch (operator), read before every operation; unreadable means stop. Resuming after a stop needs a fresh approval over the remaining targets. A crash resumes under the same approval if it is unexpired and the targets are unchanged. The global switch also blocks new approvals.
+9. **Stops.** A per-proposal stop (merchant) and a global switch (operator), read before every operation; unreadable means stop. Resuming after a stop needs a fresh approval over the remaining targets. A crash resumes under the same approval if it is unexpired and the targets are unchanged. The global switch also blocks new approvals, and so does the proposal's own stop (ticket 18f), since a yes given under it would be spent with nothing run.
 10. **`notify`.** Recipients come from the targeted orders' customers, never the merchant and never an address the agent wrote. Only fixed code-filled templates (`order_confirmed`, `payment_retry`, `refund_on_its_way`). Opted-out customers are removed before hashing, and the card shows how many.
 11. **What the approver sees.** The card shows, in order:
     - the end state;

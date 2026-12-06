@@ -115,7 +115,9 @@ for (const [name, controls, reason] of [
   ['the merchant\'s stop blocks a new approval', { read: async () => ({ stop: true, switch: false }) }, 'stop_on'],
   // Ticket 18f: the reason names the control that failed, not the switch that read fine.
   ['a stop that cannot be read blocks a new approval', { read: async () => ({ stop: null, switch: false }) }, 'stop_unreadable'],
+  ['the switch is named over a stop that cannot be read', { read: async () => ({ stop: null, switch: true }) }, 'switch_on'],
   ['a stop file that cannot be read blocks a new approval', fileControls(tmpdir(), { run_id: 'r_exec' }, { stat: async path => {
+    if (path === tmpdir()) return { isDirectory: () => true };
     if (path.endsWith('stop-r_exec')) throw Object.assign(new Error('denied'), { code: 'EACCES' });
     throw Object.assign(new Error('absent'), { code: 'ENOENT' });
   } }), 'stop_unreadable'],
@@ -148,6 +150,10 @@ test('file controls: absent files are off, present files are on, and a path that
   assert.deepEqual(await readControls(fileControls(dir, { run_id: 'r_2' })), { halt: 'switch' }, 'the switch is named over a stop');
   // A path no file system accepts: the read fails with something other than "absent".
   assert.deepEqual(await readControls(fileControls(`${dir}\0`, { run_id: 'r_1' })), { halt: 'unreadable' });
+  // A controls folder that is not there is unreadable, not every control off.
+  assert.deepEqual(await readControls(fileControls(join(dir, 'missing'), { run_id: 'r_1' })), { halt: 'unreadable' });
+  assert.deepEqual(await readControls({ read: async () => ({ stop: null, switch: true }) }), { halt: 'switch' }, 'the switch is named over an unreadable stop');
+  assert.throws(() => fileControls(dir, 'r_1'), /run log header/);
 });
 
 test('file controls: a restarted run honours a stop named by its own run id or by the run it restarts', async t => {
