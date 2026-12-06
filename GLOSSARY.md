@@ -285,6 +285,14 @@ _Avoid_: trial, episode
 One append-only, hash-chained file per run holding everything it sent, read, called and proposed and everything done with its proposal, in order; never rewritten, with grades, labels and scans kept beside it; what evals, replays and error analysis read.
 _Avoid_: trace, transcript
 
+**Batch**:
+A named set of runs, each case run a fixed number of times, pinned at its first start to one harness version, world version and price card; each run's id is fixed by the batch, case, repeat and harness version, so a second start skips every run already closed.
+_Avoid_: job, sweep
+
+**Batch lock**:
+The one lock every batch runner must hold, kept by the operating system for as long as the runner's process lives, so a second runner is refused and a killed runner leaves nothing stale.
+_Avoid_: mutex, pid file
+
 **Replay**:
 A page that shows one run log as recorded, with everything code derived from it in a separate, labelled pane; published replays are masked copies.
 _Avoid_: playback, trace view
