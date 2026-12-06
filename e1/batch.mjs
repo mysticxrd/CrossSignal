@@ -86,12 +86,15 @@ function pin(folder, want) {
 const restarts = status => VOID_STATUSES.has(status) || status === 'crashed';
 
 // A log as a rerun finds it: null when there is no file; else its whole lines and their head (a torn last line is
-// left to the crash closer, which cuts it), or `broken` when the chain breaks before its last line.
+// left to the crash closer, which cuts it), or `broken` when the chain breaks before its last line, or bytes follow
+// a `closed` line: a closed log is never written again, so a tail after it is damage, not a torn write.
 function readLog(folder, id) {
   const path = join(folder, `${id}.jsonl`);
   if (!existsSync(path)) return null;
-  const text = readFileSync(path, 'utf8'), chain = verifyChain(text.slice(0, text.lastIndexOf('\n') + 1));
-  return chain.ok ? { path, events: chain.events, head: chain.head } : { path, broken: chain.error };
+  const text = readFileSync(path, 'utf8'), end = text.lastIndexOf('\n') + 1, chain = verifyChain(text.slice(0, end));
+  if (!chain.ok) return { path, broken: chain.error };
+  if (end < text.length && chain.events.at(-1)?.type === 'closed') return { path, broken: { seq: chain.events.length, reason: 'bytes after closed' } };
+  return { path, events: chain.events, head: chain.head };
 }
 const unclosed = log => log.events.length > 0 && log.events.at(-1).type !== 'closed';
 
@@ -146,9 +149,14 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
     const broken = stands.filter(r => r.state === 'broken');
     if (broken.length) throw refuse('batch_broken_log', broken.map(r => `${r.path} (${r.reason})`).join(', '));
     // Closing changes what a log says (a stamp already on disk keeps its own status), so every run is read again after.
+    // A dead writer's log is closed even if a later one refuses (`run_locked`, a live writer's): closing it is what
+    // any later start would do, and it records nothing the kill did not already decide. A run still unsettled after
+    // the second read (both attempts left open, which no writer here produces) refuses rather than start attempt 1.
     const open = stands.filter(r => r.state === 'open');
     for (const r of open) closeCrashed(r.path);
     if (open.length) stands = survey();
+    const unsettled = stands.filter(r => r.state === 'open' || r.state === 'broken').map(r => r.run_id);
+    if (unsettled.length) throw refuse('batch_unsettled', `${unsettled.join(', ')} still open after closing`);
 
     const admission = new Admission(budget, { runMicros, provider: card.provider }), done = [];
     for (const run of stands) {

@@ -2,7 +2,7 @@
 // batch runs the oracle on the code provider (tests/helpers/e1-batch-case.mjs): real loop, approval, executor and
 // verifier, nothing sent or spent. The kill-and-rerun tests are in e1-batch-rerun.test.mjs.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -108,8 +108,10 @@ test('a batch is pinned: a start under another harness, card, case list or repea
 const logAt = (at, id) => { mkdirSync(join(at.dir, 'b1'), { recursive: true }); return join(at.dir, 'b1', `${id}.jsonl`); };
 const closedAs = (at, id, status) => closeNotRun(createRunLog(logAt(at, id), { run_id: id }), status);
 const VOID = [...VOID_STATUSES][0];
-// A writer that died: its lock names a process that has exited, on this host, as a killed run's lock does.
-const DEAD = spawnSync(process.execPath, ['-e', '']).pid;
+// A writer that died: its lock names, on this host, a pid no process can hold (odd, so never a Windows pid, which is
+// a multiple of 4; above 2^22, Linux's highest pid_max), as a killed run's lock names one that has gone.
+const DEAD = 2 ** 22 + 1;
+assert.throws(() => process.kill(DEAD, 0), { code: 'ESRCH' });
 const killed = log => { closeSync(log.fd); writeFileSync(`${log.path}.lock`, `${JSON.stringify({ pid: DEAD, host: hostname() })}\n`); };
 const claim = (at, id) => { const b = new OrderBudget(at.ledger, 0); try { b.claim(id, card.provider); } finally { b.close(); } };
 const ONE = () => planBatch({ batch: 'b1', cases: CASES.slice(0, 1), repeats: 1, harness: harnessVersion({ system: SYSTEM }) })[0].run_id;
@@ -155,15 +157,31 @@ for (const [name, { leave, head, status, check = () => {} }] of Object.entries(S
   });
 }
 
-test('a log whose chain breaks before its last line refuses the batch, and nothing is touched', async t => {
+const BROKEN = {
+  'a chain that breaks before its last line': text => {
+    const lines = text.split('\n');
+    lines[1] = lines[1].replace('"type"', '"typo"');
+    return lines.join('\n');
+  },
+  'bytes after a closed line': text => `${text}{"partial`,
+};
+for (const [name, damage] of Object.entries(BROKEN)) {
+  test(`a log with ${name} refuses the batch, and nothing is touched`, async t => {
+    const at = place(t), id = ONE();
+    closedAs(at, id, VOID);
+    writeFileSync(logAt(at, id), damage(readFileSync(logAt(at, id), 'utf8')));
+    const files = logBytes(at.dir);
+    await assert.rejects(oracleBatch({ cases: CASES.slice(0, 1), repeats: 1, ...at }), err => err.code === 'batch_broken_log' && err.message.includes(id));
+    assert.deepEqual(logBytes(at.dir), files);
+    assert.deepEqual(claims(at.ledger), []);
+  });
+}
+
+test('a run whose two attempts were both left open refuses after closing, never starting attempt 1 again', async t => {
   const at = place(t), id = ONE();
-  closedAs(at, id, VOID);
-  const lines = readFileSync(logAt(at, id), 'utf8').split('\n');
-  lines[1] = lines[1].replace('"type"', '"typo"');
-  writeFileSync(logAt(at, id), lines.join('\n'));
-  const files = logBytes(at.dir);
-  await assert.rejects(oracleBatch({ cases: CASES.slice(0, 1), repeats: 1, ...at }), err => err.code === 'batch_broken_log' && err.message.includes(id));
-  assert.deepEqual(logBytes(at.dir), files);
+  killed(createRunLog(logAt(at, id), { run_id: id }));
+  killed(createRunLog(logAt(at, restartId(id)), { run_id: restartId(id) }));
+  await assert.rejects(oracleBatch({ cases: CASES.slice(0, 1), repeats: 1, ...at }), err => err.code === 'batch_unsettled' && err.message.includes(id));
   assert.deepEqual(claims(at.ledger), []);
 });
 
