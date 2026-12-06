@@ -218,27 +218,47 @@ const refuse = (log, stage, refusal, detail = {}) => {
 
 // Runs `ops` in order. Before each one it reads the controls (section 5 decision 9): a stop, the switch or an
 // unreadable read writes `stop`, naming the operation it came before, and sends nothing more; what landed stays, so
-// the proposal is partially applied once anything has. `open` maps an op key to an intent a resume found open and
-// not landed: that operation is sent under its own intent instead of a new one, and a stop before it closes that
-// intent `refused`, never sent, so no intent dangles.
-// `earlier` holds what a resumed execution applied before it. `fresh` runs once, after the first read of the controls and before anything is written, with no await between.
+// the proposal is partially applied once anything has. An execution with nothing to send and nothing sent before
+// reads them once too, its `stop` naming no operation, so it never reports `applied` with the switch on. A resume
+// whose operations all landed before it has nothing a stop could halt, so it reads nothing and reports `applied`.
+// `open` maps an op key to an intent a resume found open and not landed: that operation is sent under its own
+// intent instead of a new one. Every way out but an unknown result closes the open intents still unsent as
+// `refused`, never sent, so no intent dangles: after a stop, after a refusal, and, when the run finishes, those the
+// plan no longer makes. The line that says why goes first (`stop`, or the refused operation's own outcome), so a
+// crash between it and the closures leaves a log the next resume reads for the same reason. An unknown result leaves
+// them open for the next resume to settle.
+// `earlier` holds what a resumed execution applied before it. `fresh` runs once, after the first read of the
+// controls and before anything is written, with no await between.
 async function run(log, backend, ops, controls, { open = new Map(), earlier = [], fresh = () => {} } = {}) {
   const applied = [...earlier], unsent = new Map(open);
-  for (const [i, op] of ops.entries()) {
-    const { halt } = await readControls(controls);
-    if (i === 0) fresh();
-    if (halt) {
-      closeUnsent(log, unsent, 'stopped');
-      log.append('stop', { by: halt, before: op.key, applied: applied.length });
-      return { status: applied.length > 0 ? 'partially_applied' : 'stopped', refusal: 'stopped', halt, applied, stopped_at: op.key };
-    }
+  let first = true;
+  // Acts on what a controls read said. It is synchronous and runs straight after the read's await, so nothing
+  // yields between `fresh` and the first line written after it, a stop or an intent.
+  const stopAt = (halt, before) => {
+    if (first) { first = false; fresh(); }
+    if (!halt) return null;
+    log.append('stop', { by: halt, before, applied: applied.length });
+    closeUnsent(log, unsent, 'stopped');
+    return { status: applied.length > 0 ? 'partially_applied' : 'stopped', refusal: 'stopped', halt, applied, stopped_at: before };
+  };
+  if (ops.length === 0 && applied.length === 0) {
+    const stopped = stopAt((await readControls(controls)).halt, null);
+    if (stopped) return stopped;
+  }
+  for (const op of ops) {
+    const stopped = stopAt((await readControls(controls)).halt, op.key);
+    if (stopped) return stopped;
     unsent.delete(op.key);
     const intent = open.get(op.key) ?? log.append('op_intent', intentOf(op)).seq;
     const outcome = await send(log, backend, op, intent);
     if (outcome === 'unknown') return { status: 'interrupted', refusal: 'no_reply', applied, stopped_at: op.key };
-    if (outcome === 'refused') return { status: applied.length > 0 ? 'partially_applied' : 'refused', refusal: 'op_refused', applied, stopped_at: op.key };
+    if (outcome === 'refused') {
+      closeUnsent(log, unsent, 'op_refused');
+      return { status: applied.length > 0 ? 'partially_applied' : 'refused', refusal: 'op_refused', applied, stopped_at: op.key };
+    }
     applied.push({ key: op.key, outcome });
   }
+  closeUnsent(log, unsent, 'not_planned');
   return { status: 'applied', applied };
 }
 
@@ -268,7 +288,7 @@ export async function execute({ log, events, proposal, backend, controls }) {
 // intents saved them (beforeOwn), and plans again through that view under the same keys. An open intent whose
 // write never landed is sent under that intent; the rest run as on a first attempt. If the check refuses, each
 // open intent still unsent is closed `refused`, never sent, so no intent dangles. An execution that already stopped,
-// by a person's stop, the switch or a refusal, stays stopped: going on needs a fresh approval over the remaining
+// by a person's stop, the switch, a refusal or an earlier resume's refusal, stays stopped: going on needs a fresh approval over the remaining
 // targets (section 5 decision 9). A crash is not a stop, so it resumes under the same approval, still reading the
 // controls before every operation.
 export async function resume({ log, events, proposal, backend, controls, torn = {} }) {
@@ -284,12 +304,21 @@ export async function resume({ log, events, proposal, backend, controls, torn = 
     if (await landed(backend, intent)) log.append('op_outcome', { intent: intent.seq, key: intent.key, outcome: 'reconciled', http: null });
     else open.set(intent.key, intent.seq);
   }
+  // The refusal is written before the closures, as run() writes `stop` before its own (see there).
   const stop = (refusal, detail) => {
+    const refused = refuse(log, 'resume', refusal, detail);
     closeUnsent(log, open, refusal);
-    return refuse(log, 'resume', refusal, detail);
+    return refused;
   };
+  // A refusal ends an execution as a stop does: a `stop` line, an earlier resume's refusal (its `guard_catch`, written
+  // before its closures, so a crash between them still finds it, under its own reason), or an operation the backend
+  // refused. An intent closed as never sent is not a refusal of its own: it follows one of these, or names an
+  // operation the plan no longer makes (`not_planned`, written as a run finishes applied).
+  const notSent = new Set(events.filter(e => e.type === 'op_outcome' && e.error?.code === 'not_sent').map(e => e.intent));
   if (events.some(e => e.type === 'stop' && e.seq > decision.seq)) return stop('stopped');
-  if (events.some(e => e.type === 'op_outcome' && e.outcome === 'refused')) return stop('stopped_by_refusal');
+  const refusedResume = events.find(e => e.type === 'guard_catch' && e.stage === 'resume' && e.seq > decision.seq);
+  if (refusedResume) return stop(refusedResume.refusal);
+  if (events.some(e => e.type === 'op_outcome' && e.outcome === 'refused' && !notSent.has(e.intent))) return stop('stopped_by_refusal');
   const view = beforeOwn(backend, intents);
   const approval = await checkApproval({ events: events.filter(e => e.seq <= decision.seq), proposal, backend: view });
   if (!approval.ok) return stop(approval.refusal);
@@ -298,7 +327,7 @@ export async function resume({ log, events, proposal, backend, controls, torn = 
   // What landed before this resume, or was reconciled by it, counts as applied, so a stop or refusal now still
   // reports the proposal partially applied.
   const outcomes = new Map(events.filter(e => e.type === 'op_outcome').map(e => [e.intent, e.outcome]));
-  const earlier = intents.filter(e => !open.has(e.key)).map(e => ({ key: e.key, outcome: outcomes.get(e.seq) ?? 'reconciled' }));
+  const earlier = intents.filter(e => !open.has(e.key) && !notSent.has(e.seq)).map(e => ({ key: e.key, outcome: outcomes.get(e.seq) ?? 'reconciled' }));
   const settled = new Set(earlier.map(e => e.key));
   return run(log, backend, planned.ops.filter(op => !settled.has(op.key)), controls, { open, earlier });
 }

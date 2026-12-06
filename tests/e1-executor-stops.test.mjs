@@ -75,7 +75,8 @@ test('a stop read on resume, after a landed capture and a lost mark-paid, still 
   assert.deepEqual([first.status, first.applied.length], ['interrupted', 1]);
   const result = await resume({ controls: from(1, () => ({ stop: true, switch: false })), log, events: events(), proposal: c.money, backend: sim.backend });
   assert.deepEqual([result.status, result.applied], ['partially_applied', first.applied]);
-  assert.deepEqual([events().at(-1).type, events().at(-1).applied], ['stop', first.applied.length]);
+  const stop = events().find(e => e.type === 'stop');
+  assert.deepEqual([stop.by, stop.applied], ['stop', first.applied.length]);
   assert.equal(landedWrites(dir).length, first.applied.length);
 });
 
@@ -101,7 +102,7 @@ test('a crash resumes under the same approval, and a stop read then closes the o
   assert.deepEqual([result.status, result.halt], ['stopped', 'stop']);
   const closed = events().find(e => e.type === 'op_outcome' && e.intent === intent.seq);
   assert.deepEqual([closed.outcome, closed.error], ['refused', { code: 'not_sent', reason: 'stopped' }]);
-  assert.equal(events().at(-1).type, 'stop');
+  assert.equal(events().at(closed.seq - 1).type, 'stop', 'the stop is written before the intent it leaves unsent is closed');
   assert.equal(landedWrites(dir).length, 0);
 });
 
