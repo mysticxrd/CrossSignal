@@ -41,7 +41,8 @@ export async function oracleBatch({ batch = 'b1', cases, repeats = 2, dir, lockP
 
 // Ticket 20b: the same oracle proposals sent through the stub provider on the real price card, so every send reserves
 // and settles a non-zero cost in the ledger at `ledger` (a $25 ceiling, nothing leaves the process). `fetchWrap` wraps
-// each attempt's fetch and `onJournaled` reaches every simulator, for a child that stops dead at a send or a write.
+// each attempt's fetch, given the attempt ({ caseId, repeat, runId, attempt }), and `onJournaled` reaches every
+// simulator, for a child that stops dead at a send or a write and for tests that act mid-execution.
 export const STUB_CARD = loadPriceCard('deepseek-v4.1-flash-1017');
 export const STUB_KEY = 'stub-key-not-real-0123456789';
 export const STUB_SYSTEM = 'Stub model: one turn, the oracle proposal (tests/helpers/e1-batch-case.mjs).';
@@ -49,7 +50,7 @@ export async function stubBatch({ batch = 'b1', cases, repeats = 2, dir, lockPat
   const budget = new OrderBudget(ledger, 25_000_000), byId = new Map(cases.map(c => [c.id, c]));
   try {
     return await runBatch({ batch, cases, repeats, card: STUB_CARD, system: STUB_SYSTEM, apiKey: STUB_KEY, budget, dir, lockPath, onJournaled,
-      fetchFor: ({ caseId }) => fetchWrap(stubProvider(STUB_CARD, [{ calls: [['propose', oracleProposal(byId.get(caseId).key)]] }]).fetchImpl) });
+      fetchFor: run => fetchWrap(stubProvider(STUB_CARD, [{ calls: [['propose', oracleProposal(byId.get(run.caseId).key)]] }]).fetchImpl, run) });
   } finally {
     budget.close();
   }

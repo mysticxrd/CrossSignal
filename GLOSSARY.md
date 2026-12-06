@@ -293,6 +293,10 @@ _Avoid_: job, sweep
 The one lock every batch runner must hold, kept by the operating system for as long as the runner's process lives, so a second runner is refused and a killed runner leaves nothing stale.
 _Avoid_: mutex, pid file
 
+**Controls folder**:
+A batch's folder of control files: the global switch is on while `switch` exists, a run's stop while `stop-<run id>` exists for that run or the run it restarts; the runner makes the folder at start, so a folder missing later counts as unreadable.
+_Avoid_: flags folder, kill files
+
 **Replay**:
 A page that shows one run log as recorded, with everything code derived from it in a separate, labelled pane; published replays are masked copies.
 _Avoid_: playback, trace view
