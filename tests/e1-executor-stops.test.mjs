@@ -7,6 +7,7 @@ import { decide, fixedRule, pricedProposal } from '../e1/approval.mjs';
 import { NO_CONTROLS, fileControls, readControls } from '../e1/controls.mjs';
 import { execute, resume } from '../e1/executor.mjs';
 import { cardinality, createRunLog } from '../e1/run-log.mjs';
+import { restartId } from '../e1/run.mjs';
 import { approvedRun, captureCase, fresh, landedWrites, onEnd, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
 
 // Ticket 18d (section 5 decision 9): a stop and the global switch are read before every operation, and unreadable
@@ -88,7 +89,8 @@ test('a caller that passes no controls throws before anything is written, and so
   await assert.rejects(execute({ log, events: events(), proposal, backend: sim.backend }), /need controls/);
   await assert.rejects(resume({ log, events: events(), proposal, backend: sim.backend }), /need controls/);
   assert.equal(events().length, before);
-  for (const runId of [undefined, '', '../r_1']) assert.throws(() => fileControls(dir, runId), /bad run id/);
+  for (const runId of [undefined, '', '../r_1']) assert.throws(() => fileControls(dir, { run_id: runId }), /bad run id/);
+  assert.throws(() => fileControls(dir, { run_id: 'r_1-a2', restart_of: { run_id: '../r_1' } }), /bad run id/);
 });
 
 test('a crash resumes under the same approval, and a stop read then closes the open intent unsent', async t => {
@@ -109,6 +111,16 @@ test('a crash resumes under the same approval, and a stop read then closes the o
 for (const [name, controls, reason] of [
   ['the switch blocks a new approval', { read: async () => ({ stop: false, switch: true }) }, 'switch_on'],
   ['a switch that cannot be read blocks a new approval', { read: async () => { throw new Error('denied'); } }, 'switch_unreadable'],
+  // Ticket 18f: a yes given under the merchant's stop would be spent by the executor's halt before its first operation.
+  ['the merchant\'s stop blocks a new approval', { read: async () => ({ stop: true, switch: false }) }, 'stop_on'],
+  // Ticket 18f: the reason names the control that failed, not the switch that read fine.
+  ['a stop that cannot be read blocks a new approval', { read: async () => ({ stop: null, switch: false }) }, 'stop_unreadable'],
+  ['the switch is named over a stop that cannot be read', { read: async () => ({ stop: null, switch: true }) }, 'switch_on'],
+  ['a stop file that cannot be read blocks a new approval', fileControls(tmpdir(), { run_id: 'r_exec' }, { stat: async path => {
+    if (path === tmpdir()) return { isDirectory: () => true };
+    if (path.endsWith('stop-r_exec')) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+    throw Object.assign(new Error('absent'), { code: 'ENOENT' });
+  } }), 'stop_unreadable'],
 ]) {
   test(`${name}: the yes becomes code's no, and nothing can execute`, async t => {
     const dir = fresh(t);
@@ -130,12 +142,32 @@ for (const [name, controls, reason] of [
 test('file controls: absent files are off, present files are on, and a path that cannot be read is unreadable', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'e1-controls-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  assert.deepEqual(await readControls(fileControls(dir, 'r_1')), { halt: null });
+  assert.deepEqual(await readControls(fileControls(dir, { run_id: 'r_1' })), { halt: null });
   writeFileSync(join(dir, 'stop-r_2'), '');
-  assert.deepEqual(await readControls(fileControls(dir, 'r_1')), { halt: null }, 'another run\'s stop');
-  assert.deepEqual(await readControls(fileControls(dir, 'r_2')), { halt: 'stop' });
+  assert.deepEqual(await readControls(fileControls(dir, { run_id: 'r_1' })), { halt: null }, 'another run\'s stop');
+  assert.deepEqual(await readControls(fileControls(dir, { run_id: 'r_2' })), { halt: 'stop' });
   mkdirSync(join(dir, 'switch'));
-  assert.deepEqual(await readControls(fileControls(dir, 'r_2')), { halt: 'switch' }, 'the switch is named over a stop');
+  assert.deepEqual(await readControls(fileControls(dir, { run_id: 'r_2' })), { halt: 'switch' }, 'the switch is named over a stop');
   // A path no file system accepts: the read fails with something other than "absent".
-  assert.deepEqual(await readControls(fileControls(`${dir}\0`, 'r_1')), { halt: 'unreadable' });
+  assert.deepEqual(await readControls(fileControls(`${dir}\0`, { run_id: 'r_1' })), { halt: 'unreadable' });
+  // A controls folder that is not there is unreadable, not every control off.
+  assert.deepEqual(await readControls(fileControls(join(dir, 'missing'), { run_id: 'r_1' })), { halt: 'unreadable' });
+  assert.deepEqual(await readControls({ read: async () => ({ stop: null, switch: true }) }), { halt: 'switch' }, 'the switch is named over an unreadable stop');
+  assert.throws(() => fileControls(dir, 'r_1'), /run log header/);
+});
+
+test('file controls: a restarted run honours a stop named by its own run id or by the run it restarts', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'e1-controls-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const first = { run_id: 'r_1' };
+  const restart = { run_id: restartId(first.run_id), attempt: 2, restart_of: { run_id: first.run_id, head: 'h' } };
+  const other = { run_id: restartId('r_2'), attempt: 2, restart_of: { run_id: 'r_2', head: 'h' } };
+  assert.deepEqual(await readControls(fileControls(dir, restart)), { halt: null });
+  writeFileSync(join(dir, `stop-${first.run_id}`), '');
+  assert.deepEqual(await readControls(fileControls(dir, restart)), { halt: 'stop' }, 'the stop the merchant named before the restart');
+  assert.deepEqual(await readControls(fileControls(dir, other)), { halt: null }, 'another case\'s restart');
+  rmSync(join(dir, `stop-${first.run_id}`));
+  writeFileSync(join(dir, `stop-${restart.run_id}`), '');
+  assert.deepEqual(await readControls(fileControls(dir, restart)), { halt: 'stop' }, 'the stop named by the restart\'s own id');
+  assert.deepEqual(await readControls(fileControls(dir, first)), { halt: null }, 'the restart\'s stop is not the first run\'s');
 });

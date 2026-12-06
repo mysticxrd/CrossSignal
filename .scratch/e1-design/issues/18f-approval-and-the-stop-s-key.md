@@ -6,7 +6,7 @@
 
 **Blocked by:** 18d: Stops and the global switch are read before every operation
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Each fix has a test that fails without it, and fails under a mutant of it.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] Each fix has a test that fails without it, and fails under a mutant of it.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

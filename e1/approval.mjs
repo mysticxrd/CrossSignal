@@ -10,7 +10,7 @@
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { sumPaise } from './answer-key.mjs';
 import { canonicalJson } from './canonical.mjs';
-import { readControls, requireControls } from './controls.mjs';
+import { readEach, requireControls } from './controls.mjs';
 import { POLICY, POLICY_VERSION, policyFlags } from './policy.mjs';
 import { sha256 } from './run-log.mjs';
 import { orderStates, paymentOf, priceProposal } from './tools/pricing.mjs';
@@ -96,17 +96,18 @@ const withoutLogFields = event => Object.fromEntries(Object.entries(event).filte
 // proposal has expired (it is graded and never executed), when its targets moved since it was priced (the approver
 // saw other figures), or when an escalation is left unconfirmed. The operator's global switch (`controls`,
 // e1/controls.mjs) blocks every new yes, as `switch_on`, and so does a switch that cannot be read, as
-// `switch_unreadable` (section 5 decision 9); a merchant's stop is the executor's, since a stop halts a proposal
-// already running. Every read happens before the first line is written, so a failure leaves no priced proposal
-// without its decision.
+// `switch_unreadable` (section 5 decision 9). The merchant's stop on this run blocks it too, as `stop_on`, or
+// `stop_unreadable`: a yes given while the stop is on would be spent by the executor's halt before its first
+// operation, with nothing run. Each reason names the control that failed. Every read happens before the first line
+// is written, so a failure leaves no priced proposal without its decision.
 export async function decide({ log, header, priced, backend, controls, stateHash = null, by }) {
   requireThat(['person', 'fixed_rule'].includes(by.provenance), `approval: unknown provenance ${by.provenance}`);
   requireControls(controls);
   const now = await backend.now(), targets = hash(await targetState(priced.proposal, backend));
   const confirmed = [...(by.confirmed ?? [])].sort(), world = stateHash ? stateHash() : null;
-  const { halt } = by.approved ? await readControls(controls) : { halt: null };
-  const blocked = !by.approved ? null : halt === 'switch' ? 'switch_on' : halt === 'unreadable' ? 'switch_unreadable'
-    : now >= priced.expiry ? 'expired' : targets !== priced.target_state_hash ? 'targets_changed'
+  const each = by.approved ? await readEach(controls) : { switch: false, stop: false };
+  const blocked = !by.approved ? null : each.switch ? 'switch_on' : each.switch === null ? 'switch_unreadable'
+    : each.stop ? 'stop_on' : each.stop === null ? 'stop_unreadable' : now >= priced.expiry ? 'expired' : targets !== priced.target_state_hash ? 'targets_changed'
     : !priced.escalations.every(x => confirmed.includes(x)) ? 'escalation_unconfirmed' : null;
   const pricedEvent = log.append('priced_proposal', priced);
   const fields = !by.approved ? { approved: false, provenance: by.provenance, reason: by.reason ?? null }
