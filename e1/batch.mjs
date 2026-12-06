@@ -11,7 +11,7 @@ import { canonicalJson } from './canonical.mjs';
 import { openCaseClock } from './clock.mjs';
 import { NO_CONTROLS } from './controls.mjs';
 import { finishProposed } from './finish.mjs';
-import { LOOP_CAPS } from './loop.mjs';
+import { LOOP_CAPS, LOOP_SETTINGS } from './loop.mjs';
 import { Admission, restartId, runCase } from './run.mjs';
 import { VOID_STATUSES, sha256, verifyChain } from './run-log.mjs';
 import { openSimulator } from './simulator.mjs';
@@ -43,10 +43,13 @@ export function takeBatchLock(path) {
   };
 }
 
-// The harness version (GLOSSARY): the prompt, the toolset and its sources, and the loop's caps. The policy version
-// sits outside it (it shapes approval and execution, never the run), and so does the model, which the batch pins
-// beside it. The grader is not in it either: regrading a batch never reruns it.
-export const harnessVersion = ({ system, caps = LOOP_CAPS }) => sha256(canonicalJson({ prompt: sha256(system), toolset: TOOLSET_HASH, caps }));
+// The harness version (GLOSSARY): the prompt, the toolset and its sources, and the loop's settings, every one of
+// them (LOOP_SETTINGS: caps, the notes the model reads, the tools that must be alone), with the caps a batch runs
+// under in place of the defaults; with the default caps the loop part is LOOP_HASH. The policy version sits outside
+// it (it shapes approval and execution, never the run), and so does the model, which the batch pins beside it. The
+// grader is not in it either: regrading a batch never reruns it. `settings` is replaced only by tests.
+export const harnessVersion = ({ system, caps = LOOP_CAPS, settings = LOOP_SETTINGS }) => sha256(canonicalJson({
+  prompt: sha256(system), toolset: TOOLSET_HASH, loop: sha256(canonicalJson({ ...settings, caps })) }));
 
 // A run's fixed id: readable in front, the hash of everything that makes it this run behind.
 export const batchRunId = ({ batch, caseId, repeat, harness }) => `${caseId}-r${repeat}-${sha256(`${batch}|${caseId}|${repeat}|${harness}`).slice(0, 12)}`;

@@ -10,9 +10,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { batchRunId, harnessVersion, planBatch, takeBatchLock } from '../e1/batch.mjs';
 import { codeCard } from '../e1/code-provider.mjs';
-import { LOOP_CAPS } from '../e1/loop.mjs';
+import { LOOP_CAPS, LOOP_HASH, LOOP_NOTES, LOOP_SETTINGS } from '../e1/loop.mjs';
 import { restartId } from '../e1/run.mjs';
-import { VOID_STATUSES, closeNotRun, createRunLog, verifyChain } from '../e1/run-log.mjs';
+import { VOID_STATUSES, closeNotRun, createRunLog, sha256, verifyChain } from '../e1/run-log.mjs';
+import { canonicalJson } from '../e1/canonical.mjs';
+import { TOOLSET_HASH } from '../e1/tools/index.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { SYSTEM, card, devCases, oracleBatch } from './helpers/e1-batch-case.mjs';
 
@@ -139,10 +141,15 @@ test('a run id is fixed by its batch, case, repeat and harness', () => {
   const harness = harnessVersion({ system: SYSTEM }), base = { batch: 'b1', caseId: 'dev-01', repeat: 1, harness };
   assert.equal(batchRunId(base), batchRunId({ ...base }));
   const others = [{ batch: 'b2' }, { caseId: 'dev-02' }, { repeat: 2 }, { harness: harnessVersion({ system: `${SYSTEM}!` }) },
-    { harness: harnessVersion({ system: SYSTEM, caps: { ...LOOP_CAPS, calls: LOOP_CAPS.calls + 1 } }) }];
+    { harness: harnessVersion({ system: SYSTEM, caps: { ...LOOP_CAPS, calls: LOOP_CAPS.calls + 1 } }) },
+    ...Object.keys(LOOP_NOTES).map(note => ({ harness: harnessVersion({ system: SYSTEM,
+      settings: { ...LOOP_SETTINGS, notes: { ...LOOP_NOTES, [note]: `${LOOP_NOTES[note]} Changed.` } } }) })),
+    { harness: harnessVersion({ system: SYSTEM, settings: { ...LOOP_SETTINGS, alone: ['propose'] } }) }];
   const ids = new Set([base, ...others.map(o => ({ ...base, ...o }))].map(batchRunId));
   assert.equal(ids.size, others.length + 1);
   for (const id of ids) assert.match(id, /^dev-0[12]-r[12]-[0-9a-f]{12}$/);
+  // With the default caps the loop part is the loop's own hash, so the harness moves whenever LOOP_HASH does.
+  assert.equal(harness, sha256(canonicalJson({ prompt: sha256(SYSTEM), toolset: TOOLSET_HASH, loop: LOOP_HASH })));
   const swapped = { ...CASES[0], key: CASES[1].key };
   assert.throws(() => planBatch({ batch: 'b1', cases: [swapped], repeats: 1, harness }), /carries the key of/);
 });
