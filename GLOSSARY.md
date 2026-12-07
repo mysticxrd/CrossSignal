@@ -467,6 +467,10 @@ _Avoid_: follow-up run, poll
 The append-only record of one demo session around its runs: triggers, dips opening and closing, clock advances and notices.
 _Avoid_: demo log, event log
 
+**Re-arm**:
+The hour, after a dip has closed, when store revenue over the trailing day is back within 10% of its comparison; until then a crossing opens no new dip.
+_Avoid_: reset, cooldown
+
 **Active run**:
 A run that has started and not yet closed; a dip has at most one, and while it does, clock advances and "Investigate again" are refused and due timers are held.
 _Avoid_: running job, open session
