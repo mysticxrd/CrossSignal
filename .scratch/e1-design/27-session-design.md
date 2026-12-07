@@ -46,8 +46,12 @@ masked outbox derived from run logs, "customer of order #N" (`mask-order`).
 
 ## The watch seam
 
-`SessionWatch { name, dueAt(from), stamp({ world, dip, from, now }) -> { fixed, reason } }`. 27 ships only
-`stubWatch`; ticket 22 exports the real one (`watch-seam`).
+`SessionWatch { name, dueAt(from), stamp({ from, now, horizon, backend, calendar }) -> { fixed, reason, windows } }`.
+Tests use `stubWatch`. 22a merged `watchResult` before 27b, so 27b ships `SESSION_WATCH` (`e1/session-watch.mjs`), an
+adapter that runs 22a's watch on a clock view pinned to the session's hour, leaving 22's files untouched
+(`watch-adapter`; the alternative, `watch-seam`, waits for 22 to export a session watch). A proposal with no effects
+is closed in its run by the fixed rule with no watch inside the run (`finishProposed({ watch: false })`); the session
+watches it after the clock moves by hand.
 
 ## Slices
 

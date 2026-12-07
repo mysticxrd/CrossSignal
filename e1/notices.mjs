@@ -8,7 +8,7 @@ import { requireThat } from '../db/benchmark/contracts.mjs';
 import { WORLD_VERSION } from './world.mjs';
 
 // Every notice section 8 names, by template, with its urgency. Templates join TEXT as the slice that sends them
-// lands (27b: no cause, wait, watch; 27c: the proposal, its expiry and an unlanded execution).
+// lands (27c: the proposal, its expiry and an unlanded execution).
 export const URGENCY = Object.freeze({
   proposal_ready: 'urgent', expiry_soon: 'urgent', failed: 'urgent', expired: 'urgent', unlanded: 'urgent',
   no_cause: 'quiet', wait: 'quiet', watch_closed: 'quiet',
@@ -52,11 +52,26 @@ export const WHY = Object.freeze({
   ledger_unavailable: 'the spending ledger could not be read',
   run_timeout: 'it ran out of time',
   context_overflow: 'it read more than it could hold',
+  run_cap: 'it has already run three times on this dip',
+  past_last_now: 'the simulated store has no days left to investigate',
 });
 const why = reason => WHY[reason] ?? 'it ended without a usable proposal';
+// Why a watch stayed uncertain (e1/watch.mjs watchVerdict), in the merchant's words.
+export const UNSURE = Object.freeze({
+  insufficient_future: 'the simulated store has no days left to compare',
+  sale_week: 'the sale week makes the comparison unreliable',
+  no_clean_baseline: 'there are too few comparable weeks',
+  between_thresholds: 'revenue is between its usual level and a new dip',
+});
 const TEXT = {
   failed: f => [dipText(f), `Our investigation couldn't finish: ${why(f.reason)}. Please check by hand:`,
     ...CHECK_BY_HAND.map((line, i) => `${i + 1}. ${line}`)].join('\n'),
+  // No model text: what the run found is on the card (ticket 28), never in a notice.
+  no_cause: f => `${dipText(f)} Nothing is broken: our investigation found no change behind it. We'll watch revenue for 48 h from ${ist(f.watch_from)}.`,
+  wait: f => `${dipText(f)} Our investigation will look again at ${ist(f.recheck_at)}. Nothing to do until then.`,
+  watch_closed: f => `${dipText(f)} ${f.fixed === 'resolved' ? 'Revenue is back to its usual level'
+    : `We couldn't tell whether revenue is back to normal: ${UNSURE[f.reason] ?? 'the watch could not be read'}. Nothing needs doing now`}`
+    + ` (the 48 h from ${ist(f.watch_from)}).`,
 };
 
 // The notice line's fields for `template` with `figures`: its urgency, its text and how it was delivered (not at

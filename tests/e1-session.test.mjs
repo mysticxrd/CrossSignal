@@ -10,6 +10,7 @@ import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { URGENCY, WHY, inbox, inr } from '../e1/notices.mjs';
 import { closeNotRun, createRunLog, sha256, verifyChain } from '../e1/run-log.mjs';
 import { openSessionLog, readSession } from '../e1/session-log.mjs';
+import { SESSION_WATCH } from '../e1/session-watch.mjs';
 import { openSession, sessionState } from '../e1/session.mjs';
 import { crossingWindows, measure, triggerRecord } from '../e1/trigger.mjs';
 import { buildWorld, possibleNows } from '../e1/world.mjs';
@@ -47,7 +48,7 @@ function stub(onEnd, { status = 'no_action', outcome = 'scored' } = {}) {
 }
 
 const open = (dir, onEnd, extra = {}) => {
-  const session = openSession({ dir, sessionId: 's1', world, start: START, lockPath: join(dir, 'batch.lock'), ...extra });
+  const session = openSession({ dir, sessionId: 's1', world, start: START, lockPath: join(dir, 'batch.lock'), watch: SESSION_WATCH, ...extra });
   onEnd(() => session.close());
   return session;
 };
@@ -172,7 +173,7 @@ test('a reopened session rebuilds the same state from its log alone', async t =>
   await first.advance('next_event');
   const before = first.state();
   // The batch lock keeps a second writer out while the first is open.
-  assert.throws(() => openSession({ dir, sessionId: 's1', world, start: START, lockPath: join(dir, 'batch.lock'), investigate: stub(onEnd).investigate }),
+  assert.throws(() => openSession({ dir, sessionId: 's1', world, start: START, lockPath: join(dir, 'batch.lock'), watch: SESSION_WATCH, investigate: stub(onEnd).investigate }),
     /batch_locked/);
   first.close();
   const path = join(dir, 'session.jsonl');
@@ -184,7 +185,7 @@ test('a reopened session rebuilds the same state from its log alone', async t =>
   assert.equal((await again.advance('next_event')).to, w3.opens_at);
   assert.equal(verifyChain(readFileSync(path, 'utf8')).ok, true);
   again.close();
-  assert.throws(() => openSession({ dir, sessionId: 's1', world, start: START + HOUR, lockPath: join(dir, 'batch.lock'), investigate: stub(onEnd).investigate }),
+  assert.throws(() => openSession({ dir, sessionId: 's1', world, start: START + HOUR, lockPath: join(dir, 'batch.lock'), watch: SESSION_WATCH, investigate: stub(onEnd).investigate }),
     /another header/);
 });
 
@@ -230,7 +231,7 @@ test("an investigation's clock moves the session's but ends 7 days after the run
 
 test('a bad start or header leaves no session log behind, and frees the lock', t => {
   const { dir } = fresh(t);
-  const args = { dir, sessionId: 's1', world, start: START + 1800, lockPath: join(dir, 'batch.lock'), investigate: async () => null };
+  const args = { dir, sessionId: 's1', world, start: START + 1800, lockPath: join(dir, 'batch.lock'), watch: SESSION_WATCH, investigate: async () => null };
   assert.throws(() => openSession(args), /not a possible "now"/);
   assert.throws(() => openSession({ ...args, start: START, world: { ...world, hash: undefined } }), /plain JSON/);
   assert.deepEqual(readdirSync(dir).filter(f => f.startsWith('session')), []);
@@ -239,7 +240,7 @@ test('a bad start or header leaves no session log behind, and frees the lock', t
 
 test('a session that starts on a crossing opens its dip at that hour, before its clock moves', async t => {
   const { dir, onEnd } = fresh(t);
-  const session = openSession({ dir, sessionId: 's1', world, start: w1.opens_at, lockPath: join(dir, 'batch.lock'), investigate: stub(onEnd).investigate });
+  const session = openSession({ dir, sessionId: 's1', world, start: w1.opens_at, lockPath: join(dir, 'batch.lock'), watch: SESSION_WATCH, investigate: stub(onEnd).investigate });
   onEnd(() => session.close());
   assert.equal(await session.advance('1h'), null);
   assert.deepEqual(of(session.events(), 'dip_opened').map(e => e.at), [w1.opens_at]);

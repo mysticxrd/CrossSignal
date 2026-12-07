@@ -6,7 +6,7 @@
 
 **Blocked by:** 27a: The session log opens and re-arms dips on the case clock
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Lifecycle tests: closes `watch` (resolved, uncertain); reopened starts a fresh run; a re-check that still crosses starts a run and one that doesn't starts the watch; the 4th investigation closes `run_cap`.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] Lifecycle tests: closes `watch` (resolved, uncertain); reopened starts a fresh run; a re-check that still crosses starts a run and one that doesn't starts the watch; the 4th investigation closes `run_cap`.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
