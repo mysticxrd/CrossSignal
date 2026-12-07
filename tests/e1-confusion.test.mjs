@@ -65,6 +65,14 @@ test('a void or crashed log is not a row', () => {
   assert.equal(runRow({ run: 'r', events: [], verdict: null }), null);
 });
 
+test('a log the grader scores as a harness_error is a failing run the watch did not judge, whatever its stamp says', () => {
+  const [stamped] = every.filter(r => fixedTier(r.fixed) === 'resolved');
+  const events = [{ type: 'stamp', fixed: stamped.fixed }];
+  const row = runRow({ run: 'r', events, verdict: { scored: true, status: 'harness_error', pass: false } });
+  assert.deepEqual([row.pass, fixedTier(row.fixed)], [false, 'not_run']);
+  assert.equal(confusionTable([row]).cells.fail.not_run, [row].length);
+});
+
 // One checklist run per fixed tier the scoreboard gives the checklist: the batch CLI grades each log again and must
 // give the scoreboard's pass, fixed and gap.
 test('npm run e1:watch on a checklist batch gives the scoreboard rows of its cases', { timeout: 180_000 }, async t => {

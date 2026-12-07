@@ -12,8 +12,10 @@ export const fixedTier = fixed => (typeof fixed === 'string' && fixed.startsWith
 
 // One row from a run's events and its verdict, or null when the grader did not score it (a void or crashed log).
 // gap_paise is the verifier's realised gap, null when there is no realised figure (a mismatch, or nothing proposed).
+// A log that breaks cardinality is scored as a harness_error fail; its stamp is not read, as the grader does not.
 export function runRow({ run, events, verdict }) {
   if (!verdict?.scored) return null;
+  if (verdict.status === 'harness_error') return { run, pass: verdict.pass, fixed: 'not_run(harness_error)', gap_paise: null };
   const stamp = events.findLast(e => e.type === 'stamp') ?? null, verification = events.findLast(e => e.type === 'verification') ?? null;
   return { run, pass: verdict.pass, fixed: stamp?.fixed ?? null, gap_paise: verification?.realised?.gap_paise ?? null };
 }
