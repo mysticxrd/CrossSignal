@@ -270,6 +270,10 @@ _Avoid_: recovered revenue, actual impact
 Code that runs one fixed check per cause, each on a single signal, in a fixed order, and answers with the first match's cause and playbook; what a merchant has without the agent.
 _Avoid_: rule baseline, heuristic, script baseline
 
+**Confusion table**:
+The grader's pass set beside the watch's fixed for every scored run; where they disagree one is wrong: false reassurance (fail, resolved) or a false alarm (pass, reopened).
+_Avoid_: agreement matrix, watch report
+
 **Development case**:
 A case the agent's builder may read, run and tune against.
 _Avoid_: train case, dev example

@@ -4,7 +4,7 @@
 
 **Blocked by:** 20: A batch runner that never runs a run twice
 
-**Status:** ready-for-agent
+**Status:** done
 
 **Slices** (one ticket and one PR each, each built on `origin/main`): 22a: The watch stamps fixed · 22b: Realised rupees and their gap · 22c: The confusion table.
 

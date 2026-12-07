@@ -6,8 +6,8 @@
 
 **Blocked by:** 22b: Realised rupees and their gap
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Every count is recomputed from the run logs and keys, and the report is checked in CI.
-- [ ] A new GLOSSARY line: confusion table.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] Every count is recomputed from the run logs and keys, and the report is checked in CI.
+- [x] A new GLOSSARY line: confusion table.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
