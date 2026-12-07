@@ -40,6 +40,18 @@ renders what this writes.
 Dip states: armed → open (investigating, awaiting decision, executing, waiting for a re-check, watching) → closed
 (`watch` | `rejected` | `expired` | `failed` | `run_cap`) → armed again at `dip_rearmed`.
 
+## Restart after a kill
+
+On reopen, the next advance settles an interrupted investigation before moving the clock (`restart-on-open`).
+The original `run_started` still counts once. Code closes an interrupted attempt and uses the one ticket 16 retry.
+A claimed id counts even when there is no complete header. A retry uses the last durable case-clock second within
+the original investigation horizon (`durable-clock`).
+
+A pending fix reopens on the price head already named by the session (`keep-price`). Its notice and timers keep
+their original case-clock times. A price written before `run_closed` is also recovered, and the session writes the
+proposal notice at its original case-clock time. If the run already has a decision, recovery records the run's
+outcome and preserves the existing operations.
+
 ## Notices
 
 Urgent when the merchant has something to decide or do: proposal ready, 6 h before expiry, failed, expired,

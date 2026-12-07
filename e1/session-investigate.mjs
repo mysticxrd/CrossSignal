@@ -11,11 +11,12 @@ import { TOOLSET } from './tools/index.mjs';
 export function codeInvestigator({ name, policy, budget }) {
   const card = codeCard(name), admission = new Admission(budget, { runMicros: 0, provider: card.provider });
   const system = `No model: the turns are code, the ${name} policy.`;
-  return ({ runId, clock, dir, sim, world }) => runCase({
-    admission, dir, runId, header: { world: 'simulated', world_version: world.version.id },
+  const investigate = ({ runId, clock, dir, sim, world, restart }) => runCase({
+    admission, dir, runId, restart, header: { world: 'simulated', world_version: world.version.id },
     // A void restart opens again on the same session clock, at the hour the first attempt left it.
     open: () => ({ toolset: TOOLSET, clock, backend: sim.backend, stateHash: sim.stateHash, system,
       trigger: { alert: 'store_revenue_dip', now: ist(clock.now()) }, fetchImpl: codeProvider(card, policy).fetchImpl }),
     card, key: CODE_KEY, caps: LOOP_CAPS, providerWait: async () => {},
   });
+  return Object.assign(investigate, { claimed: id => budget.claimed(id) });
 }

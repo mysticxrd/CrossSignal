@@ -18,7 +18,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { requireThat } from '../db/benchmark/contracts.mjs';
-import { pricedProposal } from './approval.mjs';
+import { fixedRule, pricedProposal } from './approval.mjs';
 import { NAME, takeBatchLock } from './batch.mjs';
 import { openCaseClock } from './clock.mjs';
 import { NO_CONTROLS } from './controls.mjs';
@@ -28,6 +28,7 @@ import { POLICY } from './policy.mjs';
 import { closeNotRun, sha256 } from './run-log.mjs';
 import { customerOutbox, readPricedFix, readRun } from './session-fix.mjs';
 import { openSessionLog } from './session-log.mjs';
+import { recoverFix, recoverInvestigation, recoveredExecution } from './session-recover.mjs';
 import { requireWatch } from './session-watch.mjs';
 import { openSimulator } from './simulator.mjs';
 import { measure, triggerRecord } from './trigger.mjs';
@@ -58,7 +59,7 @@ export function sessionState(events) {
     }
     else if (e.type === 'run_closed') {
       s.inFlight = null;
-      dip.last = { run_id: e.run_id, at: e.at, outcome: e.outcome, status: e.status, effects: e.effects, recheck_at: e.recheck_at, expiry: e.expiry ?? null, finished: null, done: [] };
+      dip.last = { run_id: e.run_id, at: e.at, outcome: e.outcome, status: e.status, effects: e.effects, recheck_at: e.recheck_at, expiry: e.expiry ?? null, runs: e.runs, finished: null, done: [] };
     } else if (e.type === 'fix_finished') dip.last.finished = e;
     else if (e.type === 'notice') {
       if (after) dip.last.done.push(e.template);
@@ -83,8 +84,8 @@ const owesWarning = last => warningAt(last) >= last.at && !last.done.includes('e
 // The clock an investigation runs on: the session's, so a run's `wait` moves the session, but ending where a case's
 // clock would, `future_days` after the run starts (or at the session's end, if sooner), so a session run waits no
 // longer than an eval run and its wait tool states the same hours left.
-function runClock(clock, days) {
-  const horizon = Math.min(clock.horizon, clock.now() + days * DAY);
+function runClock(clock, days, startedAt) {
+  const horizon = Math.min(clock.horizon, startedAt + days * DAY);
   return Object.freeze({ horizon, now: clock.now, advance(seconds) {
     requireThat(clock.now() + seconds <= horizon, `case clock: ${clock.now()} + ${seconds} s is past the run's horizon ${horizon}`);
     return clock.advance(seconds);
@@ -96,12 +97,12 @@ function runClock(clock, days) {
 const OWED = { no_cause: ['no_cause', 'watch_started'], wait: ['wait', 'recheck_set'] };
 
 // Opens session `sessionId` in `dir` on `world`, starting at `start`, one of the world's possible "now"s.
-// `investigate({ runId, dip, record, clock, dir, sim, world })` runs one investigation on a run clock over this
+// `investigate({ runId, dip, record, clock, dir, sim, world, restart })` runs one investigation on a run clock over this
 // session's, against the session's one simulator (`one-world`; `rebuild` builds the world again with a fix), and
-// returns runCase's `{ outcome, result, runs, log }`. `watch` is a session watch (e1/session-watch.mjs); `lockPath` is
+// returns runCase's `{ outcome, result, runs, log }`. `claimed` reads that investigator's durable claims. `watch` is a session watch (e1/session-watch.mjs); `lockPath` is
 // the global batch lock. A session already in `dir` is reopened on its log, which must name the same world, start
 // and watch, and finishes any step its log left half done before its clock moves again.
-export function openSession({ dir, sessionId, world, start, lockPath, investigate, watch, rebuild, controlsFor = () => NO_CONTROLS }) {
+export function openSession({ dir, sessionId, world, start, lockPath, investigate, watch, rebuild, claimed = investigate?.claimed, controlsFor = () => NO_CONTROLS }) {
   requireThat(NAME.test(sessionId), `session: bad session id ${sessionId}`);
   requireThat(typeof investigate === 'function', 'session: `investigate` is required');
   requireWatch(watch);
@@ -112,7 +113,8 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
   const release = once(takeBatchLock(lockPath));
   let log, sim;
   try {
-    mkdirSync(join(dir, 'runs'), { recursive: true });
+    const runsDir = join(dir, 'runs');
+    mkdirSync(runsDir, { recursive: true });
     // The simulator reads the clock only when it writes, so it opens before the log: a world it refuses leaves no header.
     sim = openSimulator({ world, journal: join(dir, 'world.sim.jsonl'), clock: clock.now, rebuild });
     const header = { session_id: sessionId, world_version: world.version.id, world_hash: world.hash, start, run_cap: RUN_CAP, watch: watch.name };
@@ -120,6 +122,7 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
     log = opened.log;
     const events = opened.events;
     const state = () => sessionState(events);
+    let recovering = state().inFlight;
     const behind = state().now - start;
     if (behind > 0) clock.advance(behind);
     const canStart = new Set(nows);
@@ -141,15 +144,19 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
     // needs no approval (section 5 decision 1): it is decided by the fixed rule, verified and closed before
     // `run_closed`, and its watch is the session's, not the run's.
     const investigateDip = async s => {
-      const n = s.dip.investigations + 1, runId = `${sessionId}-d${s.dip.n}-i${n}`, run = runClock(clock, days);
-      write('run_started', { dip: s.dip.n, run_id: runId, n });
-      const out = await investigate({ runId, dip: s.dip.n, record: s.dip.record, clock: run, dir: join(dir, 'runs'), sim, world });
+      const n = s.dip.investigations + 1, runId = s.inFlight ?? `${sessionId}-d${s.dip.n}-i${n}`;
+      if (!s.inFlight) write('run_started', { dip: s.dip.n, run_id: runId, n });
+      const saved = s.inFlight ? recoverInvestigation({ dir: runsDir, runId, claimed, clock }) : null;
+      const run = runClock(clock, days, s.now);
+      const out = saved && !saved.start ? saved
+        : await investigate({ runId, dip: s.dip.n, record: s.dip.record, clock: run, dir: runsDir, sim, world, restart: saved?.restart });
       const proposal = out.result?.status === 'proposed' ? out.result.proposal : null;
-      let expiry = null, status = out.result?.status ?? null;
-      if (proposal?.effects.length === 0) {
+      let expiry = saved?.expiry ?? null, status = out.result?.status ?? null;
+      if (proposal?.effects.length === 0 && out.log) {
+        const prepared = saved?.log ? readPricedFix(out.log.path) : null;
         await finishProposed({ out, sim, clock: run, world, gapPaise: s.dip.record.gap_paise,
-          controlsFor: () => NO_CONTROLS, fields: fieldsOf(out.result), watch: false });
-      } else if (proposal) {
+          prepared, by: prepared && fixedRule(prepared.priced), controlsFor: () => NO_CONTROLS, fields: fieldsOf(out.result), watch: false });
+      } else if (proposal?.effects.length && out.log && expiry === null) {
         try {
           const priced = await pricedProposal(proposal, { backend: sim.backend, gapPaise: s.dip.record.gap_paise });
           out.log.append('priced_proposal', priced);
@@ -163,7 +170,8 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
       if (out.log && !out.log.closed) openRuns.set(runId, out);
       write('run_closed', { dip: s.dip.n, run_id: runId, outcome: out.outcome, status,
         ...(expiry !== null && { expiry }), effects: proposal ? proposal.effects.length : null, recheck_at: proposal ? proposal.recheck_at : null,
-        runs: out.runs.map(r => ({ run_id: r.run_id, status: r === out.runs.at(-1) ? status : r.status, head: readRun(r.path).head })) });
+        runs: [...(saved?.start ? saved.runs : []), ...out.runs]
+          .map(r => ({ run_id: r.run_id, status: r.path === out.log?.path ? status : r.status, head: readRun(r.path).head })) });
     };
 
     // A fresh investigation of the open dip after a re-check that still crosses or a reopened watch, unless the dip
@@ -192,12 +200,14 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
           return { status: 'interrupted' };
         });
       openRuns.delete(last.run_id);
-      const { events: run, head } = readRun(out.log.path);
+      return recordFix(dip, readRun(out.log.path), execution?.status ?? null);
+    };
+    const recordFix = (dip, { events: run, head }, execution) => {
       const decision = run.find(e => e.type === 'decision'), closed = run.at(-1);
       const provenance = decision?.approval?.provenance ?? decision?.provenance ?? 'code';
-      return write('fix_finished', { dip: dip.n, run_id: last.run_id, approved: decision?.approved ?? false,
+      return write('fix_finished', { dip: dip.n, run_id: dip.last.run_id, approved: decision?.approved ?? false,
         provenance, reason: provenance === 'code' ? decision?.reason ?? 'fix_check_failed' : null,
-        execution: execution?.status ?? null, landed: run.at(-2).landed,
+        execution, landed: run.at(-2).landed,
         run: { run_id: run[0].run_id, seq: closed.seq, status: closed.status, head } });
     };
 
@@ -226,7 +236,12 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
     // Takes one due step at the current case-clock time and reports whether it did any work.
     const step = async () => {
       const s = state(), dip = s.dip;
-      requireThat(s.inFlight === null, `session: investigation ${s.inFlight} was left open`);
+      if (s.inFlight) {
+        requireThat(s.inFlight === recovering, `session: investigation ${s.inFlight} was left open`);
+        recovering = null;
+        await investigateDip(s);
+        return true;
+      }
       if (!dip) {
         if (s.trigger?.at === s.now) { write('dip_opened', { dip: s.dips + 1 }); return true; }
         if (!idleDue(s, s.now)) return false;
@@ -271,6 +286,13 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
     };
     const settle = async () => { let took = false; while (await step()) took = true; return took; };
 
+    const openedDip = state().dip;
+    if (pendingFix(openedDip?.last)) {
+      const { out, finished } = recoverFix(runsDir, openedDip.last);
+      if (out) openRuns.set(openedDip.last.run_id, out);
+      else recordFix(openedDip, finished, recoveredExecution(finished.events));
+    }
+
     let busy = false, closed = false;
     const exclusive = action => async (...args) => {
       requireThat(!busy && !closed, 'session: another action is in progress or the session is closed');
@@ -283,7 +305,7 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
       now: () => clock.now(),
       // The open log of a proposed run, or undefined.
       runLog: runId => openRuns.get(runId)?.log,
-      customerOutbox: cursor => customerOutbox(events, id => readFileSync(join(dir, 'runs', `${id}.jsonl`), 'utf8'), cursor),
+      customerOutbox: cursor => customerOutbox(events, id => readFileSync(join(runsDir, `${id}.jsonl`), 'utf8'), cursor),
       // A decision names the investigation and the exact figures shown in its notice. The caller supplies the
       // escalations the merchant explicitly confirmed, and only the session clock can expire the proposal.
       decideFix: exclusive(async ({ runId, pricedHash, approved, approver, confirmed = [], reason = null }) => {
@@ -299,8 +321,8 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
       // Moves the case clock `by` ('1h', '6h' or 'next_event'), stopping at the first due event,
       // then acts on it, and returns the `clock_advance` line. When the hour the clock stands at still owes a step (the
       // session's first hour, or a step a killed session left half done), that step is taken instead and the clock
-      // stays: the answer is null. Refused, with nothing written: an investigation left open (a crash; ticket 27d
-      // settles it), a clock at its end, or 'next_event' with nothing due before the end.
+      // stays: the answer is null. A reopened process settles an interrupted investigation before moving the clock.
+      // An advance with nothing due is refused at the clock's end, or when a caller asks for the next event.
       advance: exclusive(async by => {
         requireThat(Object.hasOwn(ADVANCES, by) || by === 'next_event', `session: advance by 1h, 6h or next_event, not ${by}`);
         if (await settle()) return null;
@@ -322,7 +344,7 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
         await settle();
         return line;
       }),
-      // A pending proposal keeps its run-log writer. Reopening a run left by a dead writer is ticket 27d.
+      // A pending proposal keeps its writer until the decision or process exit.
       close() {
         if (closed) return;
         requireThat(!busy, 'session: an action is in progress');

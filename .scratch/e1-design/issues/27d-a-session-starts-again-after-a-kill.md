@@ -6,7 +6,7 @@
 
 **Blocked by:** 27c: A fix waits for the merchant's yes, no or expiry
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Crash tests through `killedWhen`: killed mid-run and killed awaiting a decision; the restarted session's log matches one that was never killed, past the kill.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] Crash tests through `killedWhen`: killed mid-run and killed awaiting a decision; the restarted session's log matches one that was never killed, past the kill.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
