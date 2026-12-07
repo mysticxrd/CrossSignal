@@ -22,7 +22,11 @@ export function openCrashSession(dir, mode = 'normal') {
   const policy = async function* () {
     if (['with-wait', 'mid-run', 'awaiting'].includes(mode)) yield [['wait', { hours: waitHours, reason: 'Check after one case hour.' }]];
     if (mode === 'mid-run') stop();
-    yield [['propose', money]];
+    const proposal = mode === 'after-price-no-cause' || mode === 'after-price-wait'
+      ? { ...money, cause: 'none', summary: 'Check the dip.', evidence_ids: [], effects: [],
+        recheck_at: mode === 'after-price-wait' ? key.now + waitHours * 3600 : null }
+      : money;
+    yield [['propose', proposal]];
   };
   const code = codeInvestigator({ name: 'session-crash', policy, budget });
   const starts = [];
@@ -33,7 +37,7 @@ export function openCrashSession(dir, mode = 'normal') {
       stop();
     }
     const out = await code(args);
-    if (mode === 'after-price') {
+    if (mode.startsWith('after-price')) {
       const append = out.log.append.bind(out.log);
       out.log.append = (type, fields) => {
         const result = append(type, fields);
@@ -46,7 +50,9 @@ export function openCrashSession(dir, mode = 'normal') {
   try {
     const session = openSession({ dir, sessionId: 'crash-session', world, start: key.now, lockPath: join(dir, 'batch.lock'),
       watch, rebuild, investigate, claimed: code.claimed });
-    return { session, starts, claimed: code.claimed, close: () => { session.close(); budget.close(); } };
+    let closed = false;
+    const close = () => { if (!closed) { session.close(); budget.close(); closed = true; } };
+    return { session, starts, claimed: code.claimed, close };
   } catch (error) {
     budget.close();
     throw error;

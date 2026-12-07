@@ -18,7 +18,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { requireThat } from '../db/benchmark/contracts.mjs';
-import { pricedProposal } from './approval.mjs';
+import { fixedRule, pricedProposal } from './approval.mjs';
 import { NAME, takeBatchLock } from './batch.mjs';
 import { openCaseClock } from './clock.mjs';
 import { NO_CONTROLS } from './controls.mjs';
@@ -153,8 +153,9 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
       const proposal = out.result?.status === 'proposed' ? out.result.proposal : null;
       let expiry = saved?.expiry ?? null, status = out.result?.status ?? null;
       if (proposal?.effects.length === 0 && out.log) {
+        const prepared = saved?.log ? readPricedFix(out.log.path) : null;
         await finishProposed({ out, sim, clock: run, world, gapPaise: s.dip.record.gap_paise,
-          controlsFor: () => NO_CONTROLS, fields: fieldsOf(out.result), watch: false });
+          prepared, by: prepared && fixedRule(prepared.priced), controlsFor: () => NO_CONTROLS, fields: fieldsOf(out.result), watch: false });
       } else if (proposal?.effects.length && out.log && expiry === null) {
         try {
           const priced = await pricedProposal(proposal, { backend: sim.backend, gapPaise: s.dip.record.gap_paise });

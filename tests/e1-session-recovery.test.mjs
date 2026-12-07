@@ -167,3 +167,34 @@ test('a price saved before run_closed keeps its original attempt and proposal', 
   await decision(session, false);
   assert.deepEqual(cardinality(chain(dir, started.run_id).events), []);
 });
+
+for (const [mode, template, next] of [['after-price-no-cause', 'no_cause', 'watch_started'], ['after-price-wait', 'wait', 'recheck_set']]) {
+  test(`a saved no-effect price resumes its ${template} flow after a kill`, async t => {
+    const dir = fresh(t);
+    await kill(dir, mode);
+    const [started] = of(readSession(join(dir, 'session.jsonl')), 'run_started');
+    const price = chain(dir, started.run_id);
+    assert.equal(price.events.at(-1).type, 'priced_proposal');
+    const { session, claimed, close } = opened(t, dir);
+    assert.equal(await session.advance('1h'), null);
+    assert.ok(!claimed(restartId(started.run_id)));
+    const [closed] = of(session.events(), 'run_closed');
+    assert.ok(!Object.hasOwn(closed, 'expiry'));
+    const result = chain(dir, started.run_id);
+    assert.deepEqual(result.events.slice(0, price.events.length), price.events);
+    assert.deepEqual(cardinality(result.events), []);
+    assert.equal(of(result.events, 'priced_proposal').length, 1);
+    const [decisionEvent] = of(result.events, 'decision');
+    assert.equal(decisionEvent.approval.provenance, 'fixed_rule');
+    assert.equal(decisionEvent.prev, price.head);
+    assert.deepEqual(of(session.events(), 'notice').map(e => [e.template, e.urgency]), [[template, 'quiet']]);
+    assert.equal(of(session.events(), next).length, 1);
+    const saved = trace(dir);
+    close();
+    const again = openCrashSession(dir);
+    try {
+      assert.equal(again.session.state().dip.last.expiry, null);
+      assert.equal(trace(dir), saved);
+    } finally { again.close(); }
+  });
+}

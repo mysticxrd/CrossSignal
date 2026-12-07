@@ -32,7 +32,8 @@ export function recoverInvestigation({ dir, runId, claimed, clock }) {
   const now = attempts.reduce((latest, r) => r.events.reduce((at, e) => Math.max(at, e.clock ?? at), latest), clock.now());
   if (now > clock.now()) clock.advance(now - clock.now());
   // The price can be durable even if the writer died before binding it into the session.
-  if (priced) return { start: false, runs, outcome: 'scored', expiry: priced.expiry, ...reopenPrice(latest, priced) };
+  if (priced) return { start: false, runs, outcome: 'scored',
+    ...(priced.proposal.effects.length > 0 && { expiry: priced.expiry }), ...reopenPrice(latest, priced) };
   if (!retryUsed) {
     if (!first && !claimed(runId)) return { start: true, runs };
     if (!last || retryable(end(last).status)) return { start: true, runs, restart: { run_id: runId, head: last?.head ?? ZERO } };
