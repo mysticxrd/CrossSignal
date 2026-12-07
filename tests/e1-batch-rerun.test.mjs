@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { CONCURRENCY_LIMIT } from '../e1/batch.mjs';
+import { canonicalJson } from '../e1/canonical.mjs';
 import { restartId } from '../e1/run.mjs';
 import { verifyChain } from '../e1/run-log.mjs';
 import { devCases, stubBatch } from './helpers/e1-batch-case.mjs';
@@ -70,26 +72,30 @@ function settlementsMatch(at) {
 }
 
 // Kills a stub batch at `mode` n, reads what the kill left, starts the batch again and checks it ran exactly that.
+// Runs go up to the concurrency limit at a time (ticket 20c), so the kill leaves every run then in flight open.
 async function killThenRerun(t, mode, nth) {
   const at = place(t);
   await killedWhen(CRASH, [at.dir, at.lockPath, at.ledger, String(COUNT), mode, String(nth)]);
   const before = logs(at), plan = Object.keys(before).length;
   const unfinished = Object.entries(before).filter(([, events]) => !closed(events)).map(([id]) => id);
-  assert.equal(unfinished.length, 1, `the kill left one run open (${Object.keys(before)})`);
+  assert.ok(unfinished.length >= 1 && unfinished.length <= CONCURRENCY_LIMIT, `the kill left the runs in flight open (${Object.keys(before)})`);
   const out = await stubBatch({ cases: CASES, ...at });
   const after = logs(at);
-  // Runs started: the open one's restart, and every planned run the kill left with no log.
+  // Runs started: each open one's restart, and every planned run the kill left with no log.
   const neverLogged = out.filter(r => !before[r.run_id]).map(r => r.run_id);
-  assert.deepEqual(out.filter(r => r.ran).map(r => r.run_id).sort(), [unfinished[0], ...neverLogged].sort());
+  assert.deepEqual(out.filter(r => r.ran).map(r => r.run_id).sort(), [...unfinished, ...neverLogged].sort());
   assert.equal(neverLogged.length, out.length - plan);
   // The closed runs were left byte for byte as they were: same events, no second claim.
-  for (const [id, events] of Object.entries(before)) if (id !== unfinished[0]) assert.deepEqual(after[id], events);
-  // The open run was closed crashed and restarted once, from its closed head; nothing resumed it.
-  const killed = after[unfinished[0]], restart = after[restartId(unfinished[0])];
-  assert.deepEqual([killed.at(-1).type, killed.at(-1).status], ['closed', 'crashed']);
-  assert.equal(killed.some(e => e.type === 'resume'), false);
-  assert.deepEqual(restart[0].restart_of, { run_id: unfinished[0], head: verifyChain(readFileSync(join(folder(at), `${unfinished[0]}.jsonl`), 'utf8')).head });
-  assert.ok(closed(restart));
+  for (const [id, events] of Object.entries(before)) if (!unfinished.includes(id)) assert.deepEqual(after[id], events);
+  // Each open run was closed crashed and restarted once, from its closed head; nothing resumed it.
+  const killed = unfinished.map(id => after[id]);
+  for (const id of unfinished) {
+    const events = after[id], restart = after[restartId(id)];
+    assert.deepEqual([events.at(-1).type, events.at(-1).status], ['closed', 'crashed']);
+    assert.equal(events.some(e => e.type === 'resume'), false);
+    assert.deepEqual(restart[0].restart_of, { run_id: id, head: verifyChain(readFileSync(join(folder(at), `${id}.jsonl`), 'utf8')).head });
+    assert.ok(closed(restart));
+  }
   for (const events of Object.values(after)) assert.ok(closed(events), 'every log is closed after the rerun');
   // Each run id is claimed once: the first start's, and this start's restart and new runs.
   assert.deepEqual(claimed(at), Object.keys(after).sort());
@@ -99,15 +105,17 @@ async function killThenRerun(t, mode, nth) {
 
 test('a batch killed at a send and run again starts only the runs it left unfinished', { timeout: 180_000 }, async t => {
   const { killed } = await killThenRerun(t, 'send', 3);
-  // Killed inside the send: its intent is on disk and dangling, its reservation held whole in the ledger.
-  assert.deepEqual(killed.at(-1).dangling, [killed.find(e => e.type === 'send_intent').seq]);
+  // The run killed inside its send: its intent is on disk and dangling, its reservation held whole in the ledger.
+  assert.ok(killed.some(events => canonicalJson(events.at(-1).dangling) === canonicalJson([events.find(e => e.type === 'send_intent')?.seq])));
 });
 
 test('a run killed after its approval is restarted, never resumed', { timeout: 180_000 }, async t => {
   const { killed } = await killThenRerun(t, 'write', 1);
-  const decision = killed.find(e => e.type === 'decision');
-  assert.equal(decision?.approved, true, 'the kill came after the approval');
-  assert.ok(killed.some(e => e.type === 'op_intent' && e.seq > decision.seq), 'and inside the execution');
+  // The run whose write the kill came at: after its approval, and inside its execution.
+  assert.ok(killed.some(events => {
+    const decision = events.find(e => e.type === 'decision');
+    return decision?.approved === true && events.some(e => e.type === 'op_intent' && e.seq > decision.seq);
+  }));
 });
 
 test('a rerun after a finished batch changes nothing', { timeout: 180_000 }, async t => {

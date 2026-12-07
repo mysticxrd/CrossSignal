@@ -6,8 +6,8 @@
 
 **Blocked by:** 20b: A rerun after a kill starts only unfinished runs
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A `stop-<run id>` file halts that run's execution with a `stop` line; the switch file halts every run; a deleted controls folder halts as unreadable.
-- [ ] No more than 4 runs are ever in flight.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] A `stop-<run id>` file halts that run's execution with a `stop` line; the switch file halts every run; a deleted controls folder halts as unreadable.
+- [x] No more than 4 runs are ever in flight.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.

@@ -1,14 +1,16 @@
 // Tickets 20a and 20b (Fix F5): a batch runner that never runs a run twice. One batch runner runs at a time, under a
 // lock the operating system holds for it; each run's id is fixed by (batch, case, repeat, harness version), so a second
 // start finds the runs the first one closed and skips them. A batch is pinned to the harness and world it started
-// under. A rerun after a kill closes what the kill left open `crashed` and restarts it under ticket 16's rule.
+// under. A rerun after a kill closes what the kill left open `crashed` and restarts it under ticket 16's rule. Ticket
+// 20c: runs go at most the preregistered concurrency limit at a time, and each run's execution reads its stop and the
+// operator's switch from files in the batch's controls folder.
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { canonicalJson } from './canonical.mjs';
 import { openCaseClock } from './clock.mjs';
-import { NO_CONTROLS } from './controls.mjs';
+import { fileControls } from './controls.mjs';
 import { finishProposed } from './finish.mjs';
 import { LOOP_CAPS, LOOP_SETTINGS } from './loop.mjs';
 import { Admission, restartId, runCase } from './run.mjs';
@@ -17,7 +19,9 @@ import { openSimulator } from './simulator.mjs';
 import { ist } from './tools/core.mjs';
 import { TOOLSET, TOOLSET_HASH } from './tools/index.mjs';
 
-const NAME = /^[\w-]+$/;
+export const NAME = /^[\w-]+$/;
+// The preregistered limit on runs in flight (section 9, e1/preregistration.json `batch`).
+export const CONCURRENCY_LIMIT = JSON.parse(readFileSync(new URL('./preregistration.json', import.meta.url), 'utf8')).batch.concurrency_limit;
 const refuse = (code, text) => Object.assign(new Error(`${code}: ${text}`), { code });
 
 // The batch lock (decision `os-lock`): an exclusive SQLite transaction held open for the batch's life. The operating
@@ -127,13 +131,21 @@ function standing(folder, runId, claimed) {
 // admission's run cap. Every run is settled before any starts: a broken log refuses the batch (`batch_broken_log`)
 // with nothing touched; an unclosed one is closed `crashed` (the batch lock keeps a second closer away, so a dead
 // writer's lock is taken; a live one's is refused); a closed run is skipped; a void or crashed first attempt restarts
-// once. A crashed run is never resumed, so `resume()` is never called from a batch. A proposed run is closed through
-// finishProposed with no stop or switch (ticket 20c reads them from files). A run that throws stops the batch, and
-// the next start settles it. `onLocked` and `onJournaled` (handed to every simulator) are for tests.
+// once. A crashed run is never resumed, so `resume()` is never called from a batch. Up to `concurrency` runs (at most
+// the preregistered limit) are in flight at once. A proposed run is closed through finishProposed under file controls
+// (decision `file-controls`): the switch is `dir/<batch>/controls/switch`, a run's stop `stop-<run id>` there, read
+// with the run log's own header, so a restart honours a stop under its own id or the id it restarts. The runner
+// creates the folder at start, so a folder missing later reads as unreadable and halts; a start that finds the switch
+// on refuses (`batch_switch_on`). A run that throws stops the
+// batch: no further run starts, the runs in flight finish (the lock is never freed under a live writer; decision
+// `drain`), and the first error is thrown; the next start settles what it left. `onLocked` and `onJournaled` (handed
+// to every simulator) are for tests.
 // Returns each planned run's id, case, repeat, whether this start ran it, and its status (its case's outcome when the
 // case was not admitted or not scored).
 export async function runBatch({ batch, cases, repeats, card, system, fetchFor, apiKey, budget, runMicros = LOOP_CAPS.run_micros,
-  dir, lockPath, caps = LOOP_CAPS, onLocked = async () => {}, onJournaled }) {
+  dir, lockPath, caps = LOOP_CAPS, concurrency = CONCURRENCY_LIMIT, onLocked = async () => {}, onJournaled }) {
+  requireThat(Number.isInteger(concurrency) && concurrency >= 1 && concurrency <= CONCURRENCY_LIMIT,
+    `batch: concurrency must be 1..${CONCURRENCY_LIMIT}, not ${concurrency}`);
   const release = takeBatchLock(lockPath);
   try {
     await onLocked();
@@ -144,6 +156,11 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
     const folder = join(dir, batch);
     mkdirSync(folder, { recursive: true });
     pin(folder, { batch, harness_version: harness, world_version: worldVersions[0], card, cases: cases.map(c => c.id), repeats });
+    const controlsDir = join(folder, 'controls');
+    mkdirSync(controlsDir, { recursive: true });
+    // A switch left on from an earlier pause would turn every yes of this start into a no, and close its runs for
+    // good: a start under the switch runs nothing.
+    if (existsSync(join(controlsDir, 'switch'))) throw refuse('batch_switch_on', `${join(controlsDir, 'switch')} exists: remove it to run the batch`);
     const survey = () => plan.map(run => ({ ...run, ...standing(folder, run.run_id, id => budget.claimed(id)) }));
     let stands = survey();
     const broken = stands.filter(r => r.state === 'broken');
@@ -158,12 +175,21 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
     const unsettled = stands.filter(r => r.state === 'open' || r.state === 'broken').map(r => r.run_id);
     if (unsettled.length) throw refuse('batch_unsettled', `${unsettled.join(', ')} still open after closing`);
 
-    const admission = new Admission(budget, { runMicros, provider: card.provider }), done = [];
-    for (const run of stands) {
-      if (run.state === 'done') { done.push({ run_id: run.run_id, case_id: run.case.id, repeat: run.repeat, ran: false, status: run.status }); continue; }
-      const status = await runOne({ run, folder, harness, batch, card, system, fetchFor, apiKey, admission, caps, onJournaled });
-      done.push({ run_id: run.run_id, case_id: run.case.id, repeat: run.repeat, ran: true, status });
-    }
+    const admission = new Admission(budget, { runMicros, provider: card.provider });
+    const report = (run, ran, status) => ({ run_id: run.run_id, case_id: run.case.id, repeat: run.repeat, ran, status });
+    const done = stands.map(run => (run.state === 'done' ? report(run, false, run.status) : null));
+    const todo = stands.flatMap((run, i) => (run.state === 'done' ? [] : [i]));
+    let next = 0, failure = null;
+    const worker = async () => {
+      while (failure === null && next < todo.length) {
+        const i = todo[next++];
+        try {
+          done[i] = report(stands[i], true, await runOne({ run: stands[i], folder, controlsDir, harness, batch, card, system, fetchFor, apiKey, admission, caps, onJournaled }));
+        } catch (error) { failure ??= { error }; }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, todo.length) }, worker));
+    if (failure) throw failure.error;
     return done;
   } finally {
     release();
@@ -173,7 +199,7 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
 // One planned run: runCase (admission, header, loop, one restart of a void, or the restart alone when `run.restart`
 // names the first attempt), then a proposed run closed. Returns the status of its last attempt, or its case's outcome
 // when no attempt counts.
-async function runOne({ run, folder, harness, batch, card, system, fetchFor, apiKey, admission, caps, onJournaled }) {
+async function runOne({ run, folder, controlsDir, harness, batch, card, system, fetchFor, apiKey, admission, caps, onJournaled }) {
   const { world, key, rebuild } = run.case, sims = [];
   let sim = null;
   const open = attempt => {
@@ -189,7 +215,7 @@ async function runOne({ run, folder, harness, batch, card, system, fetchFor, api
     const out = await runCase({ admission, dir: folder, runId: run.run_id, header, open, restart: run.restart ?? null, card, key: apiKey, caps });
     if (out.log) {
       const fields = { calls: out.result.calls, turns: out.result.turns, spent_micros: out.result.spent_micros };
-      await finishProposed({ out, sim, world, key, controls: NO_CONTROLS, fields });
+      await finishProposed({ out, sim, world, key, controlsFor: logged => fileControls(controlsDir, logged), fields });
     }
     if (out.outcome !== 'scored') return out.outcome;
     return verifyChain(readFileSync(out.runs.at(-1).path, 'utf8')).events.at(-1).status;
