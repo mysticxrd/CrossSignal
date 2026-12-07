@@ -6,8 +6,8 @@
 
 **Blocked by:** 22a: The watch stamps fixed
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The oracle's realised equals the priced recoverable paise on every recovery case.
-- [ ] A stop before a mark-paid shows its order as `not_reached`, a refused capture as `refused`, a payment refunded before capture as `expired`.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] The oracle's realised equals the priced recoverable paise on every recovery case.
+- [x] A stop between orders leaves the later ones `not_reached`, a refused capture its order `refused` (later ones `not_reached`), a payment refunded before capture `expired`; an execution refused before it ran leaves every order `not_reached`.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
