@@ -72,6 +72,16 @@ test('a digit run inside a hash, an op key or a longer number is never read as a
     assert.deepEqual(leaks(text), []);
   }
   assert.equal(maskString('call 9876543210, or 98765-43210'), 'call 98•••••210, or 98•••••210');
+  assert.equal(maskString('09876543210 or 987-654-3210 or +91 98765 43 210'), '98•••••210 or 98•••••210 or +91 98•••••210');
+});
+
+test('prose and free-text arguments are not leaks: an Authorization heading, an email argument that is not an address', () => {
+  assert.deepEqual(leaks('{"reasoning":"Late Authorization: payment authorized after the timeout"}'), []);
+  assert.deepEqual(leaks('"role":"user" dev-05-r1', { username: 'user' }), []);
+  const args = JSON.stringify({ email: 'zara.khan', phone: '43210' });
+  assert.deepEqual(knownValues([{ type: 'call_intent', arguments: args }]), []);
+  assert.deepEqual(knownValues([{ type: 'call_intent', arguments: JSON.stringify({ email: 'Zara@Shop.in', phone: '+91 98765 43210' }) }]),
+    ['+91 98765 43210', 'Zara@Shop.in']);
 });
 
 test('an email or phone in any string is masked: result text, reasoning, content, tool arguments, an event field', t => {
@@ -103,10 +113,10 @@ const LEAKS = [
   ['a home path', 'home_path', e => { at(e, 'proposal').note = 'see /home/merchant/logs'; }],
   ['the username', 'username', e => { at(e, 'proposal').note = `exported by ${USER}`; }],
   ['the provider key', 'provider_key', e => { at(e, 'proposal').note = 'key nb-test-secret-0123456789'; }],
-  // A known phone written 3-3-4 escapes the phone shape; the known-value layer still finds it.
+  // A known phone written in pairs escapes the phone shape; the known-value layer still finds it.
   ['a known phone in another format', 'known_value', e => {
     const { phone } = e.find(x => x.type === 'op_intent' && x.before?.customer).before.customer;
-    at(e, 'proposal').note = `${phone.slice(0, 3)}-${phone.slice(3, 6)}-${phone.slice(6)}`;
+    at(e, 'proposal').note = phone.match(/../g).join(' ');
   }],
 ];
 
@@ -127,6 +137,8 @@ test('a refusal writes neither the masked copies nor the manifest', t => {
   const dir = batchWith(t, e => { at(e, 'proposal').contact = 9876543210; }), out = tempDir(t);
   assert.throws(() => main(['fixture', '--from', dir, '--out', join(out, 'masked'), '--manifest', join(out, 'm.json')]), /export_refused/);
   assert.ok(!existsSync(join(out, 'masked')) && !existsSync(join(out, 'm.json')));
+  assert.throws(() => main(['other', '--from', fixtures, '--out', join(out, 'masked'), '--manifest', join(out, 'm.json')]),
+    /export_refused: the logs belong to batch fixture, not other/);
 });
 
 test('logs that cannot be masked safely are refused: a broken chain, no simulated banner, a held-out case, a mixed batch', t => {
@@ -138,6 +150,7 @@ test('logs that cannot be masked safely are refused: a broken chain, no simulate
     [e => { e[0].case_id = 'held-01'; }, /not a development case/],
     [e => { e[0].batch = 'other'; }, /batch other, not fixture|batch fixture, not other/],
     [e => { e[0].run_id = 'dev-05-r2-fc795570e890'; }, /run id is not a unique plain name/],
+    [e => { e[0].batch = '..'; }, /batch is not a plain name/],
   ]) assert.throws(() => exportBatch(batchWith(t, change), { username: USER }), reason);
 });
 
