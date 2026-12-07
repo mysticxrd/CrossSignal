@@ -4,8 +4,7 @@
 // replay page shows). A recording that no longer matches its proof is reported, never quietly re-stamped.
 // Usage: node scripts/stamp-replays.mjs             stamp every recording that has no proof
 //        node scripts/stamp-replays.mjs --upgrade   add Bitcoin attestations to proofs the calendars have committed
-import { randomBytes } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requireThat } from '../db/benchmark/contracts.mjs';
@@ -18,7 +17,7 @@ const summary = existsSync(SUMMARY) ? JSON.parse(readFileSync(SUMMARY, 'utf8')) 
 const save = () => writeFileSync(SUMMARY, json(Object.fromEntries(Object.entries(summary).sort())));
 
 async function stamp(runId, digest) {
-  const { proof, calendars } = await stampDigest(digest, { nonce: randomBytes(16), warn: line => console.warn(`${runId}: ${line}`) })
+  const { proof, calendars } = await stampDigest(digest, { warn: line => console.warn(`${runId}: ${line}`) })
     .catch(error => { throw new Error(`${runId}: ${error.message}`); });
   writeFileSync(join(dir, `${runId}.json.ots`), proof, { flag: 'wx' });
   summary[runId] = { sha256: digest.toString('hex'), submittedAtUtc: new Date().toISOString(), calendars, bitcoin: null };
@@ -29,7 +28,8 @@ async function stamp(runId, digest) {
 async function upgrade(runId, proofFile) {
   const { proof, bitcoin } = await upgradeProof(readFileSync(proofFile), { warn: line => console.warn(`${runId}: ${line}`),
     log: line => console.log(`${runId}: ${line}`) }).catch(error => { throw new Error(`${runId}: ${error.message}`); });
-  if (proof) writeFileSync(proofFile, proof);
+  // The nonce lives only in the proof, so the new bytes replace it in one rename, never a torn rewrite.
+  if (proof) { writeFileSync(`${proofFile}.partial`, proof); renameSync(`${proofFile}.partial`, proofFile); }
   if (bitcoin) {
     summary[runId] = { ...summary[runId], bitcoin };
     save();

@@ -74,7 +74,33 @@ test('a manifest edited after stamping is refused by --stamp, --upgrade, --check
   await run('--stamp');
   writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('"no_action"', '"proposed"'));
   for (const flag of ['--stamp', '--upgrade', '--check']) await assert.rejects(run(flag), /changed after it was stamped/, flag);
-  await assert.rejects(main(['fixture', '--from', fixtures, '--out', join(proof, '..', 'masked'), '--manifest', manifest]), /already holds a different manifest/);
+  await assert.rejects(main(['fixture', '--from', fixtures, '--out', join(proof, '..', 'masked'), '--manifest', manifest]), /changed after it was stamped/);
+  // A manifest deleted beside its proof is not quietly rewritten either: the fresh export must be what was stamped.
+  writeFileSync(proof, writeOts(Buffer.alloc(32, 1), leaf({ kind: 'bitcoin', height: 1 })));
+  rmSync(manifest);
+  await assert.rejects(main(['fixture', '--from', fixtures, '--out', join(proof, '..', 'masked2'), '--manifest', manifest]), /changed after it was stamped/);
+});
+
+test('--stamp refuses a manifest that is not a fresh export of its logs, before any calendar is asked', async t => {
+  const { manifest, proof, run } = setup(t), net = network();
+  writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('"no_action"', '"proposed"'));
+  await assert.rejects(run('--stamp', net), /differs from a fresh export/);
+  assert.equal(net.sent.length, 0);
+  assert.ok(!existsSync(proof));
+});
+
+test('one pool sending the same calendar twice counts once, so no proof is written', async t => {
+  const { proof, run } = setup(t), net = network();
+  const fetchImpl = (url, init) => url.startsWith('https://b.pool') ? net.fetchImpl('https://a.pool.opentimestamps.org/digest', init) : net.fetchImpl(url, init);
+  await assert.rejects(run('--stamp', { fetchImpl }), /1 calendars answered, 2 needed/);
+  assert.ok(!existsSync(proof));
+});
+
+test('a calendar that is down does not cost the Bitcoin path another calendar sent', async t => {
+  const { proof, run } = setup(t), net = network();
+  await run('--stamp');
+  const fetchImpl = (url, init) => url.startsWith(`${calendar('bob')}/timestamp/`) ? Promise.resolve(new Response('busy', { status: 503 })) : net.fetchImpl(url, init);
+  assert.deepEqual(await run('--upgrade', { fetchImpl }), [`${proof}: in Bitcoin block ${HEIGHT}, mined 2026-12-04T16:00:00.000Z`]);
 });
 
 test('--upgrade adds the Bitcoin block once its merkle root matches, and refuses a proof that does not reach it', async t => {
