@@ -201,9 +201,9 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
 // when no attempt counts.
 async function runOne({ run, folder, controlsDir, harness, batch, card, system, fetchFor, apiKey, admission, caps, onJournaled }) {
   const { world, key, rebuild } = run.case, sims = [];
-  let sim = null;
+  let sim = null, clock = null;
   const open = attempt => {
-    const clock = openCaseClock({ world, now: key.now });
+    clock = openCaseClock({ world, now: key.now });
     const id = attempt === 1 ? run.run_id : restartId(run.run_id);
     sim = openSimulator({ world, journal: join(folder, `${id}.sim.jsonl`), clock: clock.now, rebuild, onJournaled });
     sims.push(sim);
@@ -215,7 +215,7 @@ async function runOne({ run, folder, controlsDir, harness, batch, card, system, 
     const out = await runCase({ admission, dir: folder, runId: run.run_id, header, open, restart: run.restart ?? null, card, key: apiKey, caps });
     if (out.log) {
       const fields = { calls: out.result.calls, turns: out.result.turns, spent_micros: out.result.spent_micros };
-      await finishProposed({ out, sim, world, key, controlsFor: logged => fileControls(controlsDir, logged), fields });
+      await finishProposed({ out, sim, clock, world, key, controlsFor: logged => fileControls(controlsDir, logged), fields });
     }
     if (out.outcome !== 'scored') return out.outcome;
     return verifyChain(readFileSync(out.runs.at(-1).path, 'utf8')).events.at(-1).status;

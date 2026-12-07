@@ -252,6 +252,10 @@ _Avoid_: verification failure, drift, inconsistency
 The stretch of case clock after execution, or after a wait's re-check, during which code compares store revenue with its normal rhythm, leaving the sale week out.
 _Avoid_: monitoring, observation period, soak
 
+**Watch window**:
+One of the watch's two 24 h stretches, whose store revenue is compared with the same hours of up to 3 earlier weeks that miss the sale week.
+_Avoid_: watch period, check window
+
 **Verification stamp**:
 The line that ends every run log, giving one result per meaning of verified (landed, fixed, realised), with "not run" and its reason where a meaning doesn't apply.
 _Avoid_: verification status, badge

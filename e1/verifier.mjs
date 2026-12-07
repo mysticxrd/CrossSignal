@@ -240,11 +240,17 @@ export async function verifyLanded({ events, before, backend, oracle = null }) {
   return result(verdict, { now: after.now, landed_ops: landed.length, refused_ops: refused.length, resolved, pre_existing: preExisting, mismatch });
 }
 
-// Ends a proposed run after its execution (section 6 decision 1): the verification, the stamp and `closed`. A
-// landed mismatch is the status `verification_mismatch`; fixed and realised stay not run until the watch (ticket 22).
-export function closeVerified(log, verification, fields = {}) {
+// Ends a proposed run after its execution (section 6 decision 1): the verification, the watch's windows, the stamp
+// and `closed`. A landed mismatch is the status `verification_mismatch`, with fixed and realised not run. `watch` is
+// watchResult's answer (e1/watch.mjs, ticket 22a): its windows become `watch_window` events and its verdict the
+// stamp's fixed. Without one, fixed is not run: under the landed tier's own reason when that is not run, else
+// `not_run(proposed)`. Realised stays not run until ticket 22b.
+export function closeVerified(log, verification, fields = {}, watch = null) {
   const status = verification.landed === 'mismatch' ? 'verification_mismatch' : 'proposed';
+  requireThat(!watch || status === 'proposed', 'verifier: a run whose operations did not land as verified is never watched');
   log.append('verification', verification);
-  log.append('stamp', { status, landed: verification.landed, fixed: `not_run(${status})`, realised: `not_run(${status})` });
+  for (const w of watch?.windows ?? []) log.append('watch_window', w);
+  const fixed = watch ? watch.fixed : status === 'proposed' && verification.landed.startsWith('not_run(') ? verification.landed : `not_run(${status})`;
+  log.append('stamp', { status, landed: verification.landed, fixed, realised: `not_run(${status})` });
   return log.close(status, fields);
 }

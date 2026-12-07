@@ -26,16 +26,16 @@ const system = name => `No model: the turns are code, the ${name} policy (e1/che
 // counts. A proposed run is closed by finishProposed (e1/finish.mjs), as a batch's is, with no stop or switch.
 // Each call writes into a fresh folder under `dir`, so a policy runs on a case again without meeting its last run.
 // `rebuild(fix)` builds the case again with a fix, which a config effect needs (openSimulator). `caps` replaces the
-// loop's caps, for tests only.
-export async function codeRun({ name, policy, id, world, key, rebuild, dir: parent, caps = LOOP_CAPS }) {
+// loop's caps, and `controlsFor` the stop and switch an execution reads (none by default), for tests only.
+export async function codeRun({ name, policy, id, world, key, rebuild, dir: parent, caps = LOOP_CAPS, controlsFor = () => NO_CONTROLS }) {
   requireThat(typeof rebuild === 'function', 'code run: `rebuild` is required, or a config effect could not land');
   const runId = `${name}-${id}`, card = codeCard(name), dir = mkdtempSync(join(parent, `${runId}-`));
   const budget = new OrderBudget(join(dir, `${runId}.budget.sqlite`), 0);
   const sims = [];
   try {
-    let sim = null;
+    let sim = null, clock = null;
     const open = attempt => {
-      const clock = openCaseClock({ world, now: key.now });
+      clock = openCaseClock({ world, now: key.now });
       sim = openSimulator({ world, journal: join(dir, `${runId}-${attempt}.sim.jsonl`), clock: clock.now, rebuild });
       sims.push(sim);
       return { toolset: TOOLSET, clock, backend: sim.backend, stateHash: sim.stateHash, system: system(name),
@@ -49,7 +49,7 @@ export async function codeRun({ name, policy, id, world, key, rebuild, dir: pare
     const events = () => verifyChain(readFileSync(path, 'utf8')).events;
     if (out.log) {
       const fields = { calls: out.result.calls, turns: out.result.turns, spent_micros: out.result.spent_micros };
-      out.execution = await finishProposed({ out, sim, world, key, controlsFor: () => NO_CONTROLS, fields });
+      out.execution = await finishProposed({ out, sim, clock, world, key, controlsFor, fields });
     }
     const logged = path && events();
     const verdict = logged && await grade({ events: logged, key, world });
