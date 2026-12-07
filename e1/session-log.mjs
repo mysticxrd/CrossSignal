@@ -12,6 +12,7 @@ import { ZERO, verifyChain } from './run-log.mjs';
 
 export const SESSION_EVENTS = new Set([
   'header', 'clock_advance', 'trigger', 'dip_opened', 'run_started', 'run_closed', 'notice', 'dip_closed', 'dip_rearmed',
+  'recheck_set', 'recheck', 'watch_started', 'watch_stamp',
 ]);
 
 // Plain JSON only, so the reader rebuilds these exact values: a value JSON would drop or change (undefined, NaN, a

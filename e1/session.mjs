@@ -6,6 +6,11 @@
 // when the trailing 24 h is back within the re-arm margin. An advance stops at the first hour where one of these is
 // due (`stop-at-event`), so every line is written at the hour it happened.
 //
+// Ticket 27b: a proposal with no effects closes its run at once. No cause is told quietly and watched; a wait is told
+// quietly and sets a re-check, where code measures the trigger again: a fresh run if it still crosses, else the watch
+// from recheck_at. The watch's stamp closes the dip quietly (resolved, uncertain) or starts a fresh run (reopened),
+// up to RUN_CAP investigations a dip.
+//
 // Everything the session knows is in its log: `sessionState` rebuilds the open dip, the clock and the counts from
 // the events alone, so a session reopened on its log carries on where it stood. The global batch lock (`batch-lock`)
 // makes it the only writer, and keeps a batch from running beside it, so admission's count of runs in flight stays
@@ -15,9 +20,13 @@ import { join } from 'node:path';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { NAME, takeBatchLock } from './batch.mjs';
 import { openCaseClock } from './clock.mjs';
+import { NO_CONTROLS } from './controls.mjs';
+import { finishProposed } from './finish.mjs';
 import { dipFigures, notice } from './notices.mjs';
 import { sha256, verifyChain } from './run-log.mjs';
 import { openSessionLog } from './session-log.mjs';
+import { requireWatch } from './session-watch.mjs';
+import { openSimulator } from './simulator.mjs';
 import { measure, triggerRecord } from './trigger.mjs';
 import { possibleNows } from './world.mjs';
 
@@ -28,18 +37,34 @@ export const ADVANCES = Object.freeze({ '1h': HOUR, '6h': 6 * HOUR });
 
 // The session as its events leave it: the case clock's reading, whether the store is armed, the open dip (null when
 // none), how many dips have opened, a trigger written at the current hour whose dip has not opened yet (null when
-// none), and the investigation started but not closed (null when none). A dip remembers its last investigation and
-// the run whose failure notice it already holds.
+// none), and the investigation started but not closed (null when none). A dip holds its last investigation and what
+// was written after it (`done`), its re-check timer and the re-check's answer, its watch and the watch's stamp, and
+// the reason it closes once a notice has said so (`closing`).
 export function sessionState(events) {
   const s = { now: events[0].start, armed: true, dip: null, dips: 0, trigger: null, inFlight: null };
   for (const e of events.slice(1)) {
     s.now = e.type === 'clock_advance' ? e.to : e.at;
+    const dip = s.dip, after = e.run_id !== undefined && e.run_id === dip?.last?.run_id;
     if (e.type === 'trigger') s.trigger = { at: e.at, record: e.record };
     else if (e.type === 'dip_opened') {
-      Object.assign(s, { armed: false, dips: e.dip, dip: { n: e.dip, opened_at: e.at, record: s.trigger.record, investigations: 0, last: null, noticed: null }, trigger: null });
-    } else if (e.type === 'run_started') { s.dip.investigations = e.n; s.inFlight = e.run_id; }
-    else if (e.type === 'run_closed') { s.inFlight = null; s.dip.last = { run_id: e.run_id, outcome: e.outcome, status: e.status }; }
-    else if (e.type === 'notice' && e.template === 'failed') s.dip.noticed = e.run_id;
+      s.dip = { n: e.dip, opened_at: e.at, record: s.trigger.record, investigations: 0, last: null, recheck: null, rechecked: null, watch: null, stamp: null, closing: null };
+      Object.assign(s, { armed: false, dips: e.dip, trigger: null });
+    } else if (e.type === 'run_started') {
+      Object.assign(dip, { investigations: e.n, rechecked: null, stamp: null });
+      s.inFlight = e.run_id;
+    }
+    else if (e.type === 'run_closed') {
+      s.inFlight = null;
+      dip.last = { run_id: e.run_id, at: e.at, outcome: e.outcome, status: e.status, effects: e.effects, recheck_at: e.recheck_at, done: [] };
+    } else if (e.type === 'notice') {
+      if (after) dip.last.done.push(e.template);
+      if (e.closes) dip.closing = e.closes;
+    } else if (e.type === 'recheck_set') { dip.recheck = { at: e.recheck_at }; if (after) dip.last.done.push(e.type); }
+    else if (e.type === 'recheck') Object.assign(dip, { recheck: null, rechecked: { at: e.at, crosses: e.crosses } });
+    else if (e.type === 'watch_started') {
+      Object.assign(dip, { watch: { from: e.from, due: e.due }, rechecked: null });
+      if (after) dip.last.done.push(e.type);
+    } else if (e.type === 'watch_stamp') Object.assign(dip, { watch: null, stamp: { from: e.from, fixed: e.fixed, reason: e.reason } });
     else if (e.type === 'dip_closed') s.dip = null;
     else if (e.type === 'dip_rearmed') s.armed = true;
   }
@@ -59,23 +84,31 @@ function runClock(clock, days) {
   } });
 }
 
+// What a proposal with no effects owes, in order (ticket 27b): no cause is told quietly and watched from the hour its
+// run closed; a wait is told quietly and sets its re-check timer.
+const OWED = { no_cause: ['no_cause', 'watch_started'], wait: ['wait', 'recheck_set'] };
+
 // Opens session `sessionId` in `dir` on `world`, starting at `start`, one of the world's possible "now"s.
-// `investigate({ runId, dip, record, clock, dir })` runs one investigation on a run clock over this session's and
-// returns runCase's `{ outcome, result, runs, log }`; `lockPath` is the global batch lock. A session already in `dir`
-// is reopened on its log, which must name the same world and start, and finishes any step its log left half done
-// before its clock moves again.
-export function openSession({ dir, sessionId, world, start, lockPath, investigate }) {
+// `investigate({ runId, dip, record, clock, dir, sim, world })` runs one investigation on a run clock over this
+// session's, against the session's one simulator (`one-world`; `rebuild` builds the world again with a fix), and
+// returns runCase's `{ outcome, result, runs, log }`. `watch` is a session watch (e1/session-watch.mjs); `lockPath` is
+// the global batch lock. A session already in `dir` is reopened on its log, which must name the same world, start
+// and watch, and finishes any step its log left half done before its clock moves again.
+export function openSession({ dir, sessionId, world, start, lockPath, investigate, watch, rebuild }) {
   requireThat(NAME.test(sessionId), `session: bad session id ${sessionId}`);
   requireThat(typeof investigate === 'function', 'session: `investigate` is required');
+  requireWatch(watch);
   // One clock until the world's last record (`shared-clock`), so a run late in the session still has its days. It
   // opens before the log, so a bad `start` leaves no header behind.
   const nows = possibleNows(world), days = world.version.future_days;
   const clock = openCaseClock({ world, now: start, horizon: nows.at(-1) + days * DAY });
   const release = once(takeBatchLock(lockPath));
-  let log;
+  let log, sim;
   try {
     mkdirSync(join(dir, 'runs'), { recursive: true });
-    const header = { session_id: sessionId, world_version: world.version.id, world_hash: world.hash, start, run_cap: RUN_CAP };
+    // The simulator reads the clock only when it writes, so it opens before the log: a world it refuses leaves no header.
+    sim = openSimulator({ world, journal: join(dir, 'world.sim.jsonl'), clock: clock.now, rebuild });
+    const header = { session_id: sessionId, world_version: world.version.id, world_hash: world.hash, start, run_cap: RUN_CAP, watch: watch.name };
     const opened = openSessionLog(join(dir, 'session.jsonl'), header);
     log = opened.log;
     const events = opened.events;
@@ -87,42 +120,89 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
     const openRuns = new Map();
     const write = (type, fields) => { const event = log.append(type, { at: clock.now(), ...fields }); events.push(event); return event; };
 
-    // Whether something is due at hour `h` with no dip open: a crossing (only at an hour that can be a case's "now",
-    // where a run can start) when armed, a re-arm when not.
-    const due = (s, h) => s.dip === null && (s.armed ? canStart.has(h) && measure(world, h).crosses : measure(world, h).rearmed);
+    // A re-check or a watch's end is reached at its hour, or at the clock's end if it falls later: a re-check there
+    // measures the last hour, and a watch stamped there is told it has too few days (`insufficient_future`).
+    const reached = (at, h) => h >= Math.min(at, clock.horizon);
+    // Whether something is due at hour `h`: with a dip open, its re-check or the end of its watch; with none, a
+    // crossing (only at an hour that can be a case's "now", where a run can start) when armed, a re-arm when not.
+    const due = (s, h) => (s.dip ? (s.dip.recheck !== null && reached(s.dip.recheck.at, h)) || (s.dip.watch !== null && reached(s.dip.watch.due, h))
+      : s.armed ? canStart.has(h) && measure(world, h).crosses : measure(world, h).rearmed);
 
     // One investigation of the open dip, from `run_started` (on disk before the run exists) to `run_closed`, which
-    // binds each run log's head as the investigation left it into the session's chain.
+    // binds each run log's head as the investigation left it into the session's chain. A proposal with no effects
+    // needs no approval (section 5 decision 1): it is decided by the fixed rule, verified and closed before
+    // `run_closed`, and its watch is the session's, not the run's.
     const investigateDip = async s => {
-      const n = s.dip.investigations + 1, runId = `${sessionId}-d${s.dip.n}-i${n}`;
+      const n = s.dip.investigations + 1, runId = `${sessionId}-d${s.dip.n}-i${n}`, run = runClock(clock, days);
       write('run_started', { dip: s.dip.n, run_id: runId, n });
-      const out = await investigate({ runId, dip: s.dip.n, record: s.dip.record, clock: runClock(clock, days), dir: join(dir, 'runs') });
-      if (out.log) openRuns.set(runId, out.log);
+      const out = await investigate({ runId, dip: s.dip.n, record: s.dip.record, clock: run, dir: join(dir, 'runs'), sim, world });
+      const proposal = out.result?.status === 'proposed' ? out.result.proposal : null;
+      if (proposal?.effects.length === 0) {
+        const fields = { calls: out.result.calls, turns: out.result.turns, spent_micros: out.result.spent_micros };
+        await finishProposed({ out, sim, clock: run, world, key: null, gapPaise: s.dip.record.gap_paise, controlsFor: () => NO_CONTROLS, fields, watch: false });
+      } else if (out.log) openRuns.set(runId, out.log);
       write('run_closed', { dip: s.dip.n, run_id: runId, outcome: out.outcome, status: out.result?.status ?? null,
+        effects: proposal ? proposal.effects.length : null, recheck_at: proposal ? proposal.recheck_at : null,
         runs: out.runs.map(r => ({ run_id: r.run_id, status: r.status, head: headOf(r.path) })) });
     };
+
+    // A fresh investigation of the open dip after a re-check that still crosses or a reopened watch, unless the dip
+    // has had RUN_CAP already (`cap-is-failure`) or no run can start at this hour (`late-fails`): then the failure
+    // notice, and the dip closes `run_cap` or `failed`.
+    const fresh = async s => {
+      const late = !canStart.has(s.now);
+      if (s.dip.investigations < RUN_CAP && !late) return investigateDip(s);
+      const reason = late ? 'past_last_now' : 'run_cap';
+      tell(s.dip, 'failed', { outcome: null, reason, runs: s.dip.investigations }, late ? 'failed' : 'run_cap');
+    };
+    const tell = (dip, template, figures, closes = null) => write('notice', { dip: dip.n, run_id: dip.last.run_id,
+      ...(closes && { closes }), ...notice(template, { ...dipFigures(dip.record), ...figures }) });
 
     // Takes the one step the log owes at the hour the clock stands at, and answers whether it took one. Each step
     // is decided from the log alone, so a session killed between two lines takes the same step when reopened.
     const step = async () => {
       const s = state(), dip = s.dip;
       requireThat(s.inFlight === null, `session: investigation ${s.inFlight} was left open`);
-      if (dip && dip.investigations === 0) { await investigateDip(s); return true; }
-      // runCase returns `proposed` only for a scored case; 27b and 27c take a proposal further, so until then a
-      // proposed run leaves its dip open. Any other end is the urgent failure notice (the dip, why the investigation
-      // couldn't finish, what to check by hand), then the dip closes `failed`.
-      if (dip && dip.last.status !== 'proposed') {
-        const { run_id: runId, outcome, status } = dip.last;
-        if (dip.noticed !== runId) {
-          write('notice', { dip: dip.n, run_id: runId, ...notice('failed', { ...dipFigures(dip.record), outcome, reason: outcome === 'not_admitted' ? outcome : status }) });
-        } else write('dip_closed', { dip: dip.n, reason: 'failed' });
+      if (!dip) {
+        if (s.trigger?.at === s.now) { write('dip_opened', { dip: s.dips + 1 }); return true; }
+        if (!due(s, s.now)) return false;
+        if (!s.armed) { write('dip_rearmed', {}); return true; }
+        const bytes = triggerRecord(world, s.now);
+        write('trigger', { record: JSON.parse(bytes), record_sha256: sha256(bytes) });
         return true;
       }
-      if (s.trigger?.at === s.now) { write('dip_opened', { dip: s.dips + 1 }); return true; }
-      if (!due(s, s.now)) return false;
-      if (!s.armed) { write('dip_rearmed', {}); return true; }
-      const bytes = triggerRecord(world, s.now);
-      write('trigger', { record: JSON.parse(bytes), record_sha256: sha256(bytes) });
+      if (dip.closing) { write('dip_closed', { dip: dip.n, reason: dip.closing }); return true; }
+      if (dip.investigations === 0) { await investigateDip(s); return true; }
+      const last = dip.last;
+      // runCase returns `proposed` only for a scored case. Any other end is the urgent failure notice (the dip, why
+      // the investigation couldn't finish, what to check by hand); the dip then closes `failed`.
+      if (last.status !== 'proposed') {
+        tell(dip, 'failed', { outcome: last.outcome, reason: last.outcome === 'not_admitted' ? last.outcome : last.status }, 'failed');
+        return true;
+      }
+      if (dip.stamp) {
+        // Reopened starts a fresh run at once, with no notice of its own; resolved or uncertain closes the dip quietly.
+        if (dip.stamp.fixed === 'reopened') await fresh(s);
+        else tell(dip, 'watch_closed', { watch_from: dip.stamp.from, fixed: dip.stamp.fixed, reason: dip.stamp.reason }, 'watch');
+        return true;
+      }
+      if (dip.rechecked) {
+        // `persist-crosses`: a fresh run only if the trigger still crosses at the re-check; else the watch from recheck_at.
+        if (dip.rechecked.crosses) await fresh(s);
+        else write('watch_started', { dip: dip.n, run_id: last.run_id, from: dip.rechecked.at, due: watch.dueAt(dip.rechecked.at) });
+        return true;
+      }
+      // A fix (effects) waits for the merchant: ticket 27c.
+      const owed = last.effects === 0 && OWED[last.recheck_at === null ? 'no_cause' : 'wait'].find(x => !last.done.includes(x));
+      if (owed === 'no_cause') tell(dip, 'no_cause', { watch_from: last.at });
+      else if (owed === 'watch_started') write('watch_started', { dip: dip.n, run_id: last.run_id, from: last.at, due: watch.dueAt(last.at) });
+      else if (owed === 'wait') tell(dip, 'wait', { recheck_at: last.recheck_at });
+      else if (owed === 'recheck_set') write('recheck_set', { dip: dip.n, run_id: last.run_id, recheck_at: last.recheck_at });
+      else if (dip.recheck && reached(dip.recheck.at, s.now)) write('recheck', { dip: dip.n, recheck_at: dip.recheck.at, crosses: measure(world, s.now).crosses });
+      else if (dip.watch && reached(dip.watch.due, s.now)) {
+        const { fixed, reason, windows } = await watch.stamp({ from: dip.watch.from, now: s.now, horizon: clock.horizon, backend: sim.backend, calendar: world.calendar });
+        write('watch_stamp', { dip: dip.n, from: dip.watch.from, fixed, reason, windows });
+      } else return false;
       return true;
     };
     const settle = async () => { let took = false; while (await step()) took = true; return took; };
@@ -153,10 +233,11 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
         return line;
       },
       // A proposed run's log stays open (its approval comes in 27c) and keeps its lock until this process ends.
-      close() { log.close(); release(); },
+      close: once(() => { try { log.close(); sim.close(); } finally { release(); } }),
     };
   } catch (error) {
     log?.close();
+    sim?.close();
     release();
     throw error;
   }
