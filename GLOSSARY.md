@@ -463,6 +463,9 @@ _Avoid_: cost per success, cost per win
 Any message to the merchant, urgent when they have something to decide or do and quiet when a question has been answered; a trigger alone sends none.
 _Avoid_: alert, notification, customer update
 
+**Masked customer outbox**:
+The simulated customer updates recorded by a session, labelled by order number and template.
+
 **Re-check**:
 The moment a wait proposal names, when code looks at the trigger again and starts a fresh run only if the dip is still there.
 _Avoid_: follow-up run, poll

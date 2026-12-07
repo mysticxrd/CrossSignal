@@ -10,9 +10,9 @@ renders what this writes.
    (`shared-clock`), running to the world's last record rather than 7 days after `start` (`world-end-clock`:
    `openCaseClock` takes an optional later horizon; a run's own clock is unchanged), and, from 27b, one simulator
    journal (`one-world`).
-2. `advance('1h' | '6h' | 'next_event')` is the only control that moves the clock. It stops at the first hour where
-   something is due (`stop-at-event`): a crossing that opens a dip, a re-arm, a re-check timer, a watch end, 6 h
-   before expiry or an expiry. One `clock_advance { at, to, by }` line.
+2. `advance('1h' | '6h' | 'next_event')` is the only control that moves the clock. It stops at the first due event (`stop-at-event`): a crossing that opens a dip, a re-arm, a re-check timer, a watch end, 6 h
+   before expiry or an expiry. One `clock_advance { at, to, by }` line. Approval timers use the exact case-clock second while crossings
+   and re-arms stay on store hours (`exact-deadlines`).
 3. At that hour: an armed store with no open dip whose trigger crosses gets `trigger` (the trigger record) and
    `dip_opened`, and an investigation starts; crossings inside an open dip do nothing; a closed dip whose trailing
    24 h is back within 10% gets `dip_rearmed`.
@@ -25,8 +25,13 @@ renders what this writes.
 6. The merchant approves (execute, verify; completed sends nothing, partially applied or `mismatch` is urgent, and
    the watch runs either way, `watch-unlanded`) or rejects (closes `rejected`). Code's own no for expiry closes
    `expired` (`code-lapse`); any other code no sends the failure notice and closes `failed` (`blocked-fails`).
+   If an operation's reply is lost and the store cannot confirm it, the run closes crashed with the open intent.
+   The session sends the urgent notice and watches without retrying the operation.
+   The session writes the price once in the run log and requires the same priced hash on a merchant decision (`price-once`).
+   `fix_finished` binds the final run-log head, with the decision and verification, at a session cursor.
 7. Timers: 6 h before expiry (urgent, skipped when the proposal lives under 6 h); expiry (urgent, closes
-   `expired`; born expired at once); re-check (a fresh run if the trigger still crosses, `persist-crosses`, else the
+   `expired`; born expired at once). If the clock ends before the expiry, code declines with `clock_ended` and sends
+   the failure notice (`horizon-decision`). Re-check (a fresh run if the trigger still crosses, `persist-crosses`, else the
    watch from `recheck_at`); watch end (`SessionWatch.stamp`: resolved or uncertain is quiet and closes `watch`;
    reopened starts a fresh run with no notice).
 8. A 4th investigation, or one that would start after the world's last possible "now" (`late-fails`), sends the
@@ -42,7 +47,8 @@ partially applied or mismatch. Quiet when a question is answered: no cause, wait
 execution completed, reopened. Every notice line stores its template, figures from records and rendered text
 (`store-text`), with `channel: simulated_inbox`, `sent: false`, `planned: whatsapp`: nothing is ever sent. Notices
 live only in the session log (`runlog-notice` would also copy them into the run log). Customer updates appear in a
-masked outbox derived from run logs, "customer of order #N" (`mask-order`).
+masked outbox derived from run logs, "customer of order #N" (`mask-order`). The outbox reads landed or reconciled notify operations at the finished run's cursor and omits
+operations contradicted by verification.
 
 ## The watch seam
 

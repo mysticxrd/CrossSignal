@@ -89,7 +89,7 @@ const nonceOf = (runId, head) => sha256(`approval|${runId}|${head}`);
 const LOG_FIELDS = new Set(['type', 'seq', 'prev']);
 const withoutLogFields = event => Object.fromEntries(Object.entries(event).filter(([key]) => !LOG_FIELDS.has(key)));
 
-// Writes `priced_proposal`, then the decision on it, and returns the decision event's fields. `header` is the run
+// Writes or reuses `priced_proposal`, then the decision on it, and returns the decision event's fields. `header` is the run
 // log's header; `stateHash` is the simulator's world-state hash, recorded and never checked (section 5 decision 2).
 // `by` is { provenance: 'person' | 'fixed_rule', approver, approved, confirmed, reason }: a yes confirms the
 // escalations in `confirmed`, a no keeps an optional reason. Code turns a yes into a no, with its reason, when the
@@ -99,21 +99,24 @@ const withoutLogFields = event => Object.fromEntries(Object.entries(event).filte
 // `switch_unreadable` (section 5 decision 9). The merchant's stop on this run blocks it too, as `stop_on`, or
 // `stop_unreadable`: a yes given while the stop is on would be spent by the executor's halt before its first
 // operation, with nothing run. Each reason names the control that failed. Every read happens before the first line
-// is written, so a failure leaves no priced proposal without its decision.
-export async function decide({ log, header, priced, backend, controls, stateHash = null, by }) {
-  requireThat(['person', 'fixed_rule'].includes(by.provenance), `approval: unknown provenance ${by.provenance}`);
+// is written in an eval. A session presents its already logged price while waiting for a person.
+export async function decide({ log, header, priced, backend, controls, stateHash = null, by, pricedEvent = null }) {
+  requireThat(['person', 'fixed_rule'].includes(by.provenance) || (by.provenance === 'code' && by.approved === false && pricedEvent), `approval: unknown provenance ${by.provenance}`);
   requireControls(controls);
-  const now = await backend.now(), targets = hash(await targetState(priced.proposal, backend));
+  const now = await backend.now(), targets = by.approved ? hash(await targetState(priced.proposal, backend)) : null;
   const confirmed = [...(by.confirmed ?? [])].sort(), world = stateHash ? stateHash() : null;
   const each = by.approved ? await readEach(controls) : { switch: false, stop: false };
   const blocked = !by.approved ? null : each.switch ? 'switch_on' : each.switch === null ? 'switch_unreadable'
     : each.stop ? 'stop_on' : each.stop === null ? 'stop_unreadable' : now >= priced.expiry ? 'expired' : targets !== priced.target_state_hash ? 'targets_changed'
     : !priced.escalations.every(x => confirmed.includes(x)) ? 'escalation_unconfirmed' : null;
-  const pricedEvent = log.append('priced_proposal', priced);
+  // Nothing yields between checking the logged price and writing its single decision.
+  if (pricedEvent) requireThat(pricedEvent.type === 'priced_proposal' && pricedEvent.seq === log.seq - 1
+    && hash(pricedEvent) === log.head && hash(withoutLogFields(pricedEvent)) === hash(priced), 'approval: price is not the current run-log entry');
+  const priceSeq = (pricedEvent ?? log.append('priced_proposal', priced)).seq;
   const fields = !by.approved ? { approved: false, provenance: by.provenance, reason: by.reason ?? null }
     : blocked ? { approved: false, provenance: 'code', reason: blocked }
       : { approved: true, approval: {
-        proposal_hash: priced.proposal_hash, priced_hash: hash(priced), priced_proposal: pricedEvent.seq, log_head: log.head,
+        proposal_hash: priced.proposal_hash, priced_hash: hash(priced), priced_proposal: priceSeq, log_head: log.head,
         run_id: header.run_id, case_id: header.case_id ?? null, world_version: header.world_version ?? null,
         harness_version: header.harness_version ?? null, policy_version: priced.policy_version,
         target_state_hash: priced.target_state_hash, world_state_hash: world, recipient_set_hash: priced.recipient_set_hash,

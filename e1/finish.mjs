@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { decide, fixedRule, pricedProposal } from './approval.mjs';
 import { execute } from './executor.mjs';
-import { verifyChain } from './run-log.mjs';
+import { closeNotRun, verifyChain } from './run-log.mjs';
 import { triggerRecord } from './trigger.mjs';
 import { closeVerified, keepSnapshot, snapshotWorld, verifyLanded } from './verifier.mjs';
 import { watchResult } from './watch.mjs';
@@ -28,20 +28,28 @@ export function gapAt(world, now) {
 // the clock moves 48 h on, which no read after it needs. A demo session (ticket 27b) passes `watch: false`, since its
 // clock moves by hand and it watches after the run closes, and `gapPaise`, its dip's gap, for `key`. The log is ours until closed: a throw while pricing,
 // deciding, executing, verifying or watching closes it crashed, as the crash closer would.
-export async function finishProposed({ out, sim, clock, world, key, controlsFor, fields, watch = true, gapPaise = null }) {
+export async function finishProposed({ out, sim, clock, world, key, controlsFor, fields, watch = true, gapPaise = null, prepared = null, by = null }) {
   const path = out.runs.at(-1).path;
   const events = () => verifyChain(readFileSync(path, 'utf8')).events;
   let closed = false, execution = null;
   try {
     const { backend, stateHash } = sim, { proposal } = out.result, header = events()[0], controls = controlsFor(header);
-    const priced = await pricedProposal(proposal, { backend, gapPaise: gapPaise ?? gapAt(world, key.now) });
-    const decision = await decide({ log: out.log, header, priced, backend, controls, stateHash, by: fixedRule(priced) });
+    const priced = prepared?.priced ?? await pricedProposal(proposal, { backend, gapPaise: gapPaise ?? gapAt(world, key.now) });
+    const decisionBy = prepared ? by : fixedRule(priced);
+    requireThat(decisionBy, 'finish: a pending proposal needs a decision');
+    const decision = await decide({ log: out.log, header, priced, backend, controls, stateHash, by: decisionBy, pricedEvent: prepared?.event });
     const before = decision.approved ? keepSnapshot(out.log, await snapshotWorld(backend, { stateHash }), events()) : null;
     if (decision.approved) execution = await execute({ log: out.log, events: events(), proposal, backend, controls });
+    // An interrupted session execution has an unresolved intent. A crashed log can retain that uncertainty.
+    if (prepared && execution?.status === 'interrupted') {
+      closed = true;
+      closeNotRun(out.log, 'crashed', fields);
+      return execution;
+    }
     const verification = await verifyLanded({ events: events(), before, backend, oracle: sim.stateOracle });
     // Nothing landed counts as "none to land" only when the approved proposal has no effects (no cause, or a wait):
     // a fix refused, or stopped before its first operation, never reached the store, and its fixed stays not run.
-    const noEffects = events().find(e => e.type === 'priced_proposal').proposal.effects.length === 0;
+    const noEffects = priced.proposal.effects.length === 0;
     const watched = watch && (verification.landed === 'verified' || (verification.landed === 'not_run(nothing_landed)' && noEffects))
       ? await watchResult({ backend, clock, events: events(), calendar: world.calendar }) : null;
     // From here the log closes through the verifier, so a throw inside it is never covered by a second stamp.
@@ -49,8 +57,7 @@ export async function finishProposed({ out, sim, clock, world, key, controlsFor,
     closeVerified(out.log, verification, fields, watched);
   } finally {
     if (!closed) {
-      out.log.append('stamp', { status: 'crashed', landed: 'not_run(crashed)', fixed: 'not_run(crashed)', realised: 'not_run(crashed)' });
-      out.log.close('crashed', fields);
+      closeNotRun(out.log, 'crashed', fields);
     }
   }
   return execution;

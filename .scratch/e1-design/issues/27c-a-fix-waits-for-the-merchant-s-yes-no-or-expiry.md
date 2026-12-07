@@ -6,7 +6,7 @@
 
 **Blocked by:** 27b: No cause, wait and the watch close a dip
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Lifecycle tests: closes `rejected`; closes `expired` at expiry and when born expired; the 6 h warning fires once, and not for a proposal born under 6 h; the run log's priced proposal hashes to the notice's.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] Lifecycle tests: closes `rejected`; closes `expired` at expiry and when born expired; the 6 h warning fires once, and not for a proposal born under 6 h; the run log's priced proposal hashes to the notice's.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
