@@ -26,9 +26,9 @@ test.after(() => rmSync(dir, { recursive: true, force: true }));
 const specOf = c => { const spec = { ...c.spec, rows }; delete spec.from; return spec; };
 const oracle = key => async function* run() { return yield [['propose', oracleProposal(key)]]; };
 // Runs `policy` on a case through the same runner as a batch, and returns its stamp and watch windows.
-async function watched({ name, policy, spec, key }) {
+async function watched({ name, policy, spec, key, controlsFor }) {
   const world = buildCase(spec);
-  const out = await codeRun({ name, policy, id: key.case_id, world, key, rebuild: fix => buildCase({ ...spec, fix }), dir });
+  const out = await codeRun({ name, policy, id: key.case_id, world, key, rebuild: fix => buildCase({ ...spec, fix }), dir, controlsFor });
   const events = verifyChain(readFileSync(out.path, 'utf8')).events;
   return { world, out, stamp: out.stamp, windows: events.filter(e => e.type === 'watch_window') };
 }
@@ -114,6 +114,18 @@ test('an approved fix whose operations were all refused is not watched', async (
   const c = committed.cases.find(x => x.key.cause === 'none');
   const { out, stamp, windows } = await watched({ name: 'always_670', policy: FLOORS.always_670, spec: specOf(c), key: c.key });
   assert.ok(out.execution.refusal, 'the update was refused');
+  assert.deepEqual([stamp.landed, stamp.fixed, windows.length], ['not_run(nothing_landed)', 'not_run(nothing_landed)', 0]);
+});
+
+// A stop that comes on after the approval and before the first operation: the executor writes a stop and no
+// intent, and the fix, which never reached the store, is not watched either.
+test('an approved fix stopped before its first operation is not watched', async () => {
+  const c = committed.cases.find(x => x.key.effects.length > 0);
+  let reads = 0;
+  const stopAfterApproval = () => ({ read: async () => ({ switch: false, stop: reads++ > 0 }) });
+  const { stamp, windows, out } = await watched({ name: 'oracle', policy: oracle(c.key), spec: specOf(c), key: c.key, controlsFor: stopAfterApproval });
+  const events = verifyChain(readFileSync(out.path, 'utf8')).events;
+  assert.deepEqual([events.filter(e => e.type === 'stop').length, events.filter(e => e.type === 'op_intent').length], [1, 0]);
   assert.deepEqual([stamp.landed, stamp.fixed, windows.length], ['not_run(nothing_landed)', 'not_run(nothing_landed)', 0]);
 });
 
