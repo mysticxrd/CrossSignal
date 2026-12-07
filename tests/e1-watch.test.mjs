@@ -108,6 +108,15 @@ test('a week before the store\'s first order is no baseline week', async () => {
   assert.deepEqual([stamp.fixed, watchVerdict(windows).reason], ['uncertain', 'no_clean_baseline']);
 });
 
+// A fix every operation of which was refused never reached the store: it is not watched (the #670 floor's plugin
+// update, refused on a case with no #670).
+test('an approved fix whose operations were all refused is not watched', async () => {
+  const c = committed.cases.find(x => x.key.cause === 'none');
+  const { out, stamp, windows } = await watched({ name: 'always_670', policy: FLOORS.always_670, spec: specOf(c), key: c.key });
+  assert.ok(out.execution.refusal, 'the update was refused');
+  assert.deepEqual([stamp.landed, stamp.fixed, windows.length], ['not_run(nothing_landed)', 'not_run(nothing_landed)', 0]);
+});
+
 // A wait whose re-check leaves under 48 h before the case's last day: the watch reads nothing and is uncertain.
 test('a watch that would run past the case\'s horizon is uncertain, with no window read', async () => {
   const c = committed.cases.find(x => x.key.cause === 'none');

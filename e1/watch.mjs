@@ -26,13 +26,15 @@ async function allOrders(backend) {
 }
 
 const paidIn = (orders, from, to) => orders.reduce((sum, o) => sum + (Number.isInteger(o.paid_at) && o.paid_at >= from && o.paid_at < to ? o.total_paise : 0), 0);
+// The store's first order (Infinity with none, so no week counts); a loop, since a spread of a large store overflows.
+export const firstOrderAt = orders => orders.reduce((min, o) => Math.min(min, o.created_at), Infinity);
 const inSale = (calendar, from, to) => calendar.some(c => c.kind === 'sale' && from < c.ends_at && to > c.starts_at);
 
 // One window's figures: its revenue and the earlier weeks its baseline averages. A week counts when its window misses
 // the sale week and starts at or after the store's first order (before it the store has no history, not a zero);
 // the latest WATCH.weeks such weeks are taken, and the weeks passed over for the sale are listed.
-export function windowFigures(orders, { window, from, to }, calendar) {
-  const first = Math.min(...orders.map(o => o.created_at)), weeks = [], skipped = [];
+export function windowFigures(orders, { window, from, to }, calendar, first = firstOrderAt(orders)) {
+  const weeks = [], skipped = [];
   for (let at = from - WEEK; at >= first && weeks.length < WATCH.weeks; at -= WEEK) {
     if (inSale(calendar, at, at + (to - from))) skipped.push(at);
     else weeks.push({ from: at, revenue_paise: paidIn(orders, at, at + (to - from)) });
@@ -73,6 +75,6 @@ export async function watchResult({ backend, clock, events, calendar }) {
   clock.advance(spans.at(-1).to - clock.now());
   const orders = await allOrders(backend);
   if (!orders) return { start, windows: [], fixed: 'not_run(unreadable)', reason: 'unreadable' };
-  const windows = spans.map(s => windowFigures(orders, s, calendar));
+  const first = firstOrderAt(orders), windows = spans.map(s => windowFigures(orders, s, calendar, first));
   return { start, windows, ...watchVerdict(windows) };
 }

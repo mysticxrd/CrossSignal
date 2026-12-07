@@ -24,7 +24,7 @@ export function gapAt(world, now) {
 // controls and the approval: `controlsFor(header)` gives the stop and the switch that approval and execution read
 // (ticket 20c), built inside the guard below, so a header the controls refuse closes the run too. `fields` go on the
 // `closed` line. Returns the executor's result, or null when nothing
-// was approved. A run whose operations landed as verified, or that had none to land, is then watched (ticket 22a):
+// was approved. A run whose operations landed as verified, or that announced none, is then watched (ticket 22a):
 // the clock moves 48 h on, which no read after it needs. The log is ours until closed: a throw while pricing,
 // deciding, executing, verifying or watching closes it crashed, as the crash closer would.
 export async function finishProposed({ out, sim, clock, world, key, controlsFor, fields }) {
@@ -38,7 +38,10 @@ export async function finishProposed({ out, sim, clock, world, key, controlsFor,
     const before = decision.approved ? keepSnapshot(out.log, await snapshotWorld(backend, { stateHash }), events()) : null;
     if (decision.approved) execution = await execute({ log: out.log, events: events(), proposal, backend, controls });
     const verification = await verifyLanded({ events: events(), before, backend, oracle: sim.stateOracle });
-    const watched = ['verified', 'not_run(nothing_landed)'].includes(verification.landed)
+    // Nothing landed counts as "none to land" only when no operation was announced: one refused or stopped is a fix
+    // that never reached the store, and its fixed stays not run.
+    const announced = events().some(e => e.type === 'op_intent');
+    const watched = verification.landed === 'verified' || (verification.landed === 'not_run(nothing_landed)' && !announced)
       ? await watchResult({ backend, clock, events: events(), calendar: world.calendar }) : null;
     // From here the log closes through the verifier, so a throw inside it is never covered by a second stamp.
     closed = true;
