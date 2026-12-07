@@ -19,7 +19,7 @@ export function main(argv) {
   if (positionals.length !== 1 || !/^[A-Za-z0-9._-]+$/.test(batch)) throw new Error('usage: npm run e1:export -- <batch> [--from dir] [--out dir] [--manifest file] [--check]');
   const result = exportBatch(resolve(values.from ?? join(root, 'outputs/e1-runlogs', batch)), {
     secrets: [process.env.NEBIUS_API_KEY, process.env.GEMINI_API_KEY], username: userInfo().username });
-  if (result.batch !== batch) throw new Error(`export_refused: the logs belong to batch ${result.batch}, not ${batch}`);
+  if (result.batch !== batch) throw new Error(`export_refused: the logs belong to another batch than ${batch}`);
   const manifestPath = resolve(values.manifest ?? join(root, 'reports/e1', `runlogs-${result.batch}.json`));
   if (values.check) {
     if (!existsSync(manifestPath) || readFileSync(manifestPath, 'utf8') !== result.manifest) throw new Error(`${manifestPath} differs from a fresh export`);

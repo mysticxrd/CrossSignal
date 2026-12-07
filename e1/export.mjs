@@ -14,7 +14,8 @@ export const MASK_VERSION = 1;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 // Indian mobiles, as the world writes them (e1/world.mjs customerFor) or grouped 5-5, 3-3-4 or 5-2-3, after +91 or a
 // trunk 0. No letter or digit may touch either end, so a 10-digit run inside a sha256 or an op key never matches.
-const PHONE = /(?<![0-9A-Za-z])(?:\+?91[ -]?|0)?(?:[6-9]\d{4}[ -]?\d{5}|[6-9]\d{2}[ -]\d{3}[ -]\d{4}|[6-9]\d{4}[ -]\d{2}[ -]\d{3})(?![0-9A-Za-z])/g;
+// A letter after a backslash is an escape (`\n` inside JSON-in-string results), so it counts as a boundary.
+const PHONE = /(?<!(?<!\\)[0-9A-Za-z])(?:\+?91[ -]?|0)?(?:[6-9]\d{4}[ -]?\d{5}|[6-9]\d{2}[ -]\d{3}[ -]\d{4}|[6-9]\d{4}[ -]\d{2}[ -]\d{3})(?![0-9A-Za-z])/g;
 const maskEmail = email => `${email[0]}•••••@${email.slice(email.indexOf('@') + 1)}`;
 const maskPhone = phone => {
   const digits = phone.replace(/\D/g, '');
@@ -40,7 +41,8 @@ const SHAPES = [
   ['authorization_header', /\\?"Authorization\\?"\s*:|\bAuthorization\\?["']?\s*:\s*\\?["']?(?:Bearer|Basic|Token)\b/g],
   ['jwt', /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g],
   ['windows_path', /(?<![A-Za-z0-9])[A-Za-z]:(?:\\\\|\\|\/)(?=[A-Za-z0-9._ -])/g],
-  ['home_path', /(?<![A-Za-z0-9])\/(?:Users|home|root)\//g],
+  // Any absolute POSIX path of two or more parts; in a URL a host, dot or slash sits before the path, so it never matches.
+  ['posix_path', /(?<![A-Za-z0-9:/.~_-])\/(?:[A-Za-z0-9._~-]+\/)+[A-Za-z0-9._~-]*/g],
 ];
 const without = (object, keys) => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)));
 const escapeRe = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -112,17 +114,19 @@ export function exportBatch(folder, { secrets = [], username = null, cases = dev
   const names = readdirSync(folder).filter(f => f.endsWith('.jsonl') && !f.endsWith('.sim.jsonl')).sort();
   if (!names.length) refuse(`${folder} holds no run logs`);
   const runs = [], known = new Set();
-  for (const name of names) {
+  for (const [index, name] of names.entries()) {
+    // Refusals name a log by its place in the sorted folder, never by a name or value that could itself be the leak.
+    const log = `log ${index + 1} of ${names.length}`;
     const bytes = readFileSync(join(folder, name)), chain = verifyChain(bytes.toString('utf8'));
-    if (!chain.ok) refuse(`${name}: breaks its hash chain at seq ${chain.error.seq}: ${chain.error.reason}`);
+    if (!chain.ok) refuse(`${log}: breaks its hash chain at seq ${chain.error.seq}: ${chain.error.reason}`);
     const broken = cardinality(chain.events);
-    if (broken.length) refuse(`${name}: ${broken[0]}`);
+    if (broken.length) refuse(`${log}: ${broken[0]}`);
     const { events } = chain, header = events[0], closed = events.at(-1);
-    if (header.world !== 'simulated') refuse(`${name}: the header does not say world: "simulated"`);
-    if (!cases.has(header.case_id)) refuse(`${name}: case ${header.case_id} is not a development case; no held-out run exports before the reveal`);
-    if (!/^[A-Za-z0-9._-]+$/.test(header.run_id) || runs.some(r => r.run_id === header.run_id)) refuse(`${name}: run id is not a unique plain name`);
-    if (!/^[A-Za-z0-9._-]+$/.test(header.batch) || /^\.+$/.test(header.batch)) refuse(`${name}: batch is not a plain name`);
-    if (runs.length && header.batch !== runs[0].batch) refuse(`${name}: batch ${header.batch}, not ${runs[0].batch}`);
+    if (header.world !== 'simulated') refuse(`${log}: the header does not say world: "simulated"`);
+    if (!cases.has(header.case_id)) refuse(`${log}: its case is not a development case; no held-out run exports before the reveal`);
+    if (!/^[A-Za-z0-9._-]+$/.test(header.run_id) || runs.some(r => r.run_id === header.run_id)) refuse(`${log}: run id is not a unique plain name`);
+    if (!/^[A-Za-z0-9._-]+$/.test(header.batch) || /^\.+$/.test(header.batch)) refuse(`${log}: batch is not a plain name`);
+    if (runs.length && header.batch !== runs[0].batch) refuse(`${log}: its batch differs from the first log's`);
     knownValues(events).forEach(v => known.add(v));
     const original = { sha256: sha256(bytes), head: chain.head, bytes: bytes.length };
     const masked = maskLog(events, original);
@@ -134,13 +138,13 @@ export function exportBatch(folder, { secrets = [], username = null, cases = dev
   const manifest = `${JSON.stringify({ schema: 1, batch, mask_version: MASK_VERSION,
     runs: runs.map(run => without(run, ['batch', 'text'])) }, null, 2)}\n`;
   const checks = { known: [...known], secrets, username };
-  const found = [...files.map(f => [f.name, f.text]), ['manifest', manifest], ['file names', [...names, ...files.map(f => f.name)].join('\n')]]
+  const found = [...files.map((f, i) => [`masked run ${i + 1} of ${files.length}`, f.text]), ['manifest', manifest], ['file names', [...names, ...files.map(f => f.name)].join('\n')]]
     .flatMap(([where, text]) => leaks(text, checks).map(hit => `${where} line ${hit.line}: ${hit.kind}`));
   if (found.length) refuse(`${found.length} leak(s) survive the mask: ${found.slice(0, 10).join('; ')}${found.length > 10 ? '; …' : ''}`);
   return { batch, files, manifest };
 }
 
-const sameFiles = (dir, files) => readdirSync(dir).sort().join('\n') === files.map(f => f.name).join('\n')
+const sameFiles = (dir, files) => readdirSync(dir).sort().join('\n') === files.map(f => f.name).sort().join('\n')
   && files.every(f => readFileSync(join(dir, f.name), 'utf8') === f.text);
 
 // Writes the masked copies (a temporary sibling, then one rename) and then the manifest. Both paths are checked

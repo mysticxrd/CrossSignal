@@ -110,7 +110,9 @@ const LEAKS = [
   ['an Authorization header', 'authorization_header', e => { at(e, 'proposal').headers = { Authorization: 'x' }; }],
   ['a JWT', 'jwt', e => { at(e, 'proposal').note = 'eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0'; }],
   ['a Windows path', 'windows_path', e => { at(e, 'proposal').note = 'C:\\work\\run.jsonl'; }],
-  ['a home path', 'home_path', e => { at(e, 'proposal').note = 'see /home/merchant/logs'; }],
+  ['a home path', 'posix_path', e => { at(e, 'proposal').note = 'see /home/merchant/logs'; }],
+  ['a workspace path', 'posix_path', e => { at(e, 'proposal').note = 'read /workspace/company-private/customer-data.json'; }],
+  ['a provider key as the run id, which names the file', 'sk_key', e => { e[0].run_id = 'sk-abcdefghijklmnopqrstuv'; }],
   ['the username', 'username', e => { at(e, 'proposal').note = `exported by ${USER}`; }],
   ['the provider key', 'provider_key', e => { at(e, 'proposal').note = 'key nb-test-secret-0123456789'; }],
   // A known phone written in pairs escapes the phone shape; the known-value layer still finds it.
@@ -125,7 +127,7 @@ for (const [what, kind, change] of LEAKS) {
     const dir = batchWith(t, change);
     assert.throws(() => exportBatch(dir, { username: USER, secrets: ['nb-test-secret-0123456789'] }), error => {
       assert.match(error.message, new RegExp(`^export_refused: .*: ${kind}\\b`));
-      for (const value of ['zara.khan', '9876543210', 'AIza', 'abcdefghijklmnop', USER, 'nb-test-secret', 'eyJ', 'merchant']) {
+      for (const value of ['zara.khan', '9876543210', 'AIza', 'abcdefghijklmnop', USER, 'nb-test-secret', 'eyJ', 'merchant', 'company-private']) {
         assert.ok(!error.message.includes(value), `the refusal printed ${value}`);
       }
       return true;
@@ -138,17 +140,17 @@ test('a refusal writes neither the masked copies nor the manifest', t => {
   assert.throws(() => main(['fixture', '--from', dir, '--out', join(out, 'masked'), '--manifest', join(out, 'm.json')]), /export_refused/);
   assert.ok(!existsSync(join(out, 'masked')) && !existsSync(join(out, 'm.json')));
   assert.throws(() => main(['other', '--from', fixtures, '--out', join(out, 'masked'), '--manifest', join(out, 'm.json')]),
-    /export_refused: the logs belong to batch fixture, not other/);
+    /export_refused: the logs belong to another batch than other/);
 });
 
 test('logs that cannot be masked safely are refused: a broken chain, no simulated banner, a held-out case, a mixed batch', t => {
   const broken = tempDir(t);
   writeFileSync(join(broken, 'proposed.jsonl'), read('proposed.jsonl').replace('Tanvi', 'Tanva'));
-  assert.throws(() => exportBatch(broken, { username: USER }), /export_refused: proposed\.jsonl: breaks its hash chain at seq \d+/);
+  assert.throws(() => exportBatch(broken, { username: USER }), /export_refused: log 1 of 1: breaks its hash chain at seq \d+/);
   for (const [change, reason] of [
     [e => { e[0].world = 'real'; }, /world: "simulated"/],
     [e => { e[0].case_id = 'held-01'; }, /not a development case/],
-    [e => { e[0].batch = 'other'; }, /batch other, not fixture|batch fixture, not other/],
+    [e => { e[0].batch = 'other'; }, /its batch differs from the first log/],
     [e => { e[0].run_id = 'dev-05-r2-fc795570e890'; }, /run id is not a unique plain name/],
     [e => { e[0].batch = '..'; }, /batch is not a plain name/],
   ]) assert.throws(() => exportBatch(batchWith(t, change), { username: USER }), reason);
@@ -164,4 +166,25 @@ test('a second write of the same export is unchanged; different bytes are refuse
   const other = join(out, 'other');
   assert.throws(() => writeExport({ ...result, manifest: '{}\n' }, { ...paths, out: other }), /already holds a different manifest/);
   assert.ok(!existsSync(other), 'a refused manifest leaves no masked copies behind');
+});
+
+test('a phone after an escaped newline inside a JSON-in-string result is masked', t => {
+  const dir = batchWith(t, events => {
+    const outcome = at(events, 'call_outcome'), result = JSON.parse(outcome.result);
+    result.note = 'Please call\n9876543210';
+    outcome.result = JSON.stringify(result);
+  });
+  const text = exportBatch(dir, { username: USER }).files.map(f => f.text).join('');
+  assert.ok(!text.includes('9876543210'));
+  assert.ok(text.includes('98•••••210'));
+});
+
+test('a batch holding a run and its -a2 restart writes once and is unchanged the second time', t => {
+  const dir = batchWith(t), events = eventsOf(read('no-action.jsonl')), out = tempDir(t);
+  events[0].run_id = `${proposed()[0].run_id}-a2`;
+  writeFileSync(join(dir, 'no-action.jsonl'), chained(events));
+  const result = exportBatch(dir, { username: USER }), paths = { out: join(out, 'masked'), manifestPath: join(out, 'm.json') };
+  assert.deepEqual(result.files.map(f => f.name), ['dev-05-r1-3f5b60851258.jsonl', 'dev-05-r1-3f5b60851258-a2.jsonl']);
+  writeExport(result, paths);
+  assert.deepEqual(writeExport(result, paths), [`${paths.out}: unchanged`, `${paths.manifestPath}: unchanged`]);
 });
