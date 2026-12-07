@@ -9,5 +9,5 @@
 **Status:** done
 
 - [x] Lifecycle tests: a dip opens at the first crossing with its trigger record's bytes; a crossing inside an open dip opens nothing; a failed run closes the dip `failed` with one urgent notice whose figures are the trigger record's; the dip re-arms at the hour the world's measure says; a reopened session rebuilds the same state from the log.
-- [x] Every notice line says `sent: false`; the session's modules import nothing that can send.
+- [x] Every notice line says `sent: false`; the notices and the session log import nothing that can send (the session reaches the provider only through the runs it starts).
 - [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

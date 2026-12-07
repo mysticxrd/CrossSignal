@@ -28,7 +28,8 @@ export const CHECK_BY_HAND = Object.freeze([
   'Razorpay: failure rates by payment method, for a bank or UPI outage.',
 ]);
 
-const inr = paise => `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+// Whole rupees as whole rupees, anything else to two decimals.
+export const inr = paise => `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 const ist = unix => `${new Date((unix + WORLD_VERSION.utc_offset_s) * 1000).toISOString().slice(0, 16).replace('T', ' ')} IST`;
 
 // The dip as its trigger record states it: the figures every notice about a dip repeats.
@@ -39,8 +40,17 @@ export const dipFigures = record => ({
 const dipText = f => `Store revenue from ${ist(f.dip_from)} to ${ist(f.dip_to)} was ${inr(f.dip_revenue_paise)}, `
   + `${f.gap_pct}% below the same 24 h a week earlier (${inr(f.comparison_revenue_paise)}).`;
 
+// Why an investigation couldn't finish, in the merchant's words; the status itself stays in the figures. Every
+// other fail status is a run that ended without a usable proposal.
+export const WHY = Object.freeze({
+  not_admitted: 'the spending limit left no room for it',
+  not_scored: 'the model provider failed twice',
+  run_timeout: 'it ran out of time',
+  context_overflow: 'it read more than it could hold',
+});
+const why = reason => WHY[reason] ?? 'it ended without a usable proposal';
 const TEXT = {
-  failed: f => [dipText(f), `Our investigation couldn't finish (${f.reason}). Please check by hand:`,
+  failed: f => [dipText(f), `Our investigation couldn't finish: ${why(f.reason)}. Please check by hand:`,
     ...CHECK_BY_HAND.map((line, i) => `${i + 1}. ${line}`)].join('\n'),
 };
 

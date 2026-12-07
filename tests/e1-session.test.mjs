@@ -2,12 +2,12 @@
 // taken from the baseline world (its crossing windows and its trigger records), never typed in. Investigations are
 // stubs that write real run logs and close them with a fail status, or leave them open as a proposal would.
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
-import { URGENCY, inbox } from '../e1/notices.mjs';
+import { URGENCY, WHY, inbox, inr } from '../e1/notices.mjs';
 import { closeNotRun, createRunLog, sha256, verifyChain } from '../e1/run-log.mjs';
 import { readSession } from '../e1/session-log.mjs';
 import { openSession, sessionState } from '../e1/session.mjs';
@@ -39,9 +39,9 @@ function stub(onEnd, { status = 'no_action', outcome = 'scored' } = {}) {
   const investigate = async ({ runId, dip, record, clock, dir }) => {
     calls.push({ runId, dip, record, now: clock.now() });
     const path = join(dir, `${runId}.jsonl`), log = createRunLog(path, { run_id: runId, world: 'simulated' });
-    if (status === 'proposed') onEnd(() => log.close('crashed'));
-    else closeNotRun(log, status);
-    return { outcome, result: { status }, runs: [{ run_id: runId, path, status }] };
+    if (status !== 'proposed') closeNotRun(log, status);
+    else onEnd(() => log.close('crashed'));
+    return { outcome, result: { status }, runs: [{ run_id: runId, path, status }], ...(status === 'proposed' && { log }) };
   };
   return { investigate, calls };
 }
@@ -82,7 +82,8 @@ test('a 6 h advance stops at a crossing inside it, and a 1 h advance with nothin
 });
 
 test('a failed run closes the dip `failed` with one urgent notice whose figures are the trigger record\'s; nothing is sent', async t => {
-  for (const [status, outcome, reason] of [['no_action', 'scored', 'no_action'], ['provider_unavailable', 'not_scored', 'not_scored']]) {
+  for (const [status, outcome, reason, why] of [['no_action', 'scored', 'no_action', 'it ended without a usable proposal'],
+    ['provider_unavailable', 'not_scored', 'not_scored', WHY.not_scored]]) {
     const { dir, onEnd } = fresh(t);
     await open(dir, onEnd, { investigate: stub(onEnd, { status, outcome }).investigate }).advance('next_event');
     const events = readSession(join(dir, 'session.jsonl'));
@@ -93,7 +94,8 @@ test('a failed run closes the dip `failed` with one urgent notice whose figures 
     assert.deepEqual([notice.channel, notice.sent, notice.planned], ['simulated_inbox', false, 'whatsapp']);
     assert.deepEqual(notice.figures, { dip_from: record.dip_window.from, dip_to: record.dip_window.to, dip_revenue_paise: record.dip_revenue_paise,
       comparison_revenue_paise: record.comparison_revenue_paise, gap_pct: record.gap_pct, reason });
-    assert.ok(notice.text.includes(`${record.gap_pct}%`) && notice.text.includes(`(${reason})`), notice.text);
+    assert.ok(notice.text.includes(`${record.gap_pct}%`) && notice.text.includes(`${inr(record.dip_revenue_paise)},`), notice.text);
+    assert.ok(notice.text.includes(`couldn't finish: ${why}.`) && !notice.text.includes(reason), notice.text);
     const [closed] = of(events, 'dip_closed');
     assert.deepEqual([closed.dip, closed.reason], [1, 'failed']);
     assert.ok(notice.seq < closed.seq);
@@ -119,6 +121,7 @@ test('a crossing inside an open dip opens nothing', async t => {
   assert.equal(of(events, 'dip_opened').length, 1);
   assert.equal(calls.length, 1);
   assert.equal(sessionState(events).dip.n, 1);
+  assert.equal(session.runLog('s1-d1-i1').path, join(dir, 'runs', 's1-d1-i1.jsonl'), 'the open log of the proposed run is kept');
 });
 
 test('a closed dip re-arms at the first hour the trailing 24 h is back within the margin, and the next crossing opens a new dip', async t => {
@@ -206,4 +209,58 @@ test("the session's one clock runs to the world's last record, never past it; a 
   assert.equal(openCaseClock({ world, now: START, horizon: last }).horizon, last);
   assert.throws(() => openCaseClock({ world, now: START, horizon: last + HOUR }), /outside this world/);
   assert.throws(() => openCaseClock({ world, now: START, horizon: START - HOUR }), /outside this world/);
+});
+
+test("an investigation's clock moves the session's but ends 7 days after the run starts, as an eval run's would", async t => {
+  const { dir, onEnd } = fresh(t);
+  const { investigate } = stub(onEnd);
+  let seen;
+  const session = open(dir, onEnd, { investigate: async args => {
+    seen = { horizon: args.clock.horizon, now: args.clock.now() };
+    assert.throws(() => args.clock.advance(args.clock.horizon - args.clock.now() + HOUR), /past the run's horizon/);
+    args.clock.advance(HOUR);
+    return investigate(args);
+  } });
+  await session.advance('next_event');
+  assert.deepEqual(seen, { now: w2.opens_at, horizon: w2.opens_at + world.version.future_days * DAY });
+  assert.equal(session.now(), w2.opens_at + HOUR);
+});
+
+test('a bad start or header leaves no session log behind, and frees the lock', t => {
+  const { dir } = fresh(t);
+  const args = { dir, sessionId: 's1', world, start: START + 1800, lockPath: join(dir, 'batch.lock'), investigate: async () => null };
+  assert.throws(() => openSession(args), /not a possible "now"/);
+  assert.throws(() => openSession({ ...args, start: START, world: { ...world, hash: undefined } }), /plain JSON/);
+  assert.deepEqual(readdirSync(dir).filter(f => f.startsWith('session')), []);
+  openSession({ ...args, start: START }).close();
+});
+
+test('a session that starts on a crossing opens its dip at that hour, before its clock moves', async t => {
+  const { dir, onEnd } = fresh(t);
+  const session = openSession({ dir, sessionId: 's1', world, start: w1.opens_at, lockPath: join(dir, 'batch.lock'), investigate: stub(onEnd).investigate });
+  onEnd(() => session.close());
+  assert.equal(await session.advance('1h'), null);
+  assert.deepEqual(of(session.events(), 'dip_opened').map(e => e.at), [w1.opens_at]);
+  assert.equal(session.now(), w1.opens_at);
+});
+
+test('a session killed between any two lines finishes the step its log owes, and writes the same bytes', async t => {
+  const whole = fresh(t);
+  await open(whole.dir, whole.onEnd, { investigate: stub(whole.onEnd).investigate }).advance('next_event');
+  const bytes = readFileSync(join(whole.dir, 'session.jsonl'), 'utf8'), lines = bytes.split('\n').slice(0, -1);
+  assert.deepEqual(lines.map(l => JSON.parse(l).type),
+    ['header', 'clock_advance', 'trigger', 'dip_opened', 'run_started', 'run_closed', 'notice', 'dip_closed']);
+  for (let k = 2; k < lines.length; k += 1) {
+    if (JSON.parse(lines[k - 1]).type === 'run_started') continue; // an open investigation is ticket 27d's
+    const cut = fresh(t);
+    writeFileSync(join(cut.dir, 'session.jsonl'), `${lines.slice(0, k).join('\n')}\n`);
+    const session = open(cut.dir, cut.onEnd, { investigate: stub(cut.onEnd).investigate });
+    assert.equal(await session.advance('1h'), null, `cut after line ${k}`);
+    assert.equal(readFileSync(join(cut.dir, 'session.jsonl'), 'utf8'), bytes, `cut after line ${k}`);
+  }
+});
+
+test('notice rupees keep their paise, and whole rupees stay whole', () => {
+  assert.equal(inr(12345650), '₹1,23,456.50');
+  assert.equal(inr(12345600), '₹1,23,456');
 });

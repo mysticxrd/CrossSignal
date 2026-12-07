@@ -3,7 +3,7 @@
 // `prev` (the sha256 of the line before; zeros for the header) as in the run log, so verifyChain checks both. It is a
 // separate record (decision `separate-log`): run logs stay as they are, and the session names each one by run id and
 // head. Eval runs have none. The session's writer lock is the global batch lock, which e1/session.mjs takes.
-import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, linkSync, openSync, readFileSync, unlinkSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { canonicalJson } from './canonical.mjs';
@@ -30,13 +30,14 @@ export class SessionLog {
     for (const key of ['seq', 'prev', 'type']) requireThat(!(key in fields), `session-log field ${key} is set by the log`);
     requireThat(plain(fields), `session-log ${type} fields must be plain JSON values`);
     const line = canonicalJson({ ...fields, type, seq: this.seq, prev: this.head });
-    try { writeAll(this.fd, `${line}\n`); } catch (error) { this.closed = true; throw error; }
+    // A failed write may leave a torn tail; nothing may follow it, and the reopen cuts it.
+    try { writeAll(this.fd, `${line}\n`); } catch (error) { this.close(); throw error; }
     const event = { ...fields, type, seq: this.seq, prev: this.head };
     this.seq += 1; this.head = sha256(line);
     return event;
   }
 
-  close() { if (!this.closed) { closeSync(this.fd); this.closed = true; } }
+  close() { if (!this.closed) { this.closed = true; closeSync(this.fd); } }
 }
 
 // The events of a session log; a broken chain throws.
@@ -47,11 +48,17 @@ export function readSession(path) {
 }
 
 // Opens the session log at `path`: a new one gets `header`; an existing one must carry the same header (a session
-// never continues on another world or settings), and a torn last line is cut and saved beside it first.
+// never continues on another world or settings), and a torn last line is cut and saved beside it first. A new log's
+// header is written whole in a private file and hard-linked into place, so no log is ever seen without its header.
 export function openSessionLog(path, header) {
   if (!existsSync(path)) {
-    const log = new SessionLog(path, openSync(path, 'wx'), 0, ZERO);
-    return { log, events: [log.append('header', header)] };
+    const own = `${path}.${process.pid}`, writer = new SessionLog(own, openSync(own, 'w'), 0, ZERO);
+    try {
+      const event = writer.append('header', header);
+      writer.close();
+      linkSync(own, path);
+      return { log: new SessionLog(path, openSync(path, 'a'), 1, writer.head), events: [event] };
+    } finally { writer.close(); unlinkSync(own); }
   }
   const fd = openSync(path, 'r+');
   try {
