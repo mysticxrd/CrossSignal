@@ -1,4 +1,4 @@
-// Ticket 27b (decision `watch-seam`): the watch a demo session runs after a run has closed. In an eval run the watch
+// Ticket 27b (decision `watch-adapter`): the watch a demo session runs after a run has closed. In an eval run the watch
 // moves the run's own clock and ends before its log closes (ticket 22a, e1/finish.mjs); in a session the clock moves
 // by hand, so the session starts a watch, waits until its clock reaches `dueAt(from)`, then asks for the stamp and
 // writes it to the session log as `watch_stamp`. A session watch is

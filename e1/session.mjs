@@ -60,7 +60,7 @@ export function sessionState(events) {
       if (after) dip.last.done.push(e.template);
       if (e.closes) dip.closing = e.closes;
     } else if (e.type === 'recheck_set') { dip.recheck = { at: e.recheck_at }; if (after) dip.last.done.push(e.type); }
-    else if (e.type === 'recheck') Object.assign(dip, { recheck: null, rechecked: { at: e.recheck_at, crosses: e.crosses } });
+    else if (e.type === 'recheck') Object.assign(dip, { recheck: null, rechecked: { at: e.at, crosses: e.crosses } });
     else if (e.type === 'watch_started') {
       Object.assign(dip, { watch: { from: e.from, due: e.due }, rechecked: null });
       if (after) dip.last.done.push(e.type);
@@ -106,6 +106,8 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
   let log, sim;
   try {
     mkdirSync(join(dir, 'runs'), { recursive: true });
+    // The simulator reads the clock only when it writes, so it opens before the log: a world it refuses leaves no header.
+    sim = openSimulator({ world, journal: join(dir, 'world.sim.jsonl'), clock: clock.now, rebuild });
     const header = { session_id: sessionId, world_version: world.version.id, world_hash: world.hash, start, run_cap: RUN_CAP, watch: watch.name };
     const opened = openSessionLog(join(dir, 'session.jsonl'), header);
     log = opened.log;
@@ -113,15 +115,17 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
     const state = () => sessionState(events);
     const behind = state().now - start;
     if (behind > 0) clock.advance(behind);
-    sim = openSimulator({ world, journal: join(dir, 'world.sim.jsonl'), clock: clock.now, rebuild });
     const canStart = new Set(nows);
     // A proposed run's log, held open by runCase with its writer lock, kept for the approval that takes it further.
     const openRuns = new Map();
     const write = (type, fields) => { const event = log.append(type, { at: clock.now(), ...fields }); events.push(event); return event; };
 
+    // A re-check or a watch's end is reached at its hour, or at the clock's end if it falls later: a re-check there
+    // measures the last hour, and a watch stamped there is told it has too few days (`insufficient_future`).
+    const reached = (at, h) => h >= Math.min(at, clock.horizon);
     // Whether something is due at hour `h`: with a dip open, its re-check or the end of its watch; with none, a
     // crossing (only at an hour that can be a case's "now", where a run can start) when armed, a re-arm when not.
-    const due = (s, h) => (s.dip ? (s.dip.recheck !== null && h >= s.dip.recheck.at) || (s.dip.watch !== null && h >= s.dip.watch.due)
+    const due = (s, h) => (s.dip ? (s.dip.recheck !== null && reached(s.dip.recheck.at, h)) || (s.dip.watch !== null && reached(s.dip.watch.due, h))
       : s.armed ? canStart.has(h) && measure(world, h).crosses : measure(world, h).rearmed);
 
     // One investigation of the open dip, from `run_started` (on disk before the run exists) to `run_closed`, which
@@ -149,7 +153,7 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
       const late = !canStart.has(s.now);
       if (s.dip.investigations < RUN_CAP && !late) return investigateDip(s);
       const reason = late ? 'past_last_now' : 'run_cap';
-      tell(s.dip, 'failed', { outcome: null, reason }, late ? 'failed' : 'run_cap');
+      tell(s.dip, 'failed', { outcome: null, reason, runs: s.dip.investigations }, late ? 'failed' : 'run_cap');
     };
     const tell = (dip, template, figures, closes = null) => write('notice', { dip: dip.n, run_id: dip.last.run_id,
       ...(closes && { closes }), ...notice(template, { ...dipFigures(dip.record), ...figures }) });
@@ -194,8 +198,8 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
       else if (owed === 'watch_started') write('watch_started', { dip: dip.n, run_id: last.run_id, from: last.at, due: watch.dueAt(last.at) });
       else if (owed === 'wait') tell(dip, 'wait', { recheck_at: last.recheck_at });
       else if (owed === 'recheck_set') write('recheck_set', { dip: dip.n, run_id: last.run_id, recheck_at: last.recheck_at });
-      else if (dip.recheck && s.now >= dip.recheck.at) write('recheck', { dip: dip.n, recheck_at: dip.recheck.at, crosses: measure(world, s.now).crosses });
-      else if (dip.watch && s.now >= dip.watch.due) {
+      else if (dip.recheck && reached(dip.recheck.at, s.now)) write('recheck', { dip: dip.n, recheck_at: dip.recheck.at, crosses: measure(world, s.now).crosses });
+      else if (dip.watch && reached(dip.watch.due, s.now)) {
         const { fixed, reason, windows } = await watch.stamp({ from: dip.watch.from, now: s.now, horizon: clock.horizon, backend: sim.backend, calendar: world.calendar });
         write('watch_stamp', { dip: dip.n, from: dip.watch.from, fixed, reason, windows });
       } else return false;
@@ -229,7 +233,7 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
         return line;
       },
       // A proposed run's log stays open (its approval comes in 27c) and keeps its lock until this process ends.
-      close: once(() => { log.close(); sim.close(); release(); }),
+      close: once(() => { try { log.close(); sim.close(); } finally { release(); } }),
     };
   } catch (error) {
     log?.close();

@@ -52,10 +52,10 @@ export const WHY = Object.freeze({
   ledger_unavailable: 'the spending ledger could not be read',
   run_timeout: 'it ran out of time',
   context_overflow: 'it read more than it could hold',
-  run_cap: 'it has already run three times on this dip',
+  run_cap: f => `it has already run ${f.runs} times on this dip`,
   past_last_now: 'the simulated store has no days left to investigate',
 });
-const why = reason => WHY[reason] ?? 'it ended without a usable proposal';
+const why = f => { const text = WHY[f.reason] ?? 'it ended without a usable proposal'; return typeof text === 'function' ? text(f) : text; };
 // Why a watch stayed uncertain (e1/watch.mjs watchVerdict), in the merchant's words.
 export const UNSURE = Object.freeze({
   insufficient_future: 'the simulated store has no days left to compare',
@@ -64,7 +64,7 @@ export const UNSURE = Object.freeze({
   between_thresholds: 'revenue is between its usual level and a new dip',
 });
 const TEXT = {
-  failed: f => [dipText(f), `Our investigation couldn't finish: ${why(f.reason)}. Please check by hand:`,
+  failed: f => [dipText(f), `Our investigation couldn't finish: ${why(f)}. Please check by hand:`,
     ...CHECK_BY_HAND.map((line, i) => `${i + 1}. ${line}`)].join('\n'),
   // No model text: what the run found is on the card (ticket 28), never in a notice.
   no_cause: f => `${dipText(f)} Nothing is broken: our investigation found no change behind it. We'll watch revenue for 48 h from ${ist(f.watch_from)}.`,

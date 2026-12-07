@@ -233,7 +233,8 @@ test('a bad start or header leaves no session log behind, and frees the lock', t
   const { dir } = fresh(t);
   const args = { dir, sessionId: 's1', world, start: START + 1800, lockPath: join(dir, 'batch.lock'), watch: SESSION_WATCH, investigate: async () => null };
   assert.throws(() => openSession(args), /not a possible "now"/);
-  assert.throws(() => openSession({ ...args, start: START, world: { ...world, hash: undefined } }), /plain JSON/);
+  assert.throws(() => openSession({ ...args, start: START, world: { ...world, hash: undefined } }), /changed after it was built/);
+  assert.throws(() => openSession({ ...args, start: START, world: { ...world, messages: world.messages.slice(1) } }), /changed after it was built/);
   assert.deepEqual(readdirSync(dir).filter(f => f.startsWith('session')), []);
   openSession({ ...args, start: START }).close();
 });

@@ -144,6 +144,21 @@ test(`a dip that still crosses at every re-check closes \`run_cap\` with the fai
   const failed = of(events, 'notice').at(-1);
   assert.deepEqual([failed.template, failed.urgency, failed.figures.reason, failed.closes, failed.at], ['failed', 'urgent', 'run_cap', 'run_cap', w2.opens_at + RUN_CAP * HOUR]);
   assert.deepEqual(of(events, 'dip_closed').map(e => e.reason), ['run_cap']);
+  assert.ok(failed.text.includes(`already run ${RUN_CAP} times`), failed.text);
+});
+
+test("a re-check past the clock's end is taken at its end, and the dip still closes", async t => {
+  const horizon = possibleNows(world).at(-1) + world.version.future_days * DAY;
+  const crosses = measure(world, horizon).crosses;
+  const { session } = open(t, { policy: waitFor((horizon - w2.opens_at) / HOUR + 24), watch: stubWatch([{ fixed: 'uncertain', reason: 'insufficient_future' }]) });
+  await session.advance('next_event');
+  assert.ok(of(session.events(), 'recheck_set')[0].recheck_at > horizon);
+  assert.equal((await session.advance('next_event')).to, horizon);
+  const events = session.events();
+  assert.deepEqual(of(events, 'recheck').map(e => [e.at, e.crosses]), [[horizon, crosses]]);
+  // Still crossing: a fresh run has no "now" left. Clear: the watch from the clock's end is stamped there at once.
+  assert.deepEqual(of(events, 'dip_closed').map(e => e.reason), [crosses ? 'failed' : 'watch']);
+  assert.equal(session.state().dip, null);
 });
 
 test('a fresh run the world has no "now" for sends the failure notice and closes the dip `failed`', async t => {
