@@ -9,5 +9,5 @@
 **Status:** done
 
 - [x] The oracle's realised equals the priced recoverable paise on every recovery case.
-- [x] A stop between orders leaves the later ones `not_reached`, a refused capture its order `refused` (later ones `not_reached`), a payment refunded before capture `expired`; an execution refused before it ran leaves every order `not_reached`.
+- [x] A stop between orders leaves the later ones `not_reached`, a refused capture its order `refused` (later ones `not_reached`), a payment refunded and never captured `expired`, an order Processing without our mark `world_change`; a mismatch has no realised figure; an execution refused before it ran leaves every order `not_reached`.
 - [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

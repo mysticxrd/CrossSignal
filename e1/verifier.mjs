@@ -237,18 +237,19 @@ export async function verifyLanded({ events, before, backend, oracle = null }) {
     .sort((a, b) => a.id - b.id);
 
   const verdict = mismatch.length > 0 ? 'mismatch' : landed.length > 0 ? 'verified' : 'not_run(nothing_landed)';
+  // Realised rupees only on a fix that landed as verified, or landed nothing: a mismatch has no realised figure.
   return result(verdict, { now: after.now, landed_ops: landed.length, refused_ops: refused.length, resolved, pre_existing: preExisting, mismatch,
-    realised: realisedOf({ events, after }) });
+    ...(verdict !== 'mismatch' && { realised: realisedOf({ events, after }) }) });
 }
 
 // Ticket 22b (section 6 decision 5): realised rupees, in pricing's unit. Of the priced proposal's recoverable orders,
 // those a landed mark-paid left Processing are realised, at their total as the re-read shows it; every other one is
 // in the gap with why, first that applies:
-// - `expired`: its payment was refunded (Razorpay refunds a payment held past the capture window);
+// - `expired`: its payment was refunded and never captured (Razorpay refunds a payment held past the capture window);
+// - `world_change`: the re-read shows it Processing, but not by our mark-paid (a webhook, or a person);
 // - `refused`: one of its own operations was refused, or the executor's check refused the execution over it;
 // - `not_reached`: nothing of its ran, as after a stop, a refusal elsewhere, or an execution that never began.
-// A world_change (the demo and test mode only) would be a fourth; the simulator has no world but ours, so it never
-// arises in an eval run. `gap_paise` is the priced rupees less the realised: above 0 is pricing_vs_execution, which
+// `gap_paise` is the priced rupees less the realised: above 0 is pricing_vs_execution, which
 // the confusion table (ticket 22c) lists.
 export function realisedOf({ events, after }) {
   const decision = events.find(e => e.type === 'decision');
@@ -260,7 +261,8 @@ export function realisedOf({ events, after }) {
   const checked = events.filter(e => e.type === 'guard_catch' && e.seq > decision.seq);
   const why = id => {
     const payment = paymentOf(after, id);
-    if (payment?.status === 'refunded' || (payment?.refunds ?? []).length > 0) return 'expired';
+    if (!payment?.captured_at && (payment?.status === 'refunded' || (payment?.refunds ?? []).length > 0)) return 'expired';
+    if (after.orders[id]?.status === 'processing') return 'world_change';
     const refusedOp = ofOrder(id).some(e => outcomes.get(e.seq)?.outcome === 'refused' && outcomes.get(e.seq).error?.code !== 'not_sent');
     return refusedOp || checked.some(g => g.order_id === id) ? 'refused' : 'not_reached';
   };

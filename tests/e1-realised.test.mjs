@@ -38,11 +38,24 @@ for (const c of effectCases()) {
   });
 }
 
+// A stop between an order's capture and its mark-paid leaves that pair unresolved: a mismatch, with no realised figure.
+test('a mismatch carries no realised rupees', async t => {
+  let reads = 0;
+  // Before the plugin update and the first capture the stop is off; before that order's mark-paid it is on.
+  const controls = { read: async () => ({ switch: false, stop: reads++ > 1 }) };
+  const { events, verification } = await realised(t, { controls });
+  assert.deepEqual(events().filter(e => e.type === 'op_intent').map(e => e.op).slice(-1), ['capture_payment']);
+  assert.equal(verification.landed, 'mismatch');
+  assert.ok(verification.mismatch.some(m => m.kind === 'unresolved'));
+  assert.equal(Object.hasOwn(verification, 'realised'), false);
+});
+
 // A stop after the first order's capture and mark-paid: that order is realised, every later one not reached, and
 // the gap is the rest of the price.
 test('a stop between orders realises the orders before it and leaves the rest not reached', async t => {
   let reads = 0;
-  // The approval reads once; the executor reads before each operation. The first order is a capture and a mark-paid.
+  // The executor reads before each operation: the plugin update (the case is #670's), then the first order's capture
+  // and mark-paid, then the stop.
   const controls = { read: async () => ({ switch: false, stop: reads++ > 2 }) };
   const { events, priced, verification, after } = await realised(t, { controls });
   const [first] = marked(events());
@@ -74,21 +87,20 @@ test('a refused capture puts its order in the gap as refused and the later ones 
   assert.equal(r.gap_paise, totals(after, [refused, ...later]));
 });
 
-// A target captured behind our back after the approval: the executor's approval check refuses the execution
-// before anything runs (targets_changed names no order), so nothing is realised and every order is not reached.
-test('an execution refused before it ran leaves every order not reached, the whole price in the gap', async t => {
-  const { events, priced, verification } = await realised(t, { between: async backend => {
-    const id = captureCase().key.recoverable_orders.at(-1);
-    const rzpOrder = (await backend.wcOrderNotes(id)).body.map(n => /^Razorpay OrderId: (\S+)$/.exec(n.note)?.[1]).find(Boolean);
-    const p = (await backend.fetchOrderPayments(rzpOrder)).body.items.at(-1);
-    await backend.capturePayment({ payment_id: p.id, amount_paise: p.amount_paise });
-  } });
-  assert.ok(events().some(e => e.type === 'guard_catch'), 'the execution was refused before it ran');
+// A stop before the first operation: nothing ran and nothing moved, so the realised figure is a true 0 and the
+// whole price is the gap, every order not reached (a target captured behind our back would be world_moved instead,
+// a mismatch with no figure).
+test('an execution stopped before it ran realises 0, every order not reached, the whole price in the gap', async t => {
+  // The helper's approval reads no controls of ours, so the executor's first read, before operation 1, is the stop.
+  const controls = { read: async () => ({ switch: false, stop: true }) };
+  const { dir, log, events, priced, verification } = await realised(t, { controls });
   assert.equal(events().filter(e => e.type === 'op_intent').length, 0);
   const r = verification.realised;
-  assert.deepEqual([r.paise, r.orders], [0, []]);
+  assert.deepEqual([verification.landed, r.paise, r.orders], ['not_run(nothing_landed)', 0, []]);
   assert.deepEqual(r.gap.map(g => [g.order_id, g.why]), priced.recoverable_orders.map(id => [id, 'not_reached']));
   assert.equal(r.gap_paise, priced.recoverable_paise);
+  closeVerified(log, verification);
+  assert.equal(readEvents(runLogPath(dir)).find(e => e.type === 'stamp').realised, 0);
 });
 
 // A payment refunded before its capture (held past Razorpay's capture window): its order is expired, whatever else
@@ -100,9 +112,13 @@ test('an order whose payment was refunded is in the gap as expired', async t => 
   const gone = verification.realised.gap[0].order_id;
   const refunded = structuredClone(after);
   const payment = Object.values(refunded.payments).find(p => p.order_id === refunded.links[gone]);
+  assert.equal(payment.captured_at ?? null, null, 'the order was not reached, so its payment was never captured');
   payment.refunds = [{ amount_paise: payment.amount_paise }];
   const r = realisedOf({ events: events(), after: refunded });
   assert.deepEqual(r.gap.map(g => g.why), verification.realised.gap.map(g => (g.order_id === gone ? 'expired' : g.why)));
+  // A refund of a payment that was captured is a refund, not the capture window lapsing.
+  payment.captured_at = after.now;
+  assert.equal(realisedOf({ events: events(), after: refunded }).gap.find(g => g.order_id === gone).why, 'not_reached');
 });
 
 // The rule on edited copies of the stop run's own records, for what the simulator never shows in a fresh run: an
@@ -116,7 +132,9 @@ test('realised needs both our landed mark-paid and a Processing order; reconcile
 
   const paidElsewhere = structuredClone(after);
   paidElsewhere.orders[later].status = 'processing';
-  assert.ok(!rule(undefined, paidElsewhere).orders.includes(later), 'an order paid without our mark is not ours');
+  const elsewhere = rule(undefined, paidElsewhere);
+  assert.ok(!elsewhere.orders.includes(later), 'an order paid without our mark is not ours');
+  assert.equal(elsewhere.gap.find(g => g.order_id === later).why, 'world_change');
   const undone = structuredClone(after);
   undone.orders[first].status = 'pending';
   assert.ok(!rule(undefined, undone).orders.includes(first), 'a mark the re-read does not show is not realised');
