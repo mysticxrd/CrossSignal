@@ -8,10 +8,13 @@ import { possibleNows } from './world.mjs';
 const DAY = 86400;
 
 // `now` must be one of the world's possible "now"s, which F7 guarantees have `future_days` full GA4 days after
-// them, so the horizon never passes the world's last record.
-export function openCaseClock({ world, now }) {
-  requireThat(possibleNows(world).includes(now), `case clock: ${now} is not a possible "now" of this world`);
-  const horizon = now + world.version.future_days * DAY;
+// them, so the horizon never passes the world's last record. A demo session (ticket 27a) keeps one clock across its
+// runs, so it may pass a later `horizon`, up to the last possible "now"'s own: the world's last record.
+export function openCaseClock({ world, now, horizon = now + world.version.future_days * DAY }) {
+  const nows = possibleNows(world);
+  requireThat(nows.includes(now), `case clock: ${now} is not a possible "now" of this world`);
+  requireThat(Number.isInteger(horizon) && horizon >= now && horizon <= nows.at(-1) + world.version.future_days * DAY,
+    `case clock: the horizon ${horizon} is outside this world`);
   let current = now;
   return Object.freeze({
     horizon,
