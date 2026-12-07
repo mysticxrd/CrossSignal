@@ -18,7 +18,9 @@ export const SESSION_EVENTS = new Set([
 // Date, a class instance) is refused before anything is written.
 const plain = value => value === null || typeof value === 'string' || typeof value === 'boolean'
   || (Number.isFinite(value) && !Object.is(value, -0))
-  || (Array.isArray(value) ? value.length === Object.keys(value).length && value.every(plain)
+  // Keys exactly '0'..'n-1': `every` skips holes (canonicalJson would write `[,]`) and extra keys would be dropped.
+  || (Array.isArray(value) ? Object.keys(value).length === value.length && Object.keys(value).every((key, i) => key === String(i))
+    && value.every(plain)
     : typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype && Object.values(value).every(plain));
 
 export class SessionLog {

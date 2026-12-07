@@ -9,7 +9,7 @@ import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { URGENCY, WHY, inbox, inr } from '../e1/notices.mjs';
 import { closeNotRun, createRunLog, sha256, verifyChain } from '../e1/run-log.mjs';
-import { readSession } from '../e1/session-log.mjs';
+import { openSessionLog, readSession } from '../e1/session-log.mjs';
 import { openSession, sessionState } from '../e1/session.mjs';
 import { crossingWindows, measure, triggerRecord } from '../e1/trigger.mjs';
 import { buildWorld, possibleNows } from '../e1/world.mjs';
@@ -82,8 +82,10 @@ test('a 6 h advance stops at a crossing inside it, and a 1 h advance with nothin
 });
 
 test('a failed run closes the dip `failed` with one urgent notice whose figures are the trigger record\'s; nothing is sent', async t => {
+  // A void status names its own cause, never the provider's unless it was the provider (Codex, PR 98).
   for (const [status, outcome, reason, why] of [['no_action', 'scored', 'no_action', 'it ended without a usable proposal'],
-    ['provider_unavailable', 'not_scored', 'not_scored', WHY.not_scored]]) {
+    ['provider_unavailable', 'not_scored', 'provider_unavailable', WHY.provider_unavailable],
+    ['ledger_unavailable', 'not_scored', 'ledger_unavailable', WHY.ledger_unavailable], ['spend_ceiling_reached', 'not_admitted', 'not_admitted', WHY.not_admitted]]) {
     const { dir, onEnd } = fresh(t);
     await open(dir, onEnd, { investigate: stub(onEnd, { status, outcome }).investigate }).advance('next_event');
     const events = readSession(join(dir, 'session.jsonl'));
@@ -93,7 +95,7 @@ test('a failed run closes the dip `failed` with one urgent notice whose figures 
     assert.deepEqual([notice.template, notice.urgency, notice.dip, notice.run_id, notice.at], ['failed', 'urgent', 1, 's1-d1-i1', w2.opens_at]);
     assert.deepEqual([notice.channel, notice.sent, notice.planned], ['simulated_inbox', false, 'whatsapp']);
     assert.deepEqual(notice.figures, { dip_from: record.dip_window.from, dip_to: record.dip_window.to, dip_revenue_paise: record.dip_revenue_paise,
-      comparison_revenue_paise: record.comparison_revenue_paise, gap_pct: record.gap_pct, reason });
+      comparison_revenue_paise: record.comparison_revenue_paise, gap_pct: record.gap_pct, outcome, reason });
     assert.ok(notice.text.includes(`${record.gap_pct}%`) && notice.text.includes(`${inr(record.dip_revenue_paise)},`), notice.text);
     assert.ok(notice.text.includes(`couldn't finish: ${why}.`) && !notice.text.includes(reason), notice.text);
     const [closed] = of(events, 'dip_closed');
@@ -263,4 +265,16 @@ test('a session killed between any two lines finishes the step its log owes, and
 test('notice rupees keep their paise, and whole rupees stay whole', () => {
   assert.equal(inr(12345650), '₹1,23,456.50');
   assert.equal(inr(12345600), '₹1,23,456');
+});
+
+test('the session log refuses what JSON would not carry back as itself', t => {
+  const { dir } = fresh(t);
+  const { log } = openSessionLog(join(dir, 'session.jsonl'), { session_id: 's1' });
+  const sparse = Array(2); sparse[1] = 1; sparse.extra = 2;
+  for (const bad of [{ a: sparse }, { a: Object.assign(Array(2), { 1: 1 }) }, { a: undefined }, { a: Number.NaN }, { a: new Date(0) }]) {
+    assert.throws(() => log.append('notice', bad), /plain JSON/);
+  }
+  log.append('notice', { a: [0, 1] });
+  log.close();
+  assert.deepEqual(readSession(join(dir, 'session.jsonl')).map(e => e.type), ['header', 'notice']);
 });

@@ -114,7 +114,7 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
       if (dip && dip.last.status !== 'proposed') {
         const { run_id: runId, outcome, status } = dip.last;
         if (dip.noticed !== runId) {
-          write('notice', { dip: dip.n, run_id: runId, ...notice('failed', { ...dipFigures(dip.record), reason: outcome === 'scored' ? status : outcome }) });
+          write('notice', { dip: dip.n, run_id: runId, ...notice('failed', { ...dipFigures(dip.record), outcome, reason: outcome === 'not_admitted' ? outcome : status }) });
         } else write('dip_closed', { dip: dip.n, reason: 'failed' });
         return true;
       }

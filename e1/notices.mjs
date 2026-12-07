@@ -40,11 +40,16 @@ export const dipFigures = record => ({
 const dipText = f => `Store revenue from ${ist(f.dip_from)} to ${ist(f.dip_to)} was ${inr(f.dip_revenue_paise)}, `
   + `${f.gap_pct}% below the same 24 h a week earlier (${inr(f.comparison_revenue_paise)}).`;
 
-// Why an investigation couldn't finish, in the merchant's words; the status itself stays in the figures. Every
-// other fail status is a run that ended without a usable proposal.
+// Why an investigation couldn't finish, in the merchant's words, by the status its last run ended with (a void
+// status twice over when it was not scored), or `not_admitted`; the code itself stays in the figures. Every other
+// fail status is a run that ended without a usable proposal.
 export const WHY = Object.freeze({
   not_admitted: 'the spending limit left no room for it',
-  not_scored: 'the model provider failed twice',
+  provider_unavailable: 'the model provider failed twice',
+  spend_ceiling_reached: 'it reached the spending limit',
+  model_version_changed: 'the model changed while it ran',
+  reservation_bound_broken: 'its spending check failed',
+  ledger_unavailable: 'the spending ledger could not be read',
   run_timeout: 'it ran out of time',
   context_overflow: 'it read more than it could hold',
 });
