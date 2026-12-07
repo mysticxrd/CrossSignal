@@ -92,7 +92,7 @@ const restarts = status => VOID_STATUSES.has(status) || status === 'crashed';
 // A log as a rerun finds it: null when there is no file; else its whole lines and their head (a torn last line is
 // left to the crash closer, which cuts it), or `broken` when the chain breaks before its last line, or bytes follow
 // a `closed` line: a closed log is never written again, so a tail after it is damage, not a torn write.
-function readLog(folder, id) {
+export function readLog(folder, id) {
   const path = join(folder, `${id}.jsonl`);
   if (!existsSync(path)) return null;
   const text = readFileSync(path, 'utf8'), end = text.lastIndexOf('\n') + 1, chain = verifyChain(text.slice(0, end));
