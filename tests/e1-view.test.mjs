@@ -11,12 +11,13 @@ import { buildCase } from '../e1/case.mjs';
 import { CODE_KEY, codeCard, codeProvider } from '../e1/code-provider.mjs';
 import { oracleProposal } from '../e1/grader/grade.mjs';
 import { LOOP_CAPS, countCalls } from '../e1/loop.mjs';
-import { inbox, inr } from '../e1/notices.mjs';
-import { closeNotRun, sha256, verifyChain } from '../e1/run-log.mjs';
-import { Admission, runCase } from '../e1/run.mjs';
+import { WHY, inbox, inr } from '../e1/notices.mjs';
+import { closeNotRun, createRunLog, sha256, verifyChain } from '../e1/run-log.mjs';
+import { Admission, restartId, runCase } from '../e1/run.mjs';
 import { SESSION_WATCH } from '../e1/session-watch.mjs';
 import { openSession } from '../e1/session.mjs';
 import { ist } from '../e1/tools/core.mjs';
+import { triggerRecord } from '../e1/trigger.mjs';
 import { TOOLSET } from '../e1/tools/index.mjs';
 import { viewHtml } from '../e1/view-html.mjs';
 import { runAt, sessionView } from '../e1/view.mjs';
@@ -51,7 +52,10 @@ function chattyInvestigator(policy, budget) {
 async function open(t, fixture = notifyCase) {
   const { key, spec } = fixture, world = buildCase({ ...spec, rows });
   const dir = mkdtempSync(join(tmpdir(), 'e1-view-')), budget = new OrderBudget(join(dir, 'budget.sqlite'), 0);
-  const policy = async function* () { yield [['wc_list_orders', { status: 'processing' }]]; yield [['propose', oracleProposal(key)]]; };
+  // The second turn calls a tool the toolset doesn't have, named by the canary: a name is model text too.
+  const policy = async function* () {
+    yield [['wc_list_orders', { status: 'processing' }]]; yield [[CANARY, {}]]; yield [['propose', oracleProposal(key)]];
+  };
   let session, runId;
   t.after(() => {
     const log = runId && session.runLog(runId);
@@ -81,9 +85,11 @@ test('every figure on the view is its record\'s field, and the outbox is the ses
   assert.equal(view.clock.case_at, session.now());
   assert.deepEqual(view.inbox, inbox(events));
   const run = verifyChain(runText(runId())).events;
-  assert.deepEqual(view.progress.tools, run.filter(e => e.type === 'call_intent').map(e => e.tool));
+  const known = new Set(TOOLSET.definitions.map(d => d.name)), ran = new Map(run.filter(e => e.type === 'call_outcome').map(e => [e.intent, e.ran]));
+  assert.deepEqual(view.progress.tools, run.filter(e => e.type === 'call_intent')
+    .map(e => ({ tool: known.has(e.tool) ? e.tool : 'unknown tool', ran: ran.get(e.seq) })));
   assert.deepEqual([view.progress.calls, view.progress.calls_left], [countCalls(run), LOOP_CAPS.calls - countCalls(run)]);
-  assert.ok(view.progress.tools.includes('wc_list_orders'));
+  assert.deepEqual(view.progress.tools.map(c => c.tool), ['wc_list_orders', 'unknown tool', 'propose']);
   const html = viewHtml(view);
   for (const paise of [trigger.dip_revenue_paise, trigger.comparison_revenue_paise]) assert.ok(html.includes(inr(paise)));
   assert.ok(html.includes(ready.text.split('\n')[0].replaceAll("'", '&#39;')));
@@ -109,19 +115,27 @@ test('the view at cursor k is the view of the log cut at k, and model text never
     const cut = sessionView({ events: events.filter(e => e.seq <= k), runText });
     assert.deepEqual({ ...whole, last: null }, { ...cut, last: null }, `cursor ${k}`);
     assert.equal(whole.cursor, k);
+    if (whole.progress?.in_flight) assert.deepEqual(whole.progress.tools, [], `a replay inside a run shows no calls (cursor ${k})`);
     const html = viewHtml(whole);
     assert.ok(!JSON.stringify(whole).includes(CANARY) && !html.includes(CANARY), `model text at cursor ${k}`);
   }
 });
 
-test('a run log mid-write renders as written so far, a broken one says where it breaks, and text is escaped', async t => {
+test('live, a run in flight renders as written so far, a broken one says where it breaks, and text is escaped', async t => {
   const { session, runText, runId } = await open(t);
   const events = session.events(), id = runId(), text = runText(id);
-  const torn = sessionView({ events, runText: x => x === id ? `${text}{"partial":` : runText(x) });
-  assert.deepEqual(torn, sessionView({ events, runText }));
+  // The lab's view while the run goes on: the log ends at run_started and the run's file is read as it stands.
+  const started = events.find(e => e.type === 'run_started'), inFlight = events.filter(e => e.seq <= started.seq);
+  const live = fileText => sessionView({ events: inFlight, live: true, runText: x => x === id ? fileText : runText(x) });
+  const torn = live(`${text}{"partial":`);
+  assert.deepEqual(torn, live(text));
+  assert.deepEqual([torn.progress.in_flight, torn.progress.broken], [true, null]);
+  assert.deepEqual(torn.progress.tools.map(c => c.tool), ['wc_list_orders', 'unknown tool', 'propose']);
+  // A replay at the same cursor shows the run started and no calls, even asked for live, as its log goes on past it.
+  for (const asked of [false, true]) assert.deepEqual(sessionView({ events, runText, cursor: started.seq, live: asked }).progress.tools, []);
   const lines = text.split('\n'), at = 2;
   lines[at] = lines[at].replace('"seq":', '"seq": ');
-  const broken = sessionView({ events, runText: x => x === id ? lines.join('\n') : runText(x) });
+  const broken = live(lines.join('\n'));
   assert.equal(broken.progress.broken.seq, verifyChain(lines.join('\n')).error?.seq ?? -1);
   assert.ok(viewHtml(broken).includes(`Run log breaks at seq ${broken.progress.broken.seq}`));
   // A bound reads to the line it names and no further; one the file does not reach is reported.
@@ -134,4 +148,33 @@ test('a run log mid-write renders as written so far, a broken one says where it 
   const wall = '<b>wall</b>';
   const html = viewHtml(sessionView({ events, runText, wall }));
   assert.ok(html.includes('&lt;b&gt;wall&lt;/b&gt;') && !html.includes(wall));
+});
+
+// A void attempt's run log, written by hand: its header, then one send settled at `micros`.
+function voidAttempt(dir, runId, micros) {
+  const path = join(dir, `${runId}.jsonl`), log = createRunLog(path, { run_id: runId });
+  log.append('send_outcome', { intent: 1, turn: 1, response: CANARY, settled_micros: micros });
+  log.close('provider_unavailable');
+  return { run_id: runId, status: 'provider_unavailable', head: verifyChain(readFileSync(path, 'utf8')).head };
+}
+
+test('cost so far counts every attempt, and a dip refused admission renders with no run', t => {
+  const { key, spec } = notifyCase, world = buildCase({ ...spec, rows });
+  const dir = mkdtempSync(join(tmpdir(), 'e1-view-attempts-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const runId = 's-d1-i1', runs = [voidAttempt(dir, runId, 1200), voidAttempt(dir, restartId(runId), 345)];
+  const runText = id => existsSync(join(dir, `${id}.jsonl`)) ? readFileSync(join(dir, `${id}.jsonl`), 'utf8') : null;
+  const opened = [{ type: 'header', seq: 0, session_id: 's', start: key.now },
+    { type: 'trigger', seq: 1, at: key.now, record: JSON.parse(triggerRecord(world, key.now)) },
+    { type: 'dip_opened', seq: 2, at: key.now, dip: 1 }, { type: 'run_started', seq: 3, at: key.now, dip: 1, run_id: runId, n: 1 }];
+  const closed = { type: 'run_closed', seq: 4, at: key.now, dip: 1, run_id: runId, outcome: 'not_scored', status: 'provider_unavailable', runs };
+  const settled = runs.flatMap(r => verifyChain(runText(r.run_id)).events).filter(e => e.type === 'send_outcome')
+    .reduce((sum, e) => sum + e.settled_micros, 0);
+  const view = sessionView({ events: [...opened, closed], runText });
+  assert.deepEqual([view.progress.cost_micros, view.progress.run_id, view.progress.attempts], [settled, restartId(runId), 2]);
+  assert.equal(sessionView({ events: opened, runText, live: true }).progress.cost_micros, settled);
+  const refused = sessionView({ events: [...opened, { ...closed, outcome: 'not_admitted', status: null, runs: [] }], runText });
+  assert.deepEqual([refused.progress.run_id, refused.progress.tools, refused.progress.ended], [null, [], WHY.not_admitted]);
+  assert.ok(viewHtml(refused).includes('No run log was opened.'));
+  assert.equal(sessionView({ events: opened, runText, cursor: -5 }).cursor, 0);
 });

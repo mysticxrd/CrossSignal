@@ -46,10 +46,11 @@ function dip({ dip: d }) {
 
 function progress({ progress: p }) {
   if (!p) return '';
-  const state = p.in_flight ? 'Investigating now' : `Investigation ended: ${h(p.status)}`;
+  const state = p.in_flight ? 'Investigating now' : `Investigation ended: ${h(p.ended)}`;
   const broken = p.broken ? `<p class="broken">Run log breaks at seq ${h(p.broken.seq)}: ${h(p.broken.reason)}</p>` : '';
-  const tools = p.tools.length ? `<ol>${p.tools.map(t => `<li>${h(t)}</li>`).join('')}</ol>` : '<p class="muted">No tool called yet.</p>';
-  return `<section><h2>${state}</h2><p class="muted">Run ${h(p.run_id)}</p>${broken}
+  const tools = p.tools.length ? `<ol>${p.tools.map(c => `<li>${h(c.tool)}${c.ran === false ? ' (not run)' : ''}</li>`).join('')}</ol>`
+    : `<p class="muted">${p.in_flight ? 'No call shown yet.' : 'No call was made.'}</p>`;
+  return `<section><h2>${state}</h2><p class="muted">${p.run_id ? `Run ${h(p.run_id)}${p.attempts > 1 ? ` (attempt ${h(p.attempts)})` : ''}` : 'No run log was opened.'}</p>${broken}
 <p>${h(p.calls)} of ${h(p.calls + p.calls_left)} calls used (the proposal is not counted) · cost so far ${h(usd(p.cost_micros))}</p>${tools}
 <p class="muted">The agent's own words appear only with its proposal.</p></section>`;
 }
