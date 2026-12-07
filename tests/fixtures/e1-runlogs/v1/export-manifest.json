@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "batch": "fixture",
+  "mask_version": 1,
+  "runs": [
+    {
+      "run_id": "dev-05-r1-3f5b60851258",
+      "case_id": "dev-05",
+      "set": "development",
+      "status": "proposed",
+      "original": {
+        "sha256": "207a5b9f895eade19525a45d577bbeb88f2272e19cabc9a622aac0e3c859f79c",
+        "head": "b2f0624e5dd016bab58adb3fe0870fe6fa254821b971cbe6f94e8eeec3550b8c",
+        "bytes": 46740
+      },
+      "masked": {
+        "sha256": "d5ddf49faa0c094a538bd28c6ece202863bf9c0183e53f188318bc66b72b5ab4",
+        "head": "86cee022d50dd894d350cd5880b439d431fe88479cedc85c4bddcce007d431ab",
+        "bytes": 47114
+      }
+    },
+    {
+      "run_id": "dev-05-r2-fc795570e890",
+      "case_id": "dev-05",
+      "set": "development",
+      "status": "no_action",
+      "original": {
+        "sha256": "de313a24921cfae276caf075fe4a1dc6a7fcb22dc616fa4a2b23b44c8f37a465",
+        "head": "a34c9d0ef6456b44dbd16e07238162d17a9fbc6217a466259e82e5bdad981320",
+        "bytes": 3366
+      },
+      "masked": {
+        "sha256": "d61f75ad4db43c30e85b4030d07e28dcedd76a82b7d73838cb8d5224b4c7f19a",
+        "head": "8f0dadf9a312fb726e3a9a83cd47bfa71141dfd8fe3ab373cc7eec558f9cc951",
+        "bytes": 3562
+      }
+    }
+  ]
+}
