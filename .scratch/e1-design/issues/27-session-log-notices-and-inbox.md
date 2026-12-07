@@ -8,7 +8,7 @@
 
 **Blocked by:** 20: A batch runner that never runs a run twice
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Lifecycle tests.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] Lifecycle tests.
+- [x] `npm test` and `npm run lint` pass.

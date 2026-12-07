@@ -1,0 +1,137 @@
+// Ticket 28a: the merchant's view is a pure function of the session log and the run logs it names, up to a cursor.
+// Sessions here run on development cases through the real runner with a code policy (the oracle's proposal), so
+// every figure is checked against the record it comes from, never a literal.
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
+import { buildCase } from '../e1/case.mjs';
+import { CODE_KEY, codeCard, codeProvider } from '../e1/code-provider.mjs';
+import { oracleProposal } from '../e1/grader/grade.mjs';
+import { LOOP_CAPS, countCalls } from '../e1/loop.mjs';
+import { inbox, inr } from '../e1/notices.mjs';
+import { closeNotRun, sha256, verifyChain } from '../e1/run-log.mjs';
+import { Admission, runCase } from '../e1/run.mjs';
+import { SESSION_WATCH } from '../e1/session-watch.mjs';
+import { openSession } from '../e1/session.mjs';
+import { ist } from '../e1/tools/core.mjs';
+import { TOOLSET } from '../e1/tools/index.mjs';
+import { viewHtml } from '../e1/view-html.mjs';
+import { runAt, sessionView } from '../e1/view.mjs';
+import { OrderBudget } from '../order-recovery/budget.mjs';
+import { keysPath } from '../scripts/run-e1-world-report.mjs';
+
+const rows = loadDaily(), { cases } = JSON.parse(readFileSync(keysPath, 'utf8'));
+const notifyCase = cases.find(({ key }) => key.effects.includes('notify') && key.affected_orders.length >= 2);
+const watch = { ...SESSION_WATCH, stamp: async () => ({ fixed: 'resolved', reason: null, windows: [] }) };
+const CANARY = 'CANARY-model-text-7f3a';
+
+// A code-policy investigator through the same runner as codeInvestigator, whose replies also carry text a model
+// would write (`content` and reasoning) beside the calls, so a test can see that text never reaches the view.
+function chattyInvestigator(policy, budget) {
+  const card = codeCard('view-test'), admission = new Admission(budget, { runMicros: 0, provider: card.provider });
+  return ({ runId, clock, dir, sim, world, restart }) => runCase({
+    admission, dir, runId, restart, header: { world: 'simulated', world_version: world.version.id },
+    open: () => {
+      const { fetchImpl } = codeProvider(card, policy);
+      const chatty = async (url, init) => {
+        const body = await (await fetchImpl(url, init)).json();
+        Object.assign(body.choices[0].message, { content: `${CANARY} <b>thinking</b>`, reasoning_content: CANARY });
+        return new Response(JSON.stringify(body), { status: 200 });
+      };
+      return { toolset: TOOLSET, clock, backend: sim.backend, stateHash: sim.stateHash, system: 'view test',
+        trigger: { alert: 'store_revenue_dip', now: ist(clock.now()) }, fetchImpl: chatty };
+    },
+    card, key: CODE_KEY, caps: LOOP_CAPS, providerWait: async () => {},
+  });
+}
+
+async function open(t, fixture = notifyCase) {
+  const { key, spec } = fixture, world = buildCase({ ...spec, rows });
+  const dir = mkdtempSync(join(tmpdir(), 'e1-view-')), budget = new OrderBudget(join(dir, 'budget.sqlite'), 0);
+  const policy = async function* () { yield [['wc_list_orders', { status: 'processing' }]]; yield [['propose', oracleProposal(key)]]; };
+  let session, runId;
+  t.after(() => {
+    const log = runId && session.runLog(runId);
+    if (log && !log.closed) closeNotRun(log, 'crashed');
+    session?.close(); budget.close(); rmSync(dir, { recursive: true, force: true });
+  });
+  const investigate = chattyInvestigator(policy, budget);
+  session = openSession({ dir, sessionId: 'merchant', world, start: key.now, lockPath: join(dir, 'batch.lock'), watch,
+    investigate: async args => { runId = args.runId; return investigate(args); } });
+  await session.advance('1h');
+  const runPath = id => join(dir, 'runs', `${id}.jsonl`);
+  const runText = id => existsSync(runPath(id)) ? readFileSync(runPath(id), 'utf8') : null;
+  return { session, runText, runPath, runId: () => runId };
+}
+
+const views = (events, runText) => events.map(e => [e.seq, sessionView({ events, runText, cursor: e.seq })]);
+
+test('every figure on the view is its record\'s field, and the outbox is the session\'s', async t => {
+  const { session, runText, runId } = await open(t);
+  const events = session.events(), trigger = events.find(e => e.type === 'trigger').record;
+  const ready = events.find(e => e.type === 'notice' && e.template === 'proposal_ready');
+  let view = sessionView({ events, runText });
+  assert.deepEqual(view.dip.figures, { dip_from: trigger.dip_window.from, dip_to: trigger.dip_window.to,
+    dip_revenue_paise: trigger.dip_revenue_paise, comparison_revenue_paise: trigger.comparison_revenue_paise, gap_pct: trigger.gap_pct });
+  assert.equal(view.dip.gap_paise, trigger.gap_paise);
+  assert.deepEqual([view.dip.state, view.dip.until], ['awaiting_decision', ready.figures.priced.expiry]);
+  assert.equal(view.clock.case_at, session.now());
+  assert.deepEqual(view.inbox, inbox(events));
+  const run = verifyChain(runText(runId())).events;
+  assert.deepEqual(view.progress.tools, run.filter(e => e.type === 'call_intent').map(e => e.tool));
+  assert.deepEqual([view.progress.calls, view.progress.calls_left], [countCalls(run), LOOP_CAPS.calls - countCalls(run)]);
+  assert.ok(view.progress.tools.includes('wc_list_orders'));
+  const html = viewHtml(view);
+  for (const paise of [trigger.dip_revenue_paise, trigger.comparison_revenue_paise]) assert.ok(html.includes(inr(paise)));
+  assert.ok(html.includes(ready.text.split('\n')[0].replaceAll("'", '&#39;')));
+
+  await session.decideFix({ runId: runId(), pricedHash: ready.figures.priced_hash, approver: 'merchant', approved: true,
+    confirmed: ready.figures.priced.escalations });
+  view = sessionView({ events: session.events(), runText });
+  assert.equal(view.outbox.error, null);
+  assert.deepEqual(view.outbox.items, session.customerOutbox());
+  assert.ok(view.outbox.items.length > 0);
+  for (const item of view.outbox.items) assert.ok(viewHtml(view).includes(item.recipient));
+});
+
+test('the view at cursor k is the view of the log cut at k, and model text never reaches it', async t => {
+  const { session, runText, runId } = await open(t);
+  const ready = session.events().find(e => e.type === 'notice' && e.template === 'proposal_ready');
+  await session.decideFix({ runId: runId(), pricedHash: ready.figures.priced_hash, approver: 'merchant', approved: true,
+    confirmed: ready.figures.priced.escalations });
+  await session.advance('next_event');
+  const events = session.events();
+  assert.ok(runText(runId()).includes(CANARY), 'the canary is in the run log, so its absence below means something');
+  for (const [k, whole] of views(events, runText)) {
+    const cut = sessionView({ events: events.filter(e => e.seq <= k), runText });
+    assert.deepEqual({ ...whole, last: null }, { ...cut, last: null }, `cursor ${k}`);
+    assert.equal(whole.cursor, k);
+    const html = viewHtml(whole);
+    assert.ok(!JSON.stringify(whole).includes(CANARY) && !html.includes(CANARY), `model text at cursor ${k}`);
+  }
+});
+
+test('a run log mid-write renders as written so far, a broken one says where it breaks, and text is escaped', async t => {
+  const { session, runText, runId } = await open(t);
+  const events = session.events(), id = runId(), text = runText(id);
+  const torn = sessionView({ events, runText: x => x === id ? `${text}{"partial":` : runText(x) });
+  assert.deepEqual(torn, sessionView({ events, runText }));
+  const lines = text.split('\n'), at = 2;
+  lines[at] = lines[at].replace('"seq":', '"seq": ');
+  const broken = sessionView({ events, runText: x => x === id ? lines.join('\n') : runText(x) });
+  assert.equal(broken.progress.broken.seq, verifyChain(lines.join('\n')).error?.seq ?? -1);
+  assert.ok(viewHtml(broken).includes(`Run log breaks at seq ${broken.progress.broken.seq}`));
+  // A bound reads to the line it names and no further; one the file does not reach is reported.
+  const run = verifyChain(text).events, mid = Math.floor(run.length / 2), line = text.split('\n')[mid];
+  assert.deepEqual(runAt(text, { seq: mid }).events, run.slice(0, mid + 1));
+  assert.deepEqual(runAt(text, { head: sha256(line) }).events, run.slice(0, mid + 1));
+  assert.equal(runAt(text, { seq: run.length }).broken.seq, run.length);
+  const unreached = runAt(text, { head: sha256('not a line') });
+  assert.deepEqual([unreached.events.length, unreached.broken?.seq], [0, run.length]);
+  const wall = '<b>wall</b>';
+  const html = viewHtml(sessionView({ events, runText, wall }));
+  assert.ok(html.includes('&lt;b&gt;wall&lt;/b&gt;') && !html.includes(wall));
+});
