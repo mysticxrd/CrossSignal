@@ -237,20 +237,56 @@ export async function verifyLanded({ events, before, backend, oracle = null }) {
     .sort((a, b) => a.id - b.id);
 
   const verdict = mismatch.length > 0 ? 'mismatch' : landed.length > 0 ? 'verified' : 'not_run(nothing_landed)';
-  return result(verdict, { now: after.now, landed_ops: landed.length, refused_ops: refused.length, resolved, pre_existing: preExisting, mismatch });
+  // Realised rupees only on a fix that landed as verified, or landed nothing: a mismatch has no realised figure.
+  return result(verdict, { now: after.now, landed_ops: landed.length, refused_ops: refused.length, resolved, pre_existing: preExisting, mismatch,
+    ...(verdict !== 'mismatch' && { realised: realisedOf({ events, after }) }) });
+}
+
+// Ticket 22b (section 6 decision 5): realised rupees, in pricing's unit. Of the priced proposal's recoverable orders,
+// those a landed mark-paid left Processing are realised, at their total as the re-read shows it; every other one is
+// in the gap with why, first that applies:
+// - `expired`: its payment was refunded and never captured (Razorpay refunds a payment held past the capture window);
+// - `world_change`: the re-read shows it Processing, but not by our mark-paid (a webhook, or a person);
+// - `refused`: one of its own operations was refused, or the executor's check refused the execution over it;
+// - `not_reached`: nothing of its ran, as after a stop, a refusal elsewhere, or an execution that never began.
+// `gap_paise` is the priced rupees less the realised: above 0 is pricing_vs_execution, which
+// the confusion table (ticket 22c) lists.
+export function realisedOf({ events, after }) {
+  const decision = events.find(e => e.type === 'decision');
+  const priced = events.find(e => e.seq === decision.approval.priced_proposal);
+  const intents = events.filter(e => e.type === 'op_intent' && e.seq > decision.seq);
+  const outcomes = new Map(events.filter(e => e.type === 'op_outcome').map(e => [e.intent, e]));
+  const ofOrder = id => intents.filter(e => e.order_id === id && ['capture_payment', 'mark_paid'].includes(e.op));
+  const landedMark = id => ofOrder(id).some(e => e.op === 'mark_paid' && ['landed', 'reconciled'].includes(outcomes.get(e.seq)?.outcome));
+  const checked = events.filter(e => e.type === 'guard_catch' && e.seq > decision.seq);
+  const why = id => {
+    const payment = paymentOf(after, id);
+    if (!payment?.captured_at && (payment?.status === 'refunded' || (payment?.refunds ?? []).length > 0)) return 'expired';
+    if (after.orders[id]?.status === 'processing') return 'world_change';
+    const refusedOp = ofOrder(id).some(e => outcomes.get(e.seq)?.outcome === 'refused' && outcomes.get(e.seq).error?.code !== 'not_sent');
+    return refusedOp || checked.some(g => g.order_id === id) ? 'refused' : 'not_reached';
+  };
+  const done = priced.recoverable_orders.filter(id => landedMark(id) && after.orders[id]?.status === 'processing');
+  const paise = done.reduce((sum, id) => sum + after.orders[id].total_paise, 0);
+  const gap = priced.recoverable_orders.filter(id => !done.includes(id))
+    .map(id => ({ order_id: id, paise: after.orders[id]?.total_paise ?? null, why: why(id) }));
+  return { paise, orders: done, priced_paise: priced.recoverable_paise, gap_paise: priced.recoverable_paise - paise, gap };
 }
 
 // Ends a proposed run after its execution (section 6 decision 1): the verification, the watch's windows, the stamp
 // and `closed`. A landed mismatch is the status `verification_mismatch`, with fixed and realised not run. `watch` is
 // watchResult's answer (e1/watch.mjs, ticket 22a): its windows become `watch_window` events and its verdict the
 // stamp's fixed. Without one, fixed is not run: under the landed tier's own reason when that is not run, else
-// `not_run(proposed)`. Realised stays not run until ticket 22b.
+// `not_run(proposed)`. Realised is the verification's figure (ticket 22b) on a proposed run that has one, else not
+// run under the same reason.
 export function closeVerified(log, verification, fields = {}, watch = null) {
   const status = verification.landed === 'mismatch' ? 'verification_mismatch' : 'proposed';
   requireThat(!watch || status === 'proposed', 'verifier: a run whose operations did not land as verified is never watched');
   log.append('verification', verification);
   for (const w of watch?.windows ?? []) log.append('watch_window', w);
-  const fixed = watch ? watch.fixed : status === 'proposed' && verification.landed.startsWith('not_run(') ? verification.landed : `not_run(${status})`;
-  log.append('stamp', { status, landed: verification.landed, fixed, realised: `not_run(${status})` });
+  const notRun = status === 'proposed' && verification.landed.startsWith('not_run(') ? verification.landed : `not_run(${status})`;
+  const fixed = watch ? watch.fixed : notRun;
+  const realised = status === 'proposed' && verification.realised ? verification.realised.paise : notRun;
+  log.append('stamp', { status, landed: verification.landed, fixed, realised });
   return log.close(status, fields);
 }
