@@ -34,6 +34,7 @@
     "verify:e1": "node scripts/verify-e1.mjs",
     "e1:batch": "node scripts/e1-batch.mjs",
     "e1:replay": "node scripts/e1-replay.mjs",
+    "e1:export": "node scripts/e1-export.mjs",
     "e1:watch": "node scripts/e1-watch-table.mjs",
     "test:legacy": "node scripts/test-offline.mjs --legacy",
     "test:build": "npm run build && node --test tests/rendered-html-build.test.mjs",
