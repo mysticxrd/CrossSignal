@@ -4,7 +4,7 @@
 
 **Blocked by:** 24: Stub-model replay and `replay --check`
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Export refuses a surviving email, phone or key shape.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] Export refuses a surviving email, phone or key shape.
+- [x] `npm test` and `npm run lint` pass.
