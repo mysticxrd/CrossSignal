@@ -17,6 +17,7 @@ import { codeRun } from '../e1/code-run.mjs';
 import { confusionTable, renderTable } from '../e1/confusion.mjs';
 import { GRADER_VERSION, oracleProposal } from '../e1/grader/grade.mjs';
 import { keysPath } from './run-e1-world-report.mjs';
+import { checkFixtures } from './e1-replay.mjs';
 
 export const scoreboardPath = new URL('../reports/e1/scoreboard.json', import.meta.url);
 export const watchPath = new URL('../reports/e1/watch.md', import.meta.url);
@@ -110,6 +111,7 @@ if (process.argv[1] && resolve(process.argv[1]) === self) {
     requireThat(c, `verify:e1: no development case ${process.argv[at + 1]}`);
     process.stdout.write(JSON.stringify(await scoreCase(c)));
   } else {
+    await checkFixtures();
     const started = Date.now(), board = await scoreboard();
     if (process.argv.includes('--write')) {
       writeFileSync(scoreboardPath, renderScoreboard(board));

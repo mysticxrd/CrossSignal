@@ -1,0 +1,1 @@
+{"batch":"fixture","card":{"contextTokens":null,"id":"code-oracle","model":"crosssignal/oracle","provider":"code","usdPerMillion":{"cachedInput":0,"input":0,"output":0}},"cases":["dev-05"],"harness_version":"7ece32d79065f167302d180f1332e89a8441d23218b97c59883c5ea71269872a","repeats":2,"world_version":"e1-world-14"}

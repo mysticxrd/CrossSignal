@@ -4,7 +4,7 @@
 
 **Blocked by:** 20: A batch runner that never runs a run twice
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Byte-for-byte reproduction on fixtures.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] Byte-for-byte reproduction on fixtures.
+- [x] `npm test` and `npm run lint` pass.

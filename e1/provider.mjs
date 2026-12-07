@@ -57,7 +57,7 @@ export function inspectE1Response(raw, card, outputCap) {
 // An attempt with no checkable answer keeps its full reservation until a logged correction settles it.
 // Every thrown error carries `attempts`, each with its HTTP status, the provider's text (key hidden) and backoff.
 export async function sendE1({ body, card, key, budget, runId, send, persist = async () => {},
-  fetchImpl = globalThis.fetch, wait = sleep, timeoutMs = 180000 }) {
+  fetchImpl = globalThis.fetch, wait = sleep, timeoutMs = 180000, utc = () => new Date().toISOString() }) {
   check(validKey(key), 'provider_key_unavailable');
   check(body.model === card.model, 'price_card_model_mismatch');
   const payload = JSON.stringify(body), outputCap = body.max_completion_tokens;
@@ -66,7 +66,7 @@ export async function sendE1({ body, card, key, budget, runId, send, persist = a
     for (let attempt = 1; ; attempt++) {
       const ledgerKey = ledgerAttempt(send, attempt);
       const record = { attempt, reservedMicros: reserveMicros(card, Buffer.byteLength(payload), outputCap),
-        startedAt: new Date().toISOString() };
+        startedAt: utc() };
       budget.reserve(runId, ledgerKey, record.reservedMicros);
       attempts.push(record);
       const response = await fetchImpl(`${nebius}/chat/completions`, { method: 'POST', redirect: 'error', signal,

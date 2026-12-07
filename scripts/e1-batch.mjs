@@ -18,6 +18,7 @@ import { CODE_KEY, codeCard, codeProvider } from '../e1/code-provider.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { keysPath } from './run-e1-world-report.mjs';
 import { methods } from './verify-e1.mjs';
+import { batchSystem, checkLog, logFiles } from './e1-replay.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const PREREGISTERED = JSON.parse(readFileSync(new URL('../e1/preregistration.json', import.meta.url), 'utf8')).batch;
@@ -46,10 +47,15 @@ export async function batchCommand(args, { dir = resolve(root, 'outputs/e1-runlo
   const budget = new OrderBudget(join(dir, values.batch, 'ledger.sqlite'), 0);
   try {
     const runs = await runBatch({ batch: values.batch, cases, repeats: Number(values.repeats), card, apiKey: CODE_KEY, budget, runMicros: 0, dir,
-      system: `No model: the turns are code, the ${values.method} policy (e1/checklist.mjs, scripts/verify-e1.mjs).`,
+      system: batchSystem(values.method),
       lockPath: lockPath ?? sharedLockPath(), fetchFor: ({ caseId }) => codeProvider(card, methods(byId.get(caseId).key)[values.method]).fetchImpl });
     for (const r of runs) log(`${r.run_id.padEnd(32)} ${r.ran ? 'ran    ' : 'skipped'} ${r.status}`);
     log(`${runs.filter(r => r.ran).length} ran, ${runs.filter(r => !r.ran).length} already closed; logs in ${join(dir, values.batch)}`);
+    const folder = join(dir, values.batch);
+    for (const file of logFiles(folder)) {
+      const result = await checkLog(join(folder, file));
+      log(`replay ${file}: ${result.status} ${result.detail ?? result.head}`);
+    }
     return runs;
   } finally {
     budget.close();

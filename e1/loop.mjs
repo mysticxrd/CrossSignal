@@ -71,7 +71,7 @@ export function voidStatus(error) {
 // with this run already claimed; `ms` is a monotonic clock in milliseconds, for the two time caps and the log's
 // wall-time fields, never for anything the model sees.
 export async function runLoop({ log, runId, card, key, budget, system, trigger, toolset, backend, clock, stateHash = null,
-  fetchImpl, providerWait = sleep, ms = () => performance.now(), caps = LOOP_CAPS }) {
+  fetchImpl, providerWait = sleep, ms = () => performance.now(), utc, caps = LOOP_CAPS }) {
   const start = ms(), at = () => Math.round(ms() - start);
   // Agent time (F6): each send's latency less the backoff it waited, plus each call's tool time.
   let agentMs = 0, spent = 0, forcedBy = null;
@@ -125,7 +125,7 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
     };
     let result;
     try {
-      result = await sendE1({ body, card, key, budget, runId, send: sent, fetchImpl, wait,
+      result = await sendE1({ body, card, key, budget, runId, send: sent, fetchImpl, wait, utc,
         // AbortSignal.timeout takes whole milliseconds only, and performance.now() is fractional.
         timeoutMs: Math.max(1, Math.floor(Math.min(caps.send_ms, caps.wall_ms - (ms() - start)))),
         persist: async answer => {
