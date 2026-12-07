@@ -7,8 +7,7 @@
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { WORLD_VERSION } from './world.mjs';
 
-// Every notice section 8 names, by template, with its urgency. Templates join TEXT as the slice that sends them
-// lands (27c: the proposal, its expiry and an unlanded execution).
+// Every notice section 8 names, by template, with its urgency.
 export const URGENCY = Object.freeze({
   proposal_ready: 'urgent', expiry_soon: 'urgent', failed: 'urgent', expired: 'urgent', unlanded: 'urgent',
   no_cause: 'quiet', wait: 'quiet', watch_closed: 'quiet',
@@ -30,7 +29,7 @@ export const CHECK_BY_HAND = Object.freeze([
 
 // Whole rupees as whole rupees, anything else to two decimals.
 export const inr = paise => `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
-const ist = unix => `${new Date((unix + WORLD_VERSION.utc_offset_s) * 1000).toISOString().slice(0, 16).replace('T', ' ')} IST`;
+const ist = unix => `${new Date((unix + WORLD_VERSION.utc_offset_s) * 1000).toISOString().slice(0, unix % 60 ? 19 : 16).replace('T', ' ')} IST`;
 
 // The dip as its trigger record states it: the figures every notice about a dip repeats.
 export const dipFigures = record => ({
@@ -51,9 +50,17 @@ export const WHY = Object.freeze({
   reservation_bound_broken: 'its spending check failed',
   ledger_unavailable: 'the spending ledger could not be read',
   run_timeout: 'it ran out of time',
+  fix_check_failed: 'the session could not finish checking the fix',
   context_overflow: 'it read more than it could hold',
   run_cap: f => `it has already run ${f.runs} times on this dip`,
   past_last_now: 'the simulated store has no days left to investigate',
+  clock_ended: 'the simulated store ran out of time for a decision',
+  targets_changed: 'the affected records changed after the fix was priced',
+  escalation_unconfirmed: 'the fix needed a second confirmation',
+  switch_on: 'the operator paused approvals',
+  switch_unreadable: 'the operator switch could not be read',
+  stop_on: 'the merchant stopped this fix',
+  stop_unreadable: 'the merchant stop could not be read',
 });
 const why = f => { const text = WHY[f.reason] ?? 'it ended without a usable proposal'; return typeof text === 'function' ? text(f) : text; };
 // Why a watch stayed uncertain (e1/watch.mjs watchVerdict), in the merchant's words.
@@ -63,10 +70,25 @@ export const UNSURE = Object.freeze({
   no_clean_baseline: 'there are too few comparable weeks',
   between_thresholds: 'revenue is between its usual level and a new dip',
 });
+const CAUSE = {
+  plugin_670: 'Razorpay plugin issue #670', late_authorization: 'late payment authorizations',
+  webhook_disabled: 'a disabled webhook', webhook_delayed: 'delayed webhook deliveries',
+  upi_outage: 'a payment method outage', traffic_drop: 'a drop in traffic', bad_deploy: 'a faulty deploy',
+};
+const ACTION = {
+  capture_payments: 'capture payments', mark_orders_paid: 'mark orders paid', enable_webhook: 'enable the webhook',
+  update_plugin: 'update the plugin', rollback_deploy: 'roll back the deploy', notify: 'prepare customer updates',
+};
 const TEXT = {
   failed: f => [dipText(f), `Our investigation couldn't finish: ${why(f)}. Please check by hand:`,
     ...CHECK_BY_HAND.map((line, i) => `${i + 1}. ${line}`)].join('\n'),
-  // No model text: what the run found is on the card (ticket 28), never in a notice.
+  proposal_ready: ({ priced, ...f }) => `${dipText(f)} Suspected cause: ${CAUSE[priced.proposal.cause] ?? 'unclear'}. `
+    + `Proposed fix: ${priced.proposal.effects.map(e => ACTION[e.type]).join(', ')}. Recoverable: ${inr(priced.recoverable_paise)}. `
+    + `Approve or reject by ${ist(priced.expiry)}.${priced.escalations.length ? ' This fix needs a second confirmation.' : ''}`,
+  expiry_soon: f => `${dipText(f)} Approval expires at ${ist(f.expiry)}. Approve or reject before then.`,
+  expired: f => `${dipText(f)} The proposal expired at ${ist(f.expiry)}. No changes were made.`,
+  unlanded: f => `${dipText(f)} ${f.landed === 'mismatch' ? 'Verification found a mismatch' : f.execution === 'partially_applied'
+    ? 'Only part of the fix was applied' : 'The fix could not be completed'}. Please check the affected records.`,
   no_cause: f => `${dipText(f)} Nothing is broken: our investigation found no change behind it. We'll watch revenue for 48 h from ${ist(f.watch_from)}.`,
   wait: f => `${dipText(f)} Our investigation will look again at ${ist(f.recheck_at)}. Nothing to do until then.`,
   watch_closed: f => `${dipText(f)} ${f.fixed === 'resolved' ? 'Revenue is back to its usual level'
