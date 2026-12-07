@@ -33,9 +33,9 @@ export async function codeRun({ name, policy, id, world, key, rebuild, dir: pare
   const budget = new OrderBudget(join(dir, `${runId}.budget.sqlite`), 0);
   const sims = [];
   try {
-    let sim = null;
+    let sim = null, clock = null;
     const open = attempt => {
-      const clock = openCaseClock({ world, now: key.now });
+      clock = openCaseClock({ world, now: key.now });
       sim = openSimulator({ world, journal: join(dir, `${runId}-${attempt}.sim.jsonl`), clock: clock.now, rebuild });
       sims.push(sim);
       return { toolset: TOOLSET, clock, backend: sim.backend, stateHash: sim.stateHash, system: system(name),
@@ -49,7 +49,7 @@ export async function codeRun({ name, policy, id, world, key, rebuild, dir: pare
     const events = () => verifyChain(readFileSync(path, 'utf8')).events;
     if (out.log) {
       const fields = { calls: out.result.calls, turns: out.result.turns, spent_micros: out.result.spent_micros };
-      out.execution = await finishProposed({ out, sim, world, key, controlsFor: () => NO_CONTROLS, fields });
+      out.execution = await finishProposed({ out, sim, clock, world, key, controlsFor: () => NO_CONTROLS, fields });
     }
     const logged = path && events();
     const verdict = logged && await grade({ events: logged, key, world });

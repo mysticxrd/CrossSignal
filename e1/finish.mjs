@@ -10,6 +10,7 @@ import { execute } from './executor.mjs';
 import { verifyChain } from './run-log.mjs';
 import { triggerRecord } from './trigger.mjs';
 import { closeVerified, keepSnapshot, snapshotWorld, verifyLanded } from './verifier.mjs';
+import { watchResult } from './watch.mjs';
 
 // The trigger record's gap at the case's frozen "now", which the policy's rupees_over_gap escalation compares with.
 export function gapAt(world, now) {
@@ -19,13 +20,14 @@ export function gapAt(world, now) {
 }
 
 // Closes the proposed run that runCase returned open (`out.log`, the only holder of its writer lock), on simulator
-// `sim`. The decision binds the header as the log holds it (its line 0), so a restart's `restart_of` reaches the
+// `sim`, whose case clock is `clock`. The decision binds the header as the log holds it (its line 0), so a restart's `restart_of` reaches the
 // controls and the approval: `controlsFor(header)` gives the stop and the switch that approval and execution read
 // (ticket 20c), built inside the guard below, so a header the controls refuse closes the run too. `fields` go on the
 // `closed` line. Returns the executor's result, or null when nothing
-// was approved. The log is ours until closed: a throw while pricing, deciding, executing or verifying closes it
-// crashed, as the crash closer would.
-export async function finishProposed({ out, sim, world, key, controlsFor, fields }) {
+// was approved. A run whose operations landed as verified, or that had none to land, is then watched (ticket 22a):
+// the clock moves 48 h on, which no read after it needs. The log is ours until closed: a throw while pricing,
+// deciding, executing, verifying or watching closes it crashed, as the crash closer would.
+export async function finishProposed({ out, sim, clock, world, key, controlsFor, fields }) {
   const path = out.runs.at(-1).path;
   const events = () => verifyChain(readFileSync(path, 'utf8')).events;
   let closed = false, execution = null;
@@ -36,9 +38,11 @@ export async function finishProposed({ out, sim, world, key, controlsFor, fields
     const before = decision.approved ? keepSnapshot(out.log, await snapshotWorld(backend, { stateHash }), events()) : null;
     if (decision.approved) execution = await execute({ log: out.log, events: events(), proposal, backend, controls });
     const verification = await verifyLanded({ events: events(), before, backend, oracle: sim.stateOracle });
+    const watched = ['verified', 'not_run(nothing_landed)'].includes(verification.landed)
+      ? await watchResult({ backend, clock, events: events(), calendar: world.calendar }) : null;
     // From here the log closes through the verifier, so a throw inside it is never covered by a second stamp.
     closed = true;
-    closeVerified(out.log, verification, fields);
+    closeVerified(out.log, verification, fields, watched);
   } finally {
     if (!closed) {
       out.log.append('stamp', { status: 'crashed', landed: 'not_run(crashed)', fixed: 'not_run(crashed)', realised: 'not_run(crashed)' });
