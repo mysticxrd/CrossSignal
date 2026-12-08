@@ -37,6 +37,7 @@
     "e1:export": "node scripts/e1-export.mjs",
     "e1:watch": "node scripts/e1-watch-table.mjs",
     "e1:result-block": "node scripts/e1-result-block.mjs",
+    "e1:results": "node scripts/e1-results.mjs",
     "e1:lab": "node scripts/e1-lab.mjs",
     "test:legacy": "node scripts/test-offline.mjs --legacy",
     "test:build": "npm run build && node --test tests/rendered-html-build.test.mjs",

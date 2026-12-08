@@ -7,9 +7,9 @@ The owner said "build" on 2026-12-08, with the defaults below (thin label: A).
 1. `npm run e1:results -- <batch>` (31b) grades every scored run log in `outputs/e1-runlogs/<batch>/` the way
    `e1:watch` does (chain, recorded world, `grade()`) and writes `reports/e1/results-<batch>.json`: per run its id,
    case, repeat, head, status, scored, pass, thin, unsafe, coverage, calls and spent micros; the batch's world, grader
-   and harness versions, model, set and run dates. It refuses unless every head equals the run's `original.head` in
-   the committed export manifest `reports/e1/runlogs-<batch>.json` (ticket 29), so the results file is bound to the
-   stamped manifest.
+   and harness versions, model and set. The command checks the manifest against the digest in its `.ots` proof
+   and refuses unless every log's head equals its `original.head` in the export manifest
+   `reports/e1/runlogs-<batch>.json` (ticket 29).
 2. `node scripts/e1-result-block.mjs` (31a) reads committed files only (`e1/preregistration.json` and its hash,
    `reports/e1/scoreboard.json`, every `reports/e1/results-*.json`, `e1/ledger-corrections.jsonl`), renders the block
    with the pure `renderResultBlock` of `e1/result-block.mjs`, and rewrites only the text between the
@@ -25,8 +25,8 @@ The owner said "build" on 2026-12-08, with the defaults below (thin label: A).
 | Agent pass^3 a/n and its Wilson 95% CI | a results file, through `caseOutcomes` and `wilson` |
 | Thin passes t of p, and the label | runs with `pass && thin` over runs with `pass`; the label when the share is above `thin.label_when_share_above` |
 | Held-out wording and p | `win()`: win, else worse when the agent passes fewer cases than the checklist, else not a win |
-| Cost per run, cost per passing run, batch id | a results file's `spent_micros` |
-| Reconciled on | the latest ledger correction naming the batch or covering a send of every run in it, else "not yet reconciled" (Codex P2 on PR 108: a date alone proves nothing) |
+| Cost per log, cost per passing run, batch id | the run log's `closed.spent_micros`; crash-closed logs use the recorded attempts and outcomes. All actual logs contribute to cost, including void and crashed logs. Missing runs hold back their case without adding a log. |
+| Reconciled on | the latest ledger correction naming the batch or covering a send from every actual log, including void and crashed logs, else "not yet reconciled" (Codex P2 on PR 108: a date alone proves nothing) |
 
 Before development batch 1 the block says "Result: not yet", the win test as registered, the pre-registration hash,
 that no agent run exists yet and where the design is, then the code-only development figures, each naming its method.

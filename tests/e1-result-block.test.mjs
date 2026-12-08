@@ -82,10 +82,10 @@ test('a development batch adds an agent line, labelled development, with its cos
     run('dev-short', true)];
   const text = renderResultBlock({ ...inputs, results: [devFile(runs)] });
   assert.match(text, /\*\*Result: not yet\.\*\*/);
-  assert.match(text, /16 simulated cases the agent was tuned on/);
+  assert.match(text, /Development: 16 simulated cases\*\* \(world/);
   // dev-x has an unscored run and dev-short one run of three: both held back, out of n, never counted as failures.
   assert.match(text, /Agent, batch `dev-1` \(stub, 13 runs\): pass\^3 3\/3 \(95% CI \d+% to 100%\) · 2 case\(s\) not scored, held back · thin passes 0 of 12/);
-  assert.match(text, /measured \$0\.0246 per run, \$0\.0267 per passing run · not yet reconciled/);
+  assert.match(text, /measured \$0\.0246 per log, \$0\.0267 per passing run · not yet reconciled/);
   assert.doesNotMatch(text, /No agent run yet|PLANNED: the agent's runs/);
   // A correction reconciles a batch only when it names the batch or covers a send of every run; a later date alone does not.
   const file = devFile(repeated(devRuns(3, 0)).map((r, i) => ({ ...r, run_id: `run-${i}` })));
