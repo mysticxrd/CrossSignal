@@ -6,7 +6,7 @@
 
 **Blocked by:** 28b: The approval card, end state first
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] An HTTP test drives a session to a proposal and approves it with the notice's hash; a second decision is refused; the server binds 127.0.0.1 only.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] An HTTP test drives a session to a proposal and approves it with the notice's hash; a second decision is refused; the server binds 127.0.0.1 only.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

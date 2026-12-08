@@ -91,10 +91,11 @@ const outbox = ({ outbox: o }) => `<section aria-label="Customer outbox"><h2>Cus
 ${o.error ? `<p class="broken">${h(o.error)}</p>` : ''}${o.items.length ? `<ul>${o.items.map(x => `<li>${h(x.recipient)}: ${h(x.template)} (not sent)</li>`).join('')}</ul>` : ''}</section>`;
 
 // The page for one view. `controls`, markup the caller has already escaped, lets the lab add its buttons without a
-// second renderer; a replay passes none. `decide` adds the card's approve and reject form (the live lab only).
-export function viewHtml(view, { controls = '', decide = false } = {}) {
+// second renderer; a replay passes none. `decide` adds the card's approve and reject form (the live lab only), and
+// `refresh` reloads the page every second while the lab works.
+export function viewHtml(view, { controls = '', decide = false, refresh = false } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CrossSignal lab</title><style>${CSS}</style></head><body><main>
+<title>CrossSignal lab</title>${refresh ? '<meta http-equiv="refresh" content="1">' : ''}<style>${CSS}</style></head><body><main>
 <h1>CrossSignal · session ${h(view.session_id)}</h1>${strip(view)}${clock(view)}${controls}
 ${dip(view)}${card(view, decide)}${progress(view)}${inbox(view)}${outbox(view)}
 <p class="muted">Session log at seq ${h(view.cursor)} of ${h(view.last)}.</p></main></body></html>`;
