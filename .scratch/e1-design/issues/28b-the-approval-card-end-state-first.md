@@ -6,8 +6,8 @@
 
 **Blocked by:** 28a: The renderer shows a session up to a cursor
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The card's figures equal the notice's priced proposal; a cited record no result showed is tagged "not read".
-- [ ] No key or value in the view carries the grader's or the answer key's fields.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] The card's figures equal the notice's priced proposal; a cited record no result showed is tagged "not read".
+- [x] No key or value in the view carries the grader's or the answer key's fields.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

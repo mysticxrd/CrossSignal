@@ -1,0 +1,75 @@
+// Ticket 28b (section 5 decision 11): the approval card, opened from the open dip's `proposal_ready` notice, in the
+// order a person decides: the end state, the cause and the agent's own words (labelled), the cited records tagged
+// "not read" when no tool result in the run showed them, the flags, the asks, the case time left, then approve or
+// reject with one confirmation per escalation. Every figure is the notice's priced proposal, checked against the hash
+// the decision will bind; the run log adds only which records its results showed. Nothing here reads an answer key
+// or a grade: `seenRefs` is the grader's rule for what a result shows, applied to the run's own lines.
+import { canonicalJson } from './canonical.mjs';
+import { seenRefs } from './grader/grade.mjs';
+import { CAUSE, inr } from './notices.mjs';
+import { POLICY } from './policy.mjs';
+import { sha256 } from './run-log.mjs';
+
+const orders = ids => ids.map(id => `#${id}`).join(', ');
+const TEMPLATE = { order_confirmed: 'order confirmed', payment_retry: 'please retry your payment', refund_on_its_way: 'your refund is on its way' };
+// What each effect leaves behind once it runs, in the merchant's words.
+const END = {
+  capture_payments: e => `Payments captured on orders ${orders(e.order_ids)}`,
+  mark_orders_paid: e => `Orders ${orders(e.order_ids)} marked paid`,
+  enable_webhook: () => 'The Razorpay webhook enabled',
+  update_plugin: () => 'The Razorpay plugin updated',
+  rollback_deploy: e => `Deploy #${e.deploy_id} rolled back`,
+  notify: e => `Customers of orders ${orders(e.order_ids)} sent "${TEMPLATE[e.template] ?? e.template}" (simulated, masked)`,
+};
+const limits = POLICY.escalate_above;
+const ESCALATION = {
+  captured_paise: p => `It captures ${inr(p.captured_paise)}, above ${inr(limits.captured_paise)}`,
+  orders: p => `It touches ${p.orders} orders, above ${limits.orders}`,
+  notices: p => `It sends ${p.notices} customer updates, above ${limits.notices}`,
+};
+const FLAG = {
+  rupees_over_gap: p => `It recovers ${inr(p.recoverable_paise)}, more than ${POLICY.rupees_over_gap_x100 / 100}× the dip's gap of ${inr(p.gap_paise)}`,
+  deadline_soon: () => `It expires within ${POLICY.deadline_soon_s / 3600} h of being priced`,
+  born_expired: () => 'It had expired before it was shown: it will not run',
+  escalation: () => 'It needs a second confirmation for each limit below',
+  repeat: (_, dip) => `You rejected this same fix before (dip ${dip})`,
+};
+
+// One effect set as a comparable string: effects in a fixed order, each with its orders sorted.
+const effectSet = effects => canonicalJson(effects.map(e => canonicalJson({ ...e, order_ids: [...e.order_ids].sort((a, b) => a - b) })).sort());
+
+// The dip whose fix, with this same effect set, the merchant rejected earlier in `view` (section 5 decision 4), or null.
+export function repeatOf(view, priced, runId) {
+  const rejected = new Set(view.filter(e => e.type === 'fix_finished' && e.provenance === 'person' && !e.approved).map(e => e.run_id));
+  const same = view.find(e => e.type === 'notice' && e.template === 'proposal_ready' && e.run_id !== runId && rejected.has(e.run_id)
+    && effectSet(e.figures.priced.proposal.effects) === effectSet(priced.proposal.effects));
+  return same?.dip ?? null;
+}
+
+// The card for the open dip at the cursor, or null when its last investigation has asked for no decision. `runEvents`
+// are the proposing run's lines as far as the session binds them; `now` is the case clock.
+export function cardOf({ view, dip, runEvents, now }) {
+  const ready = dip?.last && view.findLast(e => e.type === 'notice' && e.template === 'proposal_ready' && e.run_id === dip.last.run_id);
+  if (!ready) return null;
+  const { priced, priced_hash } = ready.figures, { proposal } = priced;
+  const finished = view.findLast(e => e.type === 'fix_finished' && e.run_id === ready.run_id) ?? null;
+  const broken = sha256(canonicalJson(priced)) === priced_hash ? null : 'The priced proposal does not match the hash it was sent with';
+  let seen;
+  try { seen = seenRefs(runEvents); } catch { seen = new Set(); }
+  const repeat = repeatOf(view, priced, ready.run_id);
+  return {
+    run_id: ready.run_id, priced_hash, broken,
+    end_state: { recoverable_paise: priced.recoverable_paise, recoverable_orders: priced.recoverable_orders,
+      captured_paise: priced.captured_paise, kind_of_action: priced.kind_of_action,
+      effects: proposal.effects.map(e => END[e.type]?.(e) ?? e.type.replaceAll('_', ' ')) },
+    cause: CAUSE[proposal.cause] ?? (proposal.cause === 'none' ? 'nothing changed' : 'unclear'),
+    agent: { summary: proposal.summary, cause_note: proposal.cause_note },
+    cited: proposal.evidence_ids.map(ref => ({ ref, read: seen.has(ref) })),
+    flags: [...priced.flags, ...(repeat === null ? [] : ['repeat'])].map(flag => ({ flag, text: FLAG[flag]?.(priced, repeat) ?? flag.replaceAll('_', ' ') })),
+    escalations: priced.escalations.map(name => ({ name, text: ESCALATION[name]?.(priced) ?? name.replaceAll('_', ' ') })),
+    asks: proposal.asks.map(a => ({ order_id: a.order_id, reason: a.reason })),
+    expiry: priced.expiry, left_s: Math.max(0, priced.expiry - now),
+    decided: finished && (finished.approved ? 'approved' : finished.provenance === 'person' ? 'rejected' : finished.reason),
+    decidable: !finished && !broken && now < priced.expiry,
+  };
+}

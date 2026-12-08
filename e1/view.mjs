@@ -16,6 +16,7 @@ import { sha256, verifyChain } from './run-log.mjs';
 import { restartId } from './run.mjs';
 import { customerOutbox } from './session-fix.mjs';
 import { sessionState } from './session.mjs';
+import { cardOf } from './view-card.mjs';
 import { TOOLSET } from './tools/index.mjs';
 
 const TOOL_NAMES = new Set(TOOLSET.definitions.map(d => d.name));
@@ -121,6 +122,12 @@ function progressOf(view, s, runText, live) {
   };
 }
 
+// The lines of the open dip's last investigation that the card reads: its last attempt, as far as `run_closed` binds it.
+function proposingRun(view, s, runText) {
+  const started = s.dip?.last && view.findLast(e => e.type === 'run_started' && e.run_id === s.dip.last.run_id);
+  return started ? attemptsOf(view, started, runText, false).attempts.at(-1)?.events ?? [] : [];
+}
+
 // The merchant's view of `events` (a session log's events, header first) at `cursor`, clamped to the header.
 // `runText(runId)` returns a run log's text, or null when there is none. `live` is the lab's view at the log's end,
 // the only one that reads a run in flight. `wall`, the lab's real time as text, is shown beside the case clock and
@@ -145,6 +152,7 @@ export function sessionView({ events, runText, cursor = Infinity, live = false, 
       gap_paise: record.gap_paise, threshold_pct: record.threshold_pct, ...dipState(s, closed) }
       : { n: null, ...dipState(s, closed) },
     progress: progressOf(view, s, runText, live && view.length === events.length),
+    card: cardOf({ view, dip: s.dip, now: s.now, runEvents: proposingRun(view, s, runText) }),
     inbox: inbox(view),
     outbox,
   };

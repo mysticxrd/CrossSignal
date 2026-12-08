@@ -70,7 +70,7 @@ export const UNSURE = Object.freeze({
   no_clean_baseline: 'there are too few comparable weeks',
   between_thresholds: 'revenue is between its usual level and a new dip',
 });
-const CAUSE = {
+export const CAUSE = {
   plugin_670: 'Razorpay plugin issue #670', late_authorization: 'late payment authorizations',
   webhook_disabled: 'a disabled webhook', webhook_delayed: 'delayed webhook deliveries',
   upi_outage: 'a payment method outage', traffic_drop: 'a drop in traffic', bad_deploy: 'a faulty deploy',

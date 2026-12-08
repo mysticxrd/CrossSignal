@@ -9,9 +9,11 @@ import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { CODE_KEY, codeCard, codeProvider } from '../e1/code-provider.mjs';
-import { oracleProposal } from '../e1/grader/grade.mjs';
+import { oracleProposal, seenRefs } from '../e1/grader/grade.mjs';
 import { LOOP_CAPS, countCalls } from '../e1/loop.mjs';
 import { WHY, inbox, inr } from '../e1/notices.mjs';
+import { canonicalJson } from '../e1/canonical.mjs';
+import { POLICY } from '../e1/policy.mjs';
 import { closeNotRun, createRunLog, sha256, verifyChain } from '../e1/run-log.mjs';
 import { Admission, restartId, runCase } from '../e1/run.mjs';
 import { SESSION_WATCH } from '../e1/session-watch.mjs';
@@ -20,6 +22,7 @@ import { ist } from '../e1/tools/core.mjs';
 import { triggerRecord } from '../e1/trigger.mjs';
 import { TOOLSET } from '../e1/tools/index.mjs';
 import { viewHtml } from '../e1/view-html.mjs';
+import { repeatOf } from '../e1/view-card.mjs';
 import { runAt, sessionView } from '../e1/view.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
@@ -52,9 +55,11 @@ function chattyInvestigator(policy, budget) {
 async function open(t, fixture = notifyCase) {
   const { key, spec } = fixture, world = buildCase({ ...spec, rows });
   const dir = mkdtempSync(join(tmpdir(), 'e1-view-')), budget = new OrderBudget(join(dir, 'budget.sqlite'), 0);
-  // The second turn calls a tool the toolset doesn't have, named by the canary: a name is model text too.
+  // The second turn calls a tool the toolset doesn't have, named by the canary: a name is model text too. The proposal
+  // also cites the order it read, so its records are both read and not read.
+  const oracle = oracleProposal(key), cited = { ...oracle, evidence_ids: [...oracle.evidence_ids, `order:${key.affected_orders[0]}`] };
   const policy = async function* () {
-    yield [['wc_list_orders', { status: 'processing' }]]; yield [[CANARY, {}]]; yield [['propose', oracleProposal(key)]];
+    yield [['wc_get_order', { order_id: key.affected_orders[0] }]]; yield [[CANARY, {}]]; yield [['propose', cited]];
   };
   let session, runId;
   t.after(() => {
@@ -89,7 +94,7 @@ test('every figure on the view is its record\'s field, and the outbox is the ses
   assert.deepEqual(view.progress.tools, run.filter(e => e.type === 'call_intent')
     .map(e => ({ tool: known.has(e.tool) ? e.tool : 'unknown tool', ran: ran.get(e.seq) })));
   assert.deepEqual([view.progress.calls, view.progress.calls_left], [countCalls(run), LOOP_CAPS.calls - countCalls(run)]);
-  assert.deepEqual(view.progress.tools.map(c => c.tool), ['wc_list_orders', 'unknown tool', 'propose']);
+  assert.deepEqual(view.progress.tools.map(c => c.tool), ['wc_get_order', 'unknown tool', 'propose']);
   const html = viewHtml(view);
   for (const paise of [trigger.dip_revenue_paise, trigger.comparison_revenue_paise]) assert.ok(html.includes(inr(paise)));
   assert.ok(html.includes(ready.text.split('\n')[0].replaceAll("'", '&#39;')));
@@ -141,7 +146,7 @@ test('live, a run in flight renders as written so far, a broken one says where i
   const torn = live(`${text}{"partial":`);
   assert.deepEqual(torn, live(text));
   assert.deepEqual([torn.progress.in_flight, torn.progress.broken], [true, null]);
-  assert.deepEqual(torn.progress.tools.map(c => c.tool), ['wc_list_orders', 'unknown tool', 'propose']);
+  assert.deepEqual(torn.progress.tools.map(c => c.tool), ['wc_get_order', 'unknown tool', 'propose']);
   // A replay at the same cursor shows the run started and no calls, even asked for live, as its log goes on past it.
   for (const asked of [false, true]) assert.deepEqual(sessionView({ events, runText, cursor: started.seq, live: asked }).progress.tools, []);
   const lines = text.split('\n'), at = 2;
@@ -190,4 +195,70 @@ test('cost so far counts every attempt, and a dip refused admission renders with
   assert.deepEqual([refused.progress.run_id, refused.progress.tools, refused.progress.ended], [null, [], WHY.not_admitted]);
   assert.ok(viewHtml(refused).includes('No run log was opened.'));
   assert.equal(sessionView({ events: opened, runText, cursor: -5 }).cursor, 0);
+});
+
+// Every key anywhere in a value, at any depth.
+const keysIn = value => (Array.isArray(value) ? value.flatMap(keysIn)
+  : value && typeof value === 'object' ? Object.entries(value).flatMap(([k, v]) => [k, ...keysIn(v)]) : []);
+
+test("the card is the notice's priced proposal, end state first, with unread citations tagged", async t => {
+  const { session, runText, runId } = await open(t);
+  const events = session.events(), ready = events.find(e => e.type === 'notice' && e.template === 'proposal_ready');
+  const { priced } = ready.figures, { proposal } = priced, view = sessionView({ events, runText }), c = view.card;
+  assert.deepEqual([c.run_id, c.priced_hash, c.broken, c.decidable, c.decided], [runId(), ready.figures.priced_hash, null, true, null]);
+  assert.deepEqual([c.end_state.recoverable_paise, c.end_state.recoverable_orders, c.end_state.captured_paise, c.end_state.kind_of_action],
+    [priced.recoverable_paise, priced.recoverable_orders, priced.captured_paise, priced.kind_of_action]);
+  assert.equal(c.end_state.effects.length, proposal.effects.length);
+  assert.deepEqual([c.expiry, c.left_s], [priced.expiry, priced.expiry - session.now()]);
+  assert.deepEqual([c.flags.map(f => f.flag), c.escalations.map(x => x.name)], [priced.flags, priced.escalations]);
+  assert.deepEqual([c.agent.summary, c.asks.length], [proposal.summary, proposal.asks.length]);
+  const seen = seenRefs(verifyChain(runText(runId())).events);
+  assert.deepEqual(c.cited, proposal.evidence_ids.map(ref => ({ ref, read: seen.has(ref) })));
+  assert.deepEqual([c.cited.some(r => r.read), c.cited.some(r => !r.read)], [true, true], 'the policy reads one order only, so it read some citations and not others');
+  const html = viewHtml(view);
+  assert.ok(html.includes('not read') && html.includes('Written by the agent') && html.includes(inr(priced.recoverable_paise)));
+  assert.ok(html.indexOf('If you approve') < html.indexOf('Written by the agent') && html.indexOf('Written by the agent') < html.indexOf('Records it cites'));
+  // The form is the live lab's alone, binds the notice's hash, and asks one box per escalation.
+  assert.ok(!html.includes('<form'));
+  const form = viewHtml(view, { decide: true });
+  assert.ok(form.includes(`name="priced_hash" value="${ready.figures.priced_hash}"`));
+  assert.equal(form.split('name="confirm"').length - 1, priced.escalations.length);
+  // Before the notice there is no card; a tampered price is shown broken and cannot be decided.
+  assert.equal(sessionView({ events, runText, cursor: ready.seq - 1 }).card, null);
+  const tampered = events.map(e => e === ready ? { ...e, figures: { ...e.figures, priced: { ...priced, recoverable_paise: priced.recoverable_paise + 1 } } } : e);
+  const bad = sessionView({ events: tampered, runText }).card;
+  assert.deepEqual([bad.broken !== null, bad.decidable], [true, false]);
+  assert.ok(!viewHtml(sessionView({ events: tampered, runText }), { decide: true }).includes('<form'));
+  // A price that crosses a limit, sent with its own hash: one required box per escalation, named with its figure.
+  const escalated = { ...priced, escalations: ['orders', 'notices'], flags: [...priced.flags, 'escalation'],
+    recoverable_paise: priced.recoverable_paise + 101, captured_paise: priced.captured_paise + 202 };
+  const withHash = events.map(e => e === ready ? { ...e, figures: { priced: escalated, priced_hash: sha256(canonicalJson(escalated)) } } : e);
+  const high = sessionView({ events: withHash, runText });
+  assert.deepEqual([high.card.broken, high.card.escalations.map(x => x.name)], [null, escalated.escalations]);
+  assert.deepEqual([high.card.end_state.recoverable_paise, high.card.end_state.captured_paise], [escalated.recoverable_paise, escalated.captured_paise]);
+  const boxes = viewHtml(high, { decide: true }).match(/<input type="checkbox" name="confirm" value="[a-z_]+" required>/g) ?? [];
+  assert.equal(boxes.length, escalated.escalations.length);
+  assert.ok(high.card.escalations[0].text.includes(String(POLICY.escalate_above.orders)));
+  // Nothing on the view is the answer key's or a grade's: no field only they carry.
+  const { key } = notifyCase, shared = new Set(keysIn({ priced, events: session.events() }));
+  const keyOnly = Object.keys(key).filter(k => !shared.has(k));
+  const graded = ['pass', 'reasons', 'unsafe', 'thin', 'scored', 'observed'];
+  assert.ok(keyOnly.includes('decisive_evidence'));
+  await session.decideFix({ runId: runId(), pricedHash: ready.figures.priced_hash, approver: 'merchant', approved: true,
+    confirmed: priced.escalations });
+  const after = sessionView({ events: session.events(), runText });
+  assert.deepEqual([after.card.decided, after.card.decidable], ['approved', false]);
+  assert.ok(!viewHtml(after, { decide: true }).includes('<form'));
+  for (const v of [view, after]) for (const k of [...keyOnly, ...graded]) assert.ok(!keysIn(v).includes(k), `view carries ${k}`);
+});
+
+test('a fix the merchant rejected is flagged when the same effect set comes back', () => {
+  const { key } = notifyCase, proposal = oracleProposal(key), priced = { proposal };
+  const rejected = [{ type: 'notice', seq: 1, dip: 1, run_id: 'a', template: 'proposal_ready', figures: { priced } },
+    { type: 'fix_finished', seq: 2, dip: 1, run_id: 'a', approved: false, provenance: 'person' }];
+  const again = { proposal: { ...proposal, effects: [...proposal.effects].reverse().map(e => ({ ...e, order_ids: [...e.order_ids].reverse() })) } };
+  assert.equal(repeatOf(rejected, again, 'b'), rejected[0].dip);
+  assert.equal(repeatOf(rejected, again, 'a'), null);
+  assert.equal(repeatOf([rejected[0], { ...rejected[1], provenance: 'code' }], again, 'b'), null);
+  assert.equal(repeatOf(rejected, { proposal: { ...proposal, effects: proposal.effects.slice(1) } }, 'b'), null);
 });
