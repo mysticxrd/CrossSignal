@@ -186,28 +186,29 @@ async function resumed(t, dir, before = async () => {}) {
   return { log, sim, result, sent };
 }
 
-for (const [when, landed] of [['after', 'reconciled'], ['before', 'landed']]) {
-  test(`crash ${when} the second capture lands: resume logs it ${landed} under its own intent and repeats nothing`, async t => {
-    const dir = fresh(t);
-    await killedAt(dir, 2, when);
-    const crashed = readEvents(runLogPath(dir));
-    const dangling = crashed.filter(e => e.type === 'op_intent').at(-1);
-    assert.equal(crashed.filter(e => e.type === 'op_outcome').length, 1, 'the first capture was acknowledged');
-    assert.equal(landedWrites(dir).length, when === 'after' ? 2 : 1);
+const secondCaptureCrash = (when, landed) => async t => {
+  const dir = fresh(t);
+  await killedAt(dir, 2, when);
+  const crashed = readEvents(runLogPath(dir));
+  const dangling = crashed.filter(e => e.type === 'op_intent').at(-1);
+  assert.equal(crashed.filter(e => e.type === 'op_outcome').length, 1, 'the first capture was acknowledged');
+  assert.equal(landedWrites(dir).length, when === 'after' ? 2 : 1);
 
-    const { log, sim, result, sent } = await resumed(t, dir);
-    assert.equal(result.status, 'applied');
-    // Re-read before sending: a capture that landed is never sent again, not even to be refused as a repeat.
-    assert.deepEqual(sent, (await paymentIds(sim.backend)).slice(when === 'after' ? 2 : 1));
-    const after = readEvents(runLogPath(dir)).slice(crashed.length);
-    assert.equal(after[0].type, 'resume');
-    assert.deepEqual(after.find(e => e.type === 'op_outcome'), { ...after.find(e => e.type === 'op_outcome'), intent: dangling.seq, key: dangling.key, outcome: landed });
-    assert.equal(after.filter(e => e.type === 'op_intent').length, targets().length - 2, 'only the captures never announced get intents');
-    assert.deepEqual(landedWrites(dir).map(w => w.payment_id), await paymentIds(sim.backend), 'every payment captured exactly once');
-    closeProposed(log);
-    assert.deepEqual(cardinality(readEvents(runLogPath(dir))), [], 'no intent is left dangling');
-  });
-}
+  const { log, sim, result, sent } = await resumed(t, dir);
+  assert.equal(result.status, 'applied');
+  // Re-read before sending: a capture that landed is never sent again, not even to be refused as a repeat.
+  assert.deepEqual(sent, (await paymentIds(sim.backend)).slice(when === 'after' ? 2 : 1));
+  const after = readEvents(runLogPath(dir)).slice(crashed.length);
+  assert.equal(after[0].type, 'resume');
+  assert.deepEqual(after.find(e => e.type === 'op_outcome'), { ...after.find(e => e.type === 'op_outcome'), intent: dangling.seq, key: dangling.key, outcome: landed });
+  assert.equal(after.filter(e => e.type === 'op_intent').length, targets().length - 2, 'only the captures never announced get intents');
+  assert.deepEqual(landedWrites(dir).map(w => w.payment_id), await paymentIds(sim.backend), 'every payment captured exactly once');
+  closeProposed(log);
+  assert.deepEqual(cardinality(readEvents(runLogPath(dir))), [], 'no intent is left dangling');
+};
+
+test('crash after the second capture lands: resume logs it reconciled under its own intent and repeats nothing', secondCaptureCrash('after', 'reconciled'));
+test('crash before the second capture lands: resume logs it landed under its own intent and repeats nothing', secondCaptureCrash('before', 'landed'));
 
 test('resume refuses targets_changed when a target moved that no intent announced', async t => {
   const dir = fresh(t);

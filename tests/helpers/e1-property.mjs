@@ -5,12 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import fc from 'fast-check';
 import { META_KEY, RAZORPAY_PLUGIN } from '../../e1/backend.mjs';
-import { execute, resume } from '../../e1/executor.mjs';
+import * as stockExecutor from '../../e1/executor.mjs';
 import { cardinality, reopenRunLog } from '../../e1/run-log.mjs';
 import { journalPathFor } from '../../e1/simulator.mjs';
 import { closeVerified, keepSnapshot, loadSnapshot, snapshotWorld, verifyLanded } from '../../e1/verifier.mjs';
 import { worldHash } from '../../e1/world.mjs';
 import { approvedRun, effectCase, openSim, readEvents, runLogPath } from './e1-exec-case.mjs';
+
+export const PROPERTY_SEEDS = JSON.parse(readFileSync(new URL('../fixtures/e1-property-seeds.json', import.meta.url), 'utf8'));
 
 export const FAULTS = ['lost_ack', 'no_reply', '5xx', 'in_progress', '429'];
 export const HALTS = ['stop', 'switch', 'unreadable'];
@@ -114,7 +116,7 @@ function controlsFor(halt, dir, tally, seen) {
 export const newTally = () => ({ faults: new Set(), halts: new Set(), crashes: new Set(), statuses: new Set(), stamps: new Set(), resumes: 0 });
 
 // Runs one scenario to its end and checks every invariant; throws an AssertionError naming the invariant broken.
-export async function runScenario(scenario, tally = newTally(), { cutWorld = false } = {}) {
+export async function runScenario(scenario, tally = newTally(), { cutWorld = false, executor = stockExecutor } = {}) {
   const { c, proposal } = proposalOf(scenario);
   let fixture = c;
   if (cutWorld) {
@@ -142,7 +144,7 @@ export async function runScenario(scenario, tally = newTally(), { cutWorld = fal
     } };
     let result;
     try {
-      result = await execute({ controls, log: observedLog, events: readEvents(path), proposal, backend: faulty(sim.backend, scenario, state, tally) });
+      result = await executor.execute({ controls, log: observedLog, events: readEvents(path), proposal, backend: faulty(sim.backend, scenario, state, tally) });
     } catch (error) {
       if (!(error instanceof Crash)) throw error;
       result = { status: 'crashed' };
@@ -163,7 +165,7 @@ export async function runScenario(scenario, tally = newTally(), { cutWorld = fal
         torn = { runLog: reopened.torn, journal: sim.torn };
         state.dead = false;
       }
-      result = await resume({ controls, log: observedLog, events: readEvents(path), proposal, backend: sim.backend, torn });
+      result = await executor.resume({ controls, log: observedLog, events: readEvents(path), proposal, backend: sim.backend, torn });
     }
     tally.statuses.add(result.status);
 
@@ -196,8 +198,9 @@ function checkInvariants({ events, writes, before, verification, seen, updatedOr
   // I1: only approved writes.
   writes.forEach((w, index) => {
     const id = ofWrite(w);
-    assert.ok(decision.approved && approved.has(id) && intents.some(e => ofIntent(e) === id && seen.writesAtIntent.get(e.seq) <= index),
-      `I1 only approved writes: ${id} landed with no earlier approved intent`);
+    assert.ok(decision.approved && approved.has(id), `I1 only approved writes: ${id} is outside the approved proposal`);
+    assert.ok(intents.some(e => ofIntent(e) === id && seen.writesAtIntent.get(e.seq) <= index),
+      `I1 only approved writes: ${id} landed with no earlier intent`);
   });
   const written = new Set();
   for (const w of writes) {
