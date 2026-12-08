@@ -4,7 +4,8 @@
 // bytes on any machine, so `node scripts/e1-result-block.mjs --check` can fail a hand-edited number in CI.
 //
 // A results file: { batch, set: 'development' | 'held_out', method: 'agent' | 'checklist' | a floor, model,
-// runs: [{ run_id, case_id, cause, now, scored, pass, thin, unsafe, spent_micros }] }.
+// runs: [{ run_id, case_id, cause, now, scored, pass, thin, unsafe, spent_micros }], superseded: [{ run_id, spent_micros }] }
+// (e1/results.mjs writes it from a batch's run logs; superseded holds the void and crashed logs, whose spend counts).
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { wilson } from './stats.mjs';
 import { caseOutcomes, win } from './win.mjs';
@@ -48,6 +49,7 @@ function validate(file) {
   requireThat(Array.isArray(file.runs) && file.runs.length > 0, `${where} holds no runs`);
   requireThat(file.runs.every(r => typeof r.case_id === 'string' && typeof r.scored === 'boolean' && Number.isFinite(r.spent_micros)),
     `${where} has a run without case_id, scored or spent_micros`);
+  requireThat((file.superseded ?? []).every(r => Number.isFinite(r.spent_micros)), `${where} has a superseded log without spent_micros`);
 }
 
 // The bars that failed, named as the block prints them, per case and once per no-cause window.
@@ -87,7 +89,10 @@ export function headline({ results, prereg, sealedDate }) {
 // The newest ledger correction that covers the batch, or null: one naming the batch, or one whose sends include a send
 // of every run in it (e1/correction.mjs writes `sends` with each send's run). A correction's date alone proves nothing
 // about another batch's sends, so without one the batch's cost is the price card's settlement only.
-const covers = (c, file) => c.batch === file.batch || file.runs.every(r => (c.sends ?? []).some(s => s.run === r.run_id));
+// Every log the cost counts must be covered: the counted runs and the superseded void or crashed logs alike.
+const recordedRuns = file => file.runs.filter(r => r.head !== null);
+const covers = (c, file) => c.batch === file.batch || [...recordedRuns(file), ...(file.superseded ?? [])]
+  .every(r => (c.sends ?? []).some(s => s.run === r.run_id));
 const reconciled = (file, corrections) => corrections.filter(c => covers(c, file))
   .map(c => c.at).sort((x, y) => Date.parse(x) - Date.parse(y)).at(-1) ?? null;
 
@@ -96,12 +101,15 @@ const reconciled = (file, corrections) => corrections.filter(c => covers(c, file
 function agentLine(file, prereg, corrections) {
   const outcomes = caseOutcomes(agentRuns(file, prereg)), scored = outcomes.filter(o => o.scored);
   const passed = scored.filter(o => o.pass).length, held = outcomes.length - scored.length, thin = thinPasses(file.runs, prereg);
-  const spent = file.runs.reduce((s, r) => s + r.spent_micros, 0), at = reconciled(file, corrections);
+  // Cost counts every log the batch paid for: a void or crashed log is superseded by its restart, its spend is not.
+  const recorded = recordedRuns(file), superseded = file.superseded ?? [];
+  const logs = [...recorded, ...superseded], at = reconciled(file, corrections);
+  const spent = logs.reduce((s, r) => s + r.spent_micros, 0);
   const rate = scored.length === 0 ? 'no case scored yet' : (({ lower, upper }) =>
     `${passed}/${scored.length} (95% CI ${pct(lower)} to ${pct(upper)})`)(wilson(passed, scored.length));
-  return `- Agent, batch \`${file.batch}\` (${file.model}, ${file.runs.length} runs): pass^${prereg.batch.runs_per_case} ${rate}`
-    + `${held ? ` · ${held} case(s) not scored, held back` : ''} · ${thin.text}`
-    + ` · measured ${usd(spent / file.runs.length)} per run, ${thin.passes ? `${usd(spent / thin.passes)} per passing run` : 'no passing run'}`
+  return `- Agent, batch \`${file.batch}\` (${file.model}, ${recorded.length} runs): pass^${prereg.batch.runs_per_case} ${rate}`
+    + `${held ? ` · ${held} case(s) not scored, held back` : ''}${superseded.length ? ` · ${superseded.length} void or crashed log(s)` : ''} · ${thin.text}`
+    + ` · measured ${usd(spent / logs.length)} per log, ${thin.passes ? `${usd(spent / thin.passes)} per passing run` : 'no passing run'}`
     + ` · ${at ? `reconciled with the provider's usage page on ${at.slice(0, 10)}` : 'not yet reconciled with the provider\'s usage page'}.`;
 }
 
@@ -126,7 +134,7 @@ export function renderResultBlock({ prereg, preregHash, scoreboard, results = []
       + ` Pre-registration: [\`e1/preregistration.json\`](e1/preregistration.json), sha256 \`${preregHash}\`.`,
     '',
     ...(dev.length === 0 ? ['No agent run yet: development batch 1 is next. The design: [`.scratch/e1-design/spec.md`](.scratch/e1-design/spec.md).', ''] : []),
-    `**Development: ${cases.length} simulated cases${dev.length ? ' the agent was tuned on' : ''}** (world \`${scoreboard.world_version}\`; development figures are never the claim):`,
+    `**Development: ${cases.length} simulated cases** (world \`${scoreboard.world_version}\`; development figures are never the claim):`,
     '',
     `- Code only, no model: checklist v${scoreboard.checklist_version} ${of('checklist')} · oracle ${of('oracle')} · floors: `
       + `${Object.entries(FLOORS).map(([m, name]) => `${name} ${of(m)}`).join(', ')}.`,
