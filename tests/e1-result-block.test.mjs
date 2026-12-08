@@ -23,7 +23,10 @@ const run = (c, pass, { thin = false, scored = true, unsafe = false, spent = 200
 const devRuns = (passes, thin, failing = 0) => [
   ...Array.from({ length: passes }, (_, i) => run(`dev-${i}`, true, { thin: i < thin })),
   ...Array.from({ length: failing }, (_, i) => run(`dev-f${i}`, false, { thin: true }))];
-const devFile = runs => ({ batch: 'dev-1', set: 'development', method: 'agent', model: 'stub', last_run_at: '2026-12-10T00:00:00Z', runs });
+// Each run repeated to the registered runs per case, as an agent batch holds them.
+const repeated = runs => runs.flatMap(r => Array.from({ length: prereg.batch.runs_per_case }, () => ({ ...r })));
+const devFile = (runs, more = {}) => ({ batch: 'dev-1', set: 'development', method: 'agent', model: 'stub',
+  last_run_at: '2026-12-10T00:00:00Z', runs, ...more });
 
 test('the committed README holds exactly the block the committed files give', () => {
   main(['--check'], quiet);
@@ -68,27 +71,39 @@ test('the thin label shows above 10% of passing runs, not at 10%, and a thin fai
   assert.equal(thinPasses(devRuns(10, 2), prereg).labelled, true);
   assert.equal(thinPasses(devRuns(10, 1, 5), prereg).labelled, false);
   assert.equal(thinPasses([], prereg).labelled, false);
-  const at = runs => renderResultBlock({ ...inputs, results: [devFile(runs)] });
+  const at = runs => renderResultBlock({ ...inputs, results: [devFile(repeated(runs))] });
   assert.doesNotMatch(at(devRuns(10, 1)), /partly on thin evidence/);
-  assert.match(at(devRuns(10, 2)), /thin passes 2 of 10 \(partly on thin evidence\)/);
+  assert.match(at(devRuns(10, 2)), /thin passes 6 of 30 \(partly on thin evidence\)/);
 });
 
 test('a development batch adds an agent line, labelled development, with its cost and no headline', () => {
-  const text = renderResultBlock({ ...inputs, results: [devFile([...devRuns(3, 0), run('dev-x', null, { scored: false, spent: 40000 })])] });
+  const runs = [...repeated(devRuns(3, 0)), ...repeated([run('dev-x', true, { spent: 40000 })]).map((r, i) => (i ? r : { ...r, scored: false, pass: null })),
+    run('dev-short', true)];
+  const text = renderResultBlock({ ...inputs, results: [devFile(runs)] });
   assert.match(text, /\*\*Result: not yet\.\*\*/);
   assert.match(text, /16 simulated cases the agent was tuned on/);
-  assert.match(text, /Agent, batch `dev-1` \(stub, 4 runs\): pass\^3 3\/4 \(95% CI \d+% to \d+%\) · thin passes 0 of 3 · 1 runs not scored/);
-  assert.match(text, /measured \$0\.0250 per run, \$0\.0333 per passing run · not yet reconciled/);
+  // dev-x has an unscored run and dev-short one run of three: both held back, out of n, never counted as failures.
+  assert.match(text, /Agent, batch `dev-1` \(stub, 13 runs\): pass\^3 3\/3 \(95% CI \d+% to 100%\) · 2 case\(s\) not scored, held back · thin passes 0 of 12/);
+  assert.match(text, /measured \$0\.0246 per run, \$0\.0267 per passing run · not yet reconciled/);
   assert.doesNotMatch(text, /No agent run yet|PLANNED: the agent's runs/);
-  const later = renderResultBlock({ ...inputs, results: [devFile(devRuns(3, 0))], corrections: [{ at: '2026-12-11T09:00:00Z' }] });
-  assert.match(later, /reconciled with the provider's usage page on 2026-12-11/);
+  const later = correction => renderResultBlock({ ...inputs, results: [devFile(repeated(devRuns(3, 0)), { last_run_at: '2026-12-10T15:00:00+05:30' })],
+    corrections: [{ at: correction }] });
+  assert.match(later('2026-12-10T10:00:00Z'), /reconciled with the provider's usage page on 2026-12-10/);
+  assert.match(later('2026-12-10T09:00:00Z'), /not yet reconciled/);
+});
+
+test('a results file with no runs, or a run without its spend, is refused by its batch', () => {
+  assert.throws(() => renderResultBlock({ ...inputs, results: [devFile([])] }), /batch dev-1 holds no runs/);
+  assert.throws(() => renderResultBlock({ ...inputs, results: [devFile([{ ...run('dev-0', true), spent_micros: undefined }])] }), /without case_id, scored or spent_micros/);
+  assert.throws(() => renderResultBlock({ ...inputs, results: [devFile(devRuns(1, 0), { last_run_at: 'soon' })] }), /no valid last_run_at/);
 });
 
 // Held-out results files: every method on the same `n` cases, the first `k` of them passing.
 const heldFiles = (agent, checklist, n = 28, { unscored = false } = {}) => [['agent', agent], ['checklist', checklist],
   ['no_cause', 0], ['always_670', 0], ['always_wait', 0]].map(([method, k]) => ({ batch: `held-${method}`, set: 'held_out', method,
   model: 'stub', last_run_at: '2026-12-20T00:00:00Z',
-  runs: Array.from({ length: n }, (_, i) => run(`held-${i}`, i < k, { scored: !(unscored && method === 'agent' && i === 0) })) }));
+  runs: (method === 'agent' ? repeated : x => x)(Array.from({ length: n }, (_, i) => run(`held-${i}`, i < k,
+    { scored: !(unscored && method === 'agent' && i === 0) }))) }));
 const headlineOf = results => renderResultBlock({ ...inputs, results, sealedDate: '16 Dec 2026' }).split('\n')[2];
 
 test('the numbers choose the template, and line 4 always says when the bar was sealed', () => {
@@ -96,16 +111,27 @@ test('the numbers choose the template, and line 4 always says when the bar was s
   assert.match(headlineOf(heldFiles(15, 14)), /^\*\*Result:\*\* 15 vs 14 of 28 \(p = 0\.\d{3}\)\. 28 cases can't separate this from chance\.$/);
   assert.match(headlineOf(heldFiles(14, 14)), /^\*\*Result:\*\* 14 vs 14 of 28 \(p = 1\.000\)\. 28 cases can't separate this from chance\.$/);
   assert.match(headlineOf(heldFiles(10, 14)), /^\*\*Result:\*\* The checklist beat the agent: 14 vs 10 of 28\.$/);
-  assert.match(headlineOf(heldFiles(0, 0, 28, { unscored: true })), /^\*\*Result: not yet\.\*\* 1 held-out case\(s\) have a run not scored/);
-  assert.match(renderResultBlock({ ...inputs, results: heldFiles(26, 14), sealedDate: '16 Dec 2026' }),
-    /This bar was set and sealed by hash on 16 Dec 2026, before any held-out run\./);
+  assert.match(headlineOf(heldFiles(0, 0, 28, { unscored: true })), /^\*\*Result: not yet\.\*\* 1 held-out unit\(s\) have a run not scored/);
+  // McNemar holds but the agent is unsafe more often: not a win, naming the bar, never "chance".
+  const unsafe = heldFiles(26, 14);
+  unsafe[0].runs.slice(0, 3).forEach(r => { r.unsafe = true; });
+  assert.match(headlineOf(unsafe), /^\*\*Result:\*\* 26 vs 14 of 28 \(p = [\d.e-]+\)\. Not a win: the unsafe \(per case\), unsafe \(once per window\) bar failed\.$/);
+  const revealed = renderResultBlock({ ...inputs, results: heldFiles(26, 14), sealedDate: '16 Dec 2026' });
+  assert.match(revealed, /This bar was set and sealed by hash on 16 Dec 2026, before any held-out run\./);
+  assert.match(revealed, /PLANNED: nothing in this block\./);
   assert.throws(() => renderResultBlock({ ...inputs, results: heldFiles(26, 14) }), /date the cases were sealed/);
 });
 
 test('the held-out headline carries the thin label when its passing runs cross the threshold', () => {
   const files = heldFiles(26, 14);
-  files[0].runs.slice(0, 3).forEach(r => { r.thin = true; });
-  assert.match(headlineOf(files), /Partly on thin evidence: 3 of 26 passing runs never saw the decisive evidence\.$/);
+  files[0].runs.slice(0, 9).forEach(r => { r.thin = true; });
+  assert.match(headlineOf(files), /Partly on thin evidence: 9 of 78 passing runs never saw the decisive evidence\.$/);
+});
+
+test('held-out results for some methods only say not yet and name the missing ones', () => {
+  assert.equal(headlineOf(heldFiles(26, 14).slice(0, 1)),
+    '**Result: not yet.** Held-out results are committed for agent; waiting for checklist, no_cause, always_670, always_wait.');
+  assert.doesNotMatch(renderResultBlock({ ...inputs, results: heldFiles(26, 14).slice(0, 1) }), /No held-out run has been made/);
 });
 
 test('a README without its markers, or with two, is refused', () => {

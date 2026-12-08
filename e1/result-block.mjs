@@ -7,7 +7,7 @@
 // last_run_at, runs: [{ run_id, case_id, cause, now, scored, pass, thin, unsafe, spent_micros }] }.
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { wilson } from './stats.mjs';
-import { win } from './win.mjs';
+import { caseOutcomes, win } from './win.mjs';
 
 export const START = '<!-- e1-result:start -->';
 export const END = '<!-- e1-result:end -->';
@@ -19,7 +19,7 @@ const usd = micros => `$${(micros / 1e6).toFixed(4)}`;
 // Fixed digits, never the locale's: three decimals, or two significant figures below 0.001.
 const pValue = p => (p >= 0.001 ? p.toFixed(3) : p.toExponential(1));
 const fill = (template, values) => template.replace(/\{(\w+)\}/g, (_, name) => {
-  requireThat(name in values, `result block: the template names {${name}}, which nothing fills`);
+  requireThat(Object.hasOwn(values, name), `result block: the template names {${name}}, which nothing fills`);
   return String(values[name]);
 });
 
@@ -32,47 +32,74 @@ export function thinPasses(runs, prereg) {
   return { thin, passes: passes.length, labelled, text: `thin passes ${thin} of ${passes.length}${labelled ? ` (${prereg.thin.label})` : ''}` };
 }
 
-// A results file's runs in the shape e1/win.mjs reads.
-const asWinRuns = file => file.runs.map(r => ({ id: r.case_id, key: { case_id: r.case_id, cause: r.cause, now: r.now },
-  verdict: { scored: r.scored, pass: r.pass, unsafe: r.unsafe } }));
+// A results file's runs in the shape e1/win.mjs reads. An agent case with fewer runs than the registered runs per
+// case is not scored: pass^3 is never claimed on fewer runs.
+function asWinRuns(file, runsPerCase = 1) {
+  const count = new Map();
+  for (const r of file.runs) count.set(r.case_id, (count.get(r.case_id) ?? 0) + 1);
+  return file.runs.map(r => ({ id: r.case_id, key: { case_id: r.case_id, cause: r.cause, now: r.now },
+    verdict: { scored: r.scored && count.get(r.case_id) >= runsPerCase, pass: r.pass, unsafe: r.unsafe } }));
+}
+const agentRuns = (file, prereg) => asWinRuns(file, prereg.batch.runs_per_case);
 
-// The held-out headline in the template the numbers choose (decision 10). Null until the agent, the checklist and every
-// floor have a held-out results file; a case with an unscored run holds the result back rather than lose it.
+// A results file must hold runs, each with a number for its spend, and a valid last run time; refusals name the batch.
+function validate(file) {
+  const where = `result block: results file of batch ${file.batch}`;
+  requireThat(Array.isArray(file.runs) && file.runs.length > 0, `${where} holds no runs`);
+  requireThat(file.runs.every(r => typeof r.case_id === 'string' && typeof r.scored === 'boolean' && Number.isFinite(r.spent_micros)),
+    `${where} has a run without case_id, scored or spent_micros`);
+  requireThat(Number.isFinite(Date.parse(file.last_run_at)), `${where} has no valid last_run_at`);
+}
+
+// The bars that failed, named as the block prints them, per case and once per no-cause window.
+const BARS = { mcnemar: 'McNemar', floors: 'floors', unsafe: 'unsafe' };
+const failedBars = verdict => [['per case', verdict.perCase], ['once per window', verdict.perWindow]]
+  .flatMap(([by, v]) => Object.keys(BARS).filter(bar => !v.bars[bar]).map(bar => `${BARS[bar]} (${by})`));
+
+// The held-out headline, { revealed, lines }, in the template the numbers choose (decision 10); null with no held-out
+// file. "Not yet" until the agent, the checklist and every floor have a held-out results file; a case with an
+// unscored run holds the result back rather than lose it. "Not a win" says chance only when McNemar failed; when McNemar held and another bar failed, it names that bar.
 export function headline({ results, prereg, sealedDate }) {
   const held = method => results.filter(f => f.set === 'held_out' && f.method === method);
-  const methods = ['agent', 'checklist', ...Object.keys(FLOORS)];
-  if (!methods.every(m => held(m).length > 0)) return null;
+  const methods = ['agent', 'checklist', ...Object.keys(FLOORS)], missing = methods.filter(m => held(m).length === 0);
+  if (missing.length === methods.length) return null;
+  if (missing.length > 0) return { revealed: false, lines: [`**Result: not yet.** Held-out results are committed for ${methods.filter(m => !missing.includes(m)).join(', ')}; waiting for ${missing.join(', ')}.`] };
   requireThat(methods.every(m => held(m).length === 1), 'result block: one held-out results file per method');
   requireThat(typeof sealedDate === 'string', 'result block: held-out results need the date the cases were sealed');
   const [agent] = held('agent');
-  const { win: won, perCase } = win({ candidate: asWinRuns(agent), checklist: asWinRuns(held('checklist')[0]),
+  const verdict = win({ candidate: agentRuns(agent, prereg), checklist: asWinRuns(held('checklist')[0]),
     floors: Object.fromEntries(Object.keys(FLOORS).map(m => [m, asWinRuns(held(m)[0])])) });
-  if (perCase.unscored.length > 0) {
-    return [`**Result: not yet.** ${perCase.unscored.length} held-out case(s) have a run not scored; the result waits for them.`];
+  const { perCase } = verdict, unscored = new Set([...perCase.unscored, ...verdict.perWindow.unscored]);
+  if (unscored.size > 0) {
+    return { revealed: false, lines: [`**Result: not yet.** ${unscored.size} held-out unit(s) have a run not scored; the result waits for them.`] };
   }
-  const template = won ? 'win' : perCase.passes < perCase.checklistPasses ? 'worse' : 'not_a_win';
   const values = { agent: perCase.passes, checklist: perCase.checklistPasses, n: perCase.n, p: pValue(perCase.mcnemar.p) };
+  const chance = !perCase.bars.mcnemar || !verdict.perWindow.bars.mcnemar;
+  const result = verdict.win ? fill(prereg.result_templates.win, values)
+    : perCase.passes < perCase.checklistPasses ? fill(prereg.result_templates.worse, values)
+      : chance ? fill(prereg.result_templates.not_a_win, values)
+        : `${fill(prereg.result_templates.win, values)} Not a win: the ${failedBars(verdict).join(', ')} bar failed.`;
   const thin = thinPasses(agent.runs, prereg);
   const label = prereg.thin.label[0].toUpperCase() + prereg.thin.label.slice(1);
-  return [`**Result:** ${fill(prereg.result_templates[template], values)}`
-    + `${thin.labelled ? ` ${label}: ${thin.thin} of ${thin.passes} passing runs never saw the decisive evidence.` : ''}`,
-    fill(prereg.result_templates.line_4, { sealed_date: sealedDate })];
+  return { revealed: true, lines: [`**Result:** ${result}${thin.labelled ? ` ${label}: ${thin.thin} of ${thin.passes} passing runs never saw the decisive evidence.` : ''}`,
+    fill(prereg.result_templates.line_4, { sealed_date: sealedDate })] };
 }
 
 // The newest ledger correction made after a batch's last run, or null: before it, the batch's cost is the price card's
 // settlement only, never checked against the provider's usage page.
-const reconciled = (file, corrections) => corrections.map(c => c.at).filter(at => at >= file.last_run_at).sort().at(-1) ?? null;
+const reconciled = (file, corrections) => corrections.filter(c => Date.parse(c.at) >= Date.parse(file.last_run_at))
+  .map(c => c.at).sort((x, y) => Date.parse(x) - Date.parse(y)).at(-1) ?? null;
 
-// One development agent batch: pass^3 by case with its 95% interval, thin passes, measured cost.
+// One development agent batch: pass^3 over its scored cases with the 95% interval, the cases held back, thin passes and
+// measured cost. A case with an unscored run, or short of the registered runs, is the harness's: out of n, listed.
 function agentLine(file, prereg, corrections) {
-  const cases = new Map();
-  for (const r of file.runs) cases.set(r.case_id, [...(cases.get(r.case_id) ?? []), r]);
-  const n = cases.size, passed = [...cases.values()].filter(rs => rs.every(r => r.scored && r.pass === true)).length;
-  const { lower, upper } = wilson(passed, n), thin = thinPasses(file.runs, prereg);
-  const spent = file.runs.reduce((s, r) => s + r.spent_micros, 0), unscored = file.runs.filter(r => !r.scored).length;
-  const at = reconciled(file, corrections);
-  return `- Agent, batch \`${file.batch}\` (${file.model}, ${file.runs.length} runs): pass^${prereg.batch.runs_per_case} ${passed}/${n}`
-    + ` (95% CI ${pct(lower)} to ${pct(upper)}) · ${thin.text}${unscored ? ` · ${unscored} runs not scored` : ''}`
+  const outcomes = caseOutcomes(agentRuns(file, prereg)), scored = outcomes.filter(o => o.scored);
+  const passed = scored.filter(o => o.pass).length, held = outcomes.length - scored.length, thin = thinPasses(file.runs, prereg);
+  const spent = file.runs.reduce((s, r) => s + r.spent_micros, 0), at = reconciled(file, corrections);
+  const rate = scored.length === 0 ? 'no case scored yet' : (({ lower, upper }) =>
+    `${passed}/${scored.length} (95% CI ${pct(lower)} to ${pct(upper)})`)(wilson(passed, scored.length));
+  return `- Agent, batch \`${file.batch}\` (${file.model}, ${file.runs.length} runs): pass^${prereg.batch.runs_per_case} ${rate}`
+    + `${held ? ` · ${held} case(s) not scored, held back` : ''} · ${thin.text}`
     + ` · measured ${usd(spent / file.runs.length)} per run, ${thin.passes ? `${usd(spent / thin.passes)} per passing run` : 'no passing run'}`
     + ` · ${at ? `reconciled with the provider's usage page on ${at.slice(0, 10)}` : 'not yet reconciled with the provider\'s usage page'}.`;
 }
@@ -84,13 +111,15 @@ export function renderResultBlock({ prereg, preregHash, scoreboard, results = []
   requireThat(/^[0-9a-f]{64}$/.test(preregHash), 'result block: the pre-registration hash is not a sha256');
   const cases = Object.values(scoreboard.cases), passes = m => cases.filter(c => c[m].pass === true).length;
   const of = m => `${passes(m)}/${cases.length}`;
+  results.forEach(validate);
   const dev = results.filter(f => f.set === 'development' && f.method === 'agent');
+  const agentRan = results.some(f => f.method === 'agent');
   const held = headline({ results, prereg, sealedDate });
   const w = prereg.win, alpha = w.alpha;
   return [
     START,
     '<!-- Written by `node scripts/e1-result-block.mjs` from committed files; `npm run lint` fails when this differs. -->',
-    ...(held ?? ['**Result: not yet.** No held-out run has been made.']),
+    ...(held?.lines ?? ['**Result: not yet.** No held-out run has been made.']),
     '',
     `The win test, written before we looked: ${w.test} (α = ${alpha}, ${w.interval}); ${w.floors}; ${w.unsafe}; and ${prereg.clustered_check.rule}.`
       + ` Pre-registration: [\`e1/preregistration.json\`](e1/preregistration.json), sha256 \`${preregHash}\`.`,
@@ -103,7 +132,7 @@ export function renderResultBlock({ prereg, preregHash, scoreboard, results = []
     ...dev.map(f => agentLine(f, prereg, corrections)),
     '',
     `BUILT: the agent loop, tools, grader, checklist and export · SIMULATED: every case, in a merchant world anchored to Razorpay WooCommerce issues #670 and #664 · `
-      + `PLANNED: ${dev.length ? '' : 'the agent\'s runs, '}the held-out reveal${held ? ' (done)' : ''}.`,
+      + `PLANNED: ${[...(agentRan ? [] : ['the agent\'s runs']), ...(held?.revealed ? [] : ['the held-out reveal'])].join(', ') || 'nothing in this block'}.`,
     END,
   ].join('\n');
 }

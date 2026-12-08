@@ -35,7 +35,7 @@ export function main(argv, { inputs = committedInputs(), log = console.log } = {
     const diff = firstDifference(readme, expected);
     if (diff) {
       throw new Error(`${readmePath} line ${diff.line} is not what the result block generates; run node scripts/e1-result-block.mjs\n`
-        + `  README:    ${diff.actual}\n  generated: ${diff.expected}`);
+        + `  README:    ${JSON.stringify(diff.actual)}\n  generated: ${JSON.stringify(diff.expected)}`);
     }
     log('E1 result block matches.');
   } else {
