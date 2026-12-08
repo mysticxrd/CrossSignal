@@ -59,7 +59,8 @@ export function repeatOf(view, priced, runId) {
 
 // The card for the open dip at the cursor, or null when its last investigation has asked for no decision. `run` is
 // the proposing run's lines as far as the session binds them ({ events, broken }); `now` is the case clock.
-export function cardOf({ view, dip, run, now }) {
+// `baseline(runId, priced)` is the checklist's answer beside the fix (e1/view-baseline.mjs), or null for none.
+export function cardOf({ view, dip, run, now, baseline = () => null }) {
   const ready = dip?.last && view.findLast(e => e.type === 'notice' && e.template === 'proposal_ready' && e.run_id === dip.last.run_id);
   if (!ready) return null;
   const { priced, priced_hash } = ready.figures, { proposal } = priced;
@@ -87,6 +88,7 @@ export function cardOf({ view, dip, run, now }) {
       ...(read ? notRuledOut(proposal.cause, read) : []).map(p => ({ flag: 'lookalike', lookalike: p.lookalike, text: lookalikeText(p) }))],
     escalations: priced.escalations.map(name => ({ name, text: ESCALATION[name]?.(priced) ?? name.replaceAll('_', ' ') })),
     asks: proposal.asks.map(a => ({ order_id: a.order_id, reason: a.reason })),
+    baseline: baseline(ready.run_id, priced),
     expiry: priced.expiry, left_s: Math.max(0, priced.expiry - now),
     decided: finished && (finished.approved ? 'approved' : finished.provenance === 'person' ? 'rejected' : finished.reason),
     declined: finished && !finished.approved && finished.provenance !== 'person' ? DECLINED[finished.reason] ?? String(finished.reason).replaceAll('_', ' ') : null,

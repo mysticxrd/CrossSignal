@@ -49,6 +49,8 @@ export async function openLab({ caseId, policy = 'checklist', dir, sessionId = '
   try {
     session = openSession({ dir: home, sessionId, world: buildCase(spec), start: c.key.now, lockPath, watch,
       rebuild: fix => buildCase({ ...spec, fix }), investigate: codeInvestigator({ name: policy, policy: policies[policy], budget }),
+      // Ticket 28f: the checklist beside every fix proposal, on the same zero-ceiling ledger.
+      baseline: codeInvestigator({ name: 'checklist', policy: policies.checklist, budget }),
       controlsFor: header => fileControls(controls, header) });
     // Pin under the session's lock so a competing startup cannot change which investigator resumes a run.
     const policyPath = join(home, 'policy');

@@ -61,6 +61,18 @@ function progress({ progress: p }) {
 }
 
 const left = s => `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+
+// Ticket 28f: the checklist's answer beside the fix, and each field where it differs (e1/view-baseline.mjs).
+const FIELD = { cause: 'Cause', kind: 'Action', orders: 'Orders targeted', rupees: 'Recoverable' };
+function baseline(b) {
+  if (!b) return '';
+  const head = '<h2>The checklist\'s answer</h2>';
+  if (!b.ran) return `${head}<p class="muted">${h(b.text)}</p>`;
+  return `${head}<p class="muted">A code-only checklist read the same records at the same case time. You are not approving it.</p>
+<p>${h(b.cause)}: ${h(b.kind)}, ${h(b.rupees)} recoverable on ${h(b.recoverable_orders)} order${b.recoverable_orders === 1 ? '' : 's'}.</p>
+${b.differs.length ? `<ul>${b.differs.map(d => `<li>${h(FIELD[d.field] ?? d.field)}: this fix ${h(d.fix)}; the checklist ${h(d.checklist)}</li>`).join('')}</ul>`
+    : '<p>It agrees with this fix on cause, action, orders and rupees.</p>'}`;
+}
 const DECIDED = { approved: 'You approved it.', rejected: 'You rejected it.' };
 
 // The approval card (section 5 decision 11), in its order. With `decide`, the live lab's form, only at the log's last
@@ -80,6 +92,7 @@ ${c.escalations.map(x => `<label><input type="checkbox" name="confirm" value="${
 ${c.flags.length ? `<h2>Flags</h2><ul>${c.flags.map(f => `<li>${h(f.text)}</li>`).join('')}</ul>` : ''}
 ${c.escalations.length && !form ? `<h2>Second confirmation</h2><ul>${c.escalations.map(x => `<li>${h(x.text)}</li>`).join('')}</ul>` : ''}
 ${c.asks.length ? `<h2>Orders for you to decide</h2><div class="agent"><p class="muted">Reasons written by the agent</p><ul>${c.asks.map(x => `<li>#${h(x.order_id)}: ${h(x.reason)}</li>`).join('')}</ul></div>` : ''}
+${baseline(c.baseline)}
 <p><strong>${c.decided ? h(DECIDED[c.decided] ?? `Not run: ${c.declined}.`) : `${h(left(c.left_s))} of case time left`}</strong> (expires ${h(ist(c.expiry))}).</p>${form}</section>`;
 }
 

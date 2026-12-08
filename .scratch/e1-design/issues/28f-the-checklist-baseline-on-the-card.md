@@ -6,8 +6,8 @@
 
 **Blocked by:** 28b: The approval card, end state first
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The baseline's head is bound in the session chain and its log holds no `decision`; differences are listed field by field.
-- [ ] A baseline that fails renders "checklist couldn't run" and never blocks the card.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] The baseline's head is bound in the session chain and its log holds no `decision`; differences are listed field by field.
+- [x] A baseline that fails renders "checklist couldn't run" and never blocks the card.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

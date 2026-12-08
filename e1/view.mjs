@@ -17,6 +17,7 @@ import { sha256, verifyChain } from './run-log.mjs';
 import { restartId } from './run.mjs';
 import { customerOutbox } from './session-fix.mjs';
 import { sessionState } from './session.mjs';
+import { baselineOf } from './view-baseline.mjs';
 import { cardOf } from './view-card.mjs';
 import { TOOLSET } from './tools/index.mjs';
 
@@ -177,7 +178,8 @@ export function sessionView({ events, runText, cursor = Infinity, live = false, 
   const closed = view.findLast(e => e.type === 'dip_closed') ?? null;
   const record = s.dip?.record ?? null;
   const current = live && view.length === events.length;
-  const card = cardOf({ view, dip: s.dip, now: s.now, run: proposingRun(view, s, runText) });
+  const card = cardOf({ view, dip: s.dip, now: s.now, run: proposingRun(view, s, runText),
+    baseline: (runId, priced) => baselineOf({ view, runId, priced, read: (id, head) => runAt(runText(id), { head }) }) });
   const proposals = view.filter(e => e.type === 'run_closed' && e.dip === s.dips && e.status === 'proposed');
   const execution = executionOf(view, proposals.at(-1), runText, current, card);
   // Keep the completed watch visible when its new investigation has proposed but has no stamp yet.
