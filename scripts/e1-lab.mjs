@@ -74,11 +74,10 @@ export async function openLab({ caseId, policy = 'checklist', dir, sessionId = '
     const logged = runAt(read(join(home, 'session.jsonl')));
     if (logged.broken) return `<!doctype html><p>Session log breaks at seq ${h(logged.broken.seq)}: ${h(logged.broken.reason)}. Restart the lab.</p>`;
     const view = sessionView({ events: logged.events, runText: id => read(join(home, 'runs', `${id}.jsonl`)), live: true, wall: new Date().toISOString() });
-    const busy = running !== null, runId = view.progress?.run_id;
+    const busy = running !== null;
     const controlsHtml = `<section aria-label="Controls">${busy ? '<p><strong>Working…</strong> the page refreshes every second.</p>' : ''}
 ${refused && busy ? '<p class="broken">Another action is still running; wait for it to finish.</p>' : ''}${lastError ? `<p class="broken">${h(lastError)}</p>` : ''}<form method="post" action="/advance">${ADVANCE.map(by =>
-  `<button name="by" value="${by}"${busy ? ' disabled' : ''}>${by === 'next_event' ? 'Next event' : `+${by}`}</button>`).join('')}</form>
-${runId ? `<form method="post" action="/stop"><input type="hidden" name="run_id" value="${h(runId)}"><button>Stop this fix</button></form>` : ''}</section>`;
+  `<button name="by" value="${by}"${busy ? ' disabled' : ''}>${by === 'next_event' ? 'Next event' : `+${by}`}</button>`).join('')}</form></section>`;
     return viewHtml(view, { controls: controlsHtml, decide: !busy, refresh: busy });
   };
 

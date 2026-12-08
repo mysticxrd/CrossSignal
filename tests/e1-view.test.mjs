@@ -29,6 +29,8 @@ import { keysPath } from '../scripts/run-e1-world-report.mjs';
 
 const rows = loadDaily(), { cases } = JSON.parse(readFileSync(keysPath, 'utf8'));
 const notifyCase = cases.find(({ key }) => key.effects.includes('notify') && key.affected_orders.length >= 2);
+const captureCase = cases.find(({ key }) => key.cause === 'late_authorization' && key.effects.includes('mark_orders_paid')
+  && key.deadline - key.now > POLICY.deadline_soon_s);
 const watch = { ...SESSION_WATCH, stamp: async () => ({ fixed: 'resolved', reason: null, windows: [] }) };
 const CANARY = 'CANARY-model-text-7f3a';
 
@@ -52,7 +54,7 @@ function chattyInvestigator(policy, budget) {
   });
 }
 
-async function open(t, fixture = notifyCase) {
+async function open(t, fixture = notifyCase, { controlsFor, sessionWatch = watch } = {}) {
   const { key, spec } = fixture, world = buildCase({ ...spec, rows });
   const dir = mkdtempSync(join(tmpdir(), 'e1-view-')), budget = new OrderBudget(join(dir, 'budget.sqlite'), 0);
   // The second turn calls a tool the toolset doesn't have, named by the canary: a name is model text too. The proposal
@@ -68,7 +70,7 @@ async function open(t, fixture = notifyCase) {
     session?.close(); budget.close(); rmSync(dir, { recursive: true, force: true });
   });
   const investigate = chattyInvestigator(policy, budget);
-  session = openSession({ dir, sessionId: 'merchant', world, start: key.now, lockPath: join(dir, 'batch.lock'), watch,
+  session = openSession({ dir, sessionId: 'merchant', world, start: key.now, lockPath: join(dir, 'batch.lock'), watch: sessionWatch, controlsFor,
     investigate: async args => { runId = args.runId; return investigate(args); } });
   await session.advance('1h');
   const runPath = id => join(dir, 'runs', `${id}.jsonl`);
@@ -117,6 +119,106 @@ test('every figure on the view is its record\'s field, and the outbox is the ses
   const caught = sessionView({ events: session.events(), runText: id => id === runId() ? readFileSync(forged, 'utf8') : runText(id) });
   assert.deepEqual([caught.progress.tools, caught.progress.broken?.seq], [[], finished.seq]);
   assert.notEqual(caught.outbox.error, null);
+});
+
+test('execution joins the logged outcomes to each operation, and the fixed tier follows its case-clock watch', async t => {
+  const { session, runText, runId } = await open(t, captureCase);
+  const ready = session.events().find(e => e.type === 'notice' && e.template === 'proposal_ready');
+  await session.decideFix({ runId: runId(), pricedHash: ready.figures.priced_hash, approver: 'merchant', approved: true,
+    confirmed: ready.figures.priced.escalations });
+  const events = session.events(), run = runAt(runText(runId())).events;
+  const intents = run.filter(e => e.type === 'op_intent');
+  const stamp = run.find(e => e.type === 'stamp');
+  assert.ok(intents.length > 1 && stamp.realised > 0);
+  const pending = sessionView({ events, runText }).execution;
+  assert.deepEqual(pending.rows, intents.map(e => ({ seq: e.seq, op: e.op, order_id: e.order_id ?? null,
+    amount_paise: e.amount_paise ?? null, outcome: run.find(r => r.type === 'op_outcome' && r.intent === e.seq).outcome })));
+  assert.deepEqual(pending.stamp, { landed: stamp.landed, realised: stamp.realised, fixed: stamp.fixed,
+    watching: true, reason: null, split_by_stop: [] });
+
+  await session.advance('next_event');
+  const all = session.events(), watched = all.find(e => e.type === 'watch_stamp');
+  const after = sessionView({ events: all, runText });
+  assert.equal(all.at(-1).type, 'dip_closed');
+  assert.deepEqual(after.execution.stamp, { ...pending.stamp, fixed: watched.fixed, reason: watched.reason, watching: false });
+  const html = viewHtml(after);
+  assert.equal(html.split('<li>Capture payment').length - 1, intents.filter(e => e.op === 'capture_payment').length);
+  assert.ok(html.includes('Checked by re-reading Razorpay and WooCommerce, without knowing the right answer'));
+  assert.ok(html.includes(`<dt>Realised</dt><dd>${inr(stamp.realised)}</dd>`) && html.includes('Revenue returned to its usual level'));
+  assert.deepEqual(sessionView({ events: all, runText, cursor: events.at(-1).seq }).execution, pending);
+});
+
+test('a reopened watch keeps its stamp visible beside the next unstamped proposal', async t => {
+  const sessionWatch = { ...watch, stamp: async () => ({ fixed: 'reopened', reason: null, windows: [] }) };
+  const { session, runId, runText } = await open(t, captureCase, { sessionWatch });
+  const ready = session.events().find(e => e.type === 'notice' && e.template === 'proposal_ready');
+  await session.decideFix({ runId: runId(), pricedHash: ready.figures.priced_hash, approver: 'merchant', approved: true,
+    confirmed: ready.figures.priced.escalations });
+  await session.advance('next_event');
+  const events = session.events(), watched = events.find(e => e.type === 'watch_stamp');
+  const view = sessionView({ events, live: true, runText });
+  assert.notEqual(view.execution.run_id, ready.run_id);
+  assert.equal(view.execution.stamp, undefined);
+  assert.equal(view.previous_stamp?.fixed, watched.fixed);
+  assert.ok(viewHtml(view).includes('Previous verification stamp'));
+  const atWatch = sessionView({ events, cursor: watched.seq, runText });
+  assert.deepEqual(atWatch.execution.stamp, view.previous_stamp);
+  assert.equal(atWatch.previous_stamp, null);
+});
+
+test('live execution shows complete lines beyond the price, and a split by the switch stays out of mismatches', async t => {
+  let reads = 0;
+  const { promise: between, resolve: reached } = Promise.withResolvers();
+  const { promise: halt, resolve: stop } = Promise.withResolvers();
+  const { session, runId, runText } = await open(t, captureCase, { controlsFor: () => ({ async read() {
+    if (++reads < 3) return { stop: false, switch: false }; // approval, then the first capture
+    reached();
+    return halt;
+  } }) });
+  const events = session.events(), ready = events.find(e => e.type === 'notice' && e.template === 'proposal_ready');
+  const deciding = session.decideFix({ runId: runId(), pricedHash: ready.figures.priced_hash, approver: 'merchant', approved: true,
+    confirmed: ready.figures.priced.escalations });
+  try {
+    await Promise.race([between, deciding]);
+    const live = source => sessionView({ events, live: true, runText: source });
+    const current = live(runText);
+    assert.deepEqual(current.execution.rows.map(r => [r.op, r.outcome]), [['capture_payment', 'landed']]);
+    assert.ok(viewHtml(current).includes('action="/stop"'));
+    const lines = runText(runId()).trimEnd().split('\n');
+    const partial = live(() => `${lines.slice(0, -1).join('\n')}\n${lines.at(-1).slice(0, 30)}`);
+    assert.equal(partial.execution.rows[0].outcome, null);
+    assert.ok(viewHtml(partial).includes('Awaiting outcome'));
+    const logged = runAt(runText(runId())).events;
+    let prev = logged[0].prev;
+    const forgedText = logged.map(e => {
+      const line = canonicalJson({ ...e, prev, ...(e.type === 'priced_proposal' && { recoverable_paise: 0 }) });
+      prev = sha256(line);
+      return `${line}\n`;
+    }).join('');
+    assert.equal(runAt(forgedText).broken, null, 'the chain is valid but its price has a different head');
+    const forged = live(() => forgedText);
+    assert.ok(forged.execution.broken);
+    assert.deepEqual(forged.execution.rows, []);
+    assert.equal(forged.execution.can_stop, false);
+    const replay = sessionView({ events, runText });
+    assert.deepEqual(replay.execution.rows, []);
+    assert.ok(!viewHtml(replay).includes('action="/stop"'));
+  } finally {
+    stop({ stop: false, switch: true });
+    await deciding;
+  }
+  const stopped = sessionView({ events: session.events(), runText, live: true });
+  const run = runAt(runText(runId())).events;
+  const verification = run.find(e => e.type === 'verification');
+  const loggedStop = run.find(e => e.type === 'stop');
+  assert.deepEqual(stopped.execution.activity, [{ seq: loggedStop.seq, type: 'stop', by: loggedStop.by }]);
+  assert.equal(stopped.execution.can_stop, false);
+  assert.equal(stopped.execution.stamp.landed, 'verified');
+  assert.deepEqual(stopped.execution.stamp.split_by_stop, verification.split_by_stop);
+  assert.equal(verification.split_by_stop.length, 1);
+  const html = viewHtml(stopped);
+  assert.ok(html.includes(`Order #${verification.split_by_stop[0].id} was charged and still needs to be marked paid. Stopped by the operator switch.`));
+  assert.ok(!html.includes('A mismatch was found'));
 });
 
 test('the view at cursor k is the view of the log cut at k, and model text never reaches it', async t => {

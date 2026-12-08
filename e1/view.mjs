@@ -4,8 +4,8 @@
 // the clock or the wall time (decision `logs-only`): what the view shows at cursor k is what the log up to k says.
 //
 // A run log is read only as far as the session has bound it: to the head `run_closed` names, or to the seq
-// `fix_finished` names. A run in flight has no binding yet, so only the live lab (`live: true`, the cursor at the
-// log's end) reads it as its file stands; a replay at a cursor inside a run shows the run started and no calls,
+// `fix_finished` names. Only the live lab (`live: true`, the cursor at the log's end) reads an in-flight
+// investigation or a pending fix's additions as they are written. A replay inside an investigation shows no calls,
 // since nothing in the session log says how far it had got. No model text reaches progress: it is the toolset's
 // own tool names, counts and settled cost, never a reply, an argument or a name the model made up. The proposal's
 // own words reach the view only on the approval card (e1/view-card.mjs), labelled as the agent's. Every figure is a
@@ -66,12 +66,13 @@ export const CLOSED = Object.freeze({
 const WATCHED = { resolved: 'Revenue is back to its usual level', uncertain: "The watch couldn't tell whether revenue is back", reopened: 'Revenue is still down: investigating again' };
 
 // The dip's state in the merchant's words, from the session state at the cursor.
-function dipState(s, closed) {
+function dipState(s, closed, decisionReason) {
   if (s.inFlight) return { state: 'investigating', text: 'Investigating' };
   const dip = s.dip;
   if (!dip) {
     if (!closed) return { state: 'armed', text: 'No dip open: the store is checked every hour' };
-    const why = `Dip ${closed.dip} closed: ${CLOSED[closed.reason] ?? closed.reason}`;
+    const reason = closed.reason === 'failed' && decisionReason === 'stop_on' ? 'you stopped the fix' : CLOSED[closed.reason] ?? closed.reason;
+    const why = `Dip ${closed.dip} closed: ${reason}`;
     return s.armed ? { state: 'armed', text: `${why}; a new dip can open` } : { state: 'closed', text: `${why}; a new dip opens once revenue recovers` };
   }
   const last = dip.last, finished = last?.finished;
@@ -130,6 +131,41 @@ function proposingRun(view, s, runText) {
   return last ? { events: last.events, broken: last.broken } : { events: [], broken: null };
 }
 
+// A live suffix must extend the bound price.
+function executionOf(view, proposed, runText, live, card) {
+  const ref = proposed?.runs.at(-1);
+  if (!ref) return null;
+  const { run_id, dip } = proposed;
+  const finished = view.findLast(e => e.type === 'fix_finished' && e.run_id === run_id);
+  const text = runText(ref.run_id);
+  const bound = finished?.run ?? { head: ref.head };
+  const prefix = runAt(text, bound);
+  const { events, broken } = live && proposed.expiry != null && !finished && !prefix.broken ? runAt(text) : prefix;
+  const decision = events.find(e => e.type === 'decision');
+  const outcomes = new Map(events.filter(e => e.type === 'op_outcome').map(e => [e.intent, e]));
+  const stamp = events.findLast(e => e.type === 'stamp');
+  const closed = events.at(-1)?.type === 'closed';
+  const activity = events.filter(e => e.type === 'stop' || e.type === 'resume');
+  const watch = view.findLast(e => e.type === 'watch_started' && e.run_id === run_id);
+  const watched = watch && view.findLast(e => e.type === 'watch_stamp' && e.dip === dip && e.seq > watch.seq && e.from === watch.from);
+  return {
+    run_id, fix: proposed.expiry != null, broken,
+    can_stop: live && !finished && !broken && !closed && !stamp && card?.run_id === run_id &&
+      (!decision ? card.decidable : decision.approved && !activity.some(e => e.type === 'stop')),
+    decision_reason: decision?.reason ?? null,
+    rows: events.filter(e => e.type === 'op_intent').map(e => {
+      const result = outcomes.get(e.seq);
+      return { seq: e.seq, op: e.op, order_id: e.order_id ?? null, amount_paise: e.amount_paise ?? null,
+        outcome: result?.error?.code === 'not_sent' ? 'not_sent' : result?.outcome ?? null };
+    }),
+    activity: activity.map(e => ({ seq: e.seq, type: e.type, by: e.by ?? null })),
+    finished: Boolean(finished || closed),
+    stamp: stamp && { landed: stamp.landed, realised: stamp.realised, fixed: watched?.fixed ?? stamp.fixed,
+      watching: Boolean(watch && !watched), reason: watched?.reason ?? null,
+      split_by_stop: events.findLast(e => e.type === 'verification')?.split_by_stop ?? [] },
+  };
+}
+
 // The merchant's view of `events` (a session log's events, header first) at `cursor`, clamped to the header.
 // `runText(runId)` returns a run log's text, or null when there is none. `live` is the lab's view at the log's end,
 // the only one that reads a run in flight. `wall`, the lab's real time as text, is shown beside the case clock and
@@ -140,6 +176,12 @@ export function sessionView({ events, runText, cursor = Infinity, live = false, 
   const s = sessionState(view), header = view[0];
   const closed = view.findLast(e => e.type === 'dip_closed') ?? null;
   const record = s.dip?.record ?? null;
+  const current = live && view.length === events.length;
+  const card = cardOf({ view, dip: s.dip, now: s.now, run: proposingRun(view, s, runText) });
+  const proposals = view.filter(e => e.type === 'run_closed' && e.dip === s.dips && e.status === 'proposed');
+  const execution = executionOf(view, proposals.at(-1), runText, current, card);
+  // Keep the completed watch visible when its new investigation has proposed but has no stamp yet.
+  const previous = execution && !execution.stamp && proposals.at(-2);
   let outbox;
   try {
     outbox = { items: customerOutbox(view, id => runText(id) ?? ''), error: null };
@@ -152,9 +194,11 @@ export function sessionView({ events, runText, cursor = Infinity, live = false, 
     clock: { case_at: s.now, wall },
     dip: s.dip ? { n: s.dip.n, investigations: s.dip.investigations, figures: dipFigures(record),
       gap_paise: record.gap_paise, threshold_pct: record.threshold_pct, ...dipState(s, closed) }
-      : { n: null, ...dipState(s, closed) },
-    progress: progressOf(view, s, runText, live && view.length === events.length),
-    card: cardOf({ view, dip: s.dip, now: s.now, run: proposingRun(view, s, runText) }),
+      : { n: null, ...dipState(s, closed, execution?.decision_reason) },
+    progress: progressOf(view, s, runText, current),
+    card,
+    execution,
+    previous_stamp: previous ? executionOf(view, previous, runText, false, null)?.stamp ?? null : null,
     inbox: inbox(view),
     outbox,
   };

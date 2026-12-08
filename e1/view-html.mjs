@@ -2,7 +2,7 @@
 // scroll, and long ids and hashes wrap instead of widening the page. Every string is escaped here, so a record's
 // text can never become markup. Pure: the same view gives the same bytes (decision `html-string`), so the live lab
 // and a public replay serve the same page.
-import { inr, ist } from './notices.mjs';
+import { inr, ist, UNSURE, WHY } from './notices.mjs';
 
 const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ESCAPES[c]);
@@ -29,6 +29,8 @@ ul,ol{margin:0;padding-left:20px}
 .card{border:2px solid var(--ink)}.agent{border-left:3px solid var(--line);padding-left:8px}
 .read{color:var(--quiet)}.unread{color:var(--urgent)}
 form label{display:block;margin:6px 0}button{font:inherit;padding:8px 16px;margin:8px 8px 0 0;border-radius:6px;border:1px solid var(--ink);background:var(--card);color:var(--ink)}
+.ops li{border-top:1px solid var(--line);padding:6px 0}.ops li span{display:block}
+.tiers{margin:0}.tiers dt{font-weight:600}.tiers dd{margin:0 0 6px}
 `;
 
 const strip = ({ strip: s }) => `<section class="strip" aria-label="What is real">
@@ -81,6 +83,37 @@ ${c.asks.length ? `<h2>Orders for you to decide</h2><div class="agent"><p class=
 <p><strong>${c.decided ? h(DECIDED[c.decided] ?? `Not run: ${c.declined}.`) : `${h(left(c.left_s))} of case time left`}</strong> (expires ${h(ist(c.expiry))}).</p>${form}</section>`;
 }
 
+const OPERATIONS = { capture_payment: 'Capture payment', mark_paid: 'Mark paid', update_plugin: 'Update the Razorpay plugin',
+  rollback_deploy: 'Roll back the deploy', enable_webhook: 'Enable the Razorpay webhook', notify: 'Prepare customer update' };
+const OUTCOMES = { landed: 'Applied', reconciled: 'Confirmed on re-read', refused: 'Refused', not_sent: 'Not sent' };
+const HALT = { stop: 'Stopped by a person', switch: 'Stopped by the operator switch', unreadable: 'Stopped because a control could not be read' };
+const LANDED = { verified: 'Applied operations verified', mismatch: 'A mismatch was found' };
+const FIXED = { resolved: 'Revenue returned to its usual level', uncertain: 'The watch could not tell', reopened: 'Revenue is still down' };
+
+function execution({ execution: e, cursor, last }) {
+  if (!e) return '';
+  const form = e.can_stop && cursor === last ? `<form method="post" action="/stop"><input type="hidden" name="run_id" value="${h(e.run_id)}">
+<button>Stop this fix</button><p class="muted">Stops further operations for this fix. Applied operations stay in place.</p></form>` : '';
+  const reason = WHY[e.decision_reason];
+  const rows = e.rows.length ? `<ol class="ops">${e.rows.map(r => `<li>${h(OPERATIONS[r.op] ?? 'Operation')}${r.order_id == null ? '' : ` for order #${h(r.order_id)}`}${r.amount_paise == null ? '' : ` · ${h(inr(r.amount_paise))}`}
+<span class="muted">${h(OUTCOMES[r.outcome] ?? (e.finished ? 'Outcome unknown' : 'Awaiting outcome'))}</span></li>`).join('')}</ol>` : '<p>No operation logged.</p>';
+  const activity = e.activity.length ? `<ul>${e.activity.map(a => `<li>${h(a.type === 'resume' ? 'Execution resumed' : HALT[a.by] ?? 'Execution stopped')}</li>`).join('')}</ul>` : '';
+  const broken = e.broken ? `<p class="broken">Run log breaks at seq ${h(e.broken.seq)}: ${h(e.broken.reason)}</p>` : '';
+  return e.fix || e.broken ? `<section><h2>Execution</h2>${broken}${typeof reason === 'string' ? `<p>Fix blocked: ${h(reason)}.</p>` : ''}${e.broken ? '' : rows}${activity}${form}</section>` : '';
+}
+
+function stamp(s, previous = false) {
+  if (!s) return '';
+  const fixed = s.watching ? 'Watching revenue' : FIXED[s.fixed] ?? 'Not run';
+  const checked = Object.hasOwn(LANDED, s.landed) || Object.hasOwn(FIXED, s.fixed) || typeof s.realised === 'number';
+  const caption = checked ? 'Checked by re-reading Razorpay and WooCommerce, without knowing the right answer' : 'No check has finished for this fix.';
+  const split = s.split_by_stop.length ? `<ul>${s.split_by_stop.map(x => `<li>Order #${h(x.id)} was charged and still needs to be marked paid. ${h(HALT[x.by] ?? 'Execution stopped')}.</li>`).join('')}</ul>` : '';
+  return `<section><h2>${previous ? 'Previous verification stamp' : 'Verification stamp'}</h2><p class="muted">${caption}</p>
+<dl class="tiers"><dt>Landed</dt><dd>${h(LANDED[s.landed] ?? 'Not run')}</dd>
+<dt>Fixed</dt><dd>${h(fixed)}${UNSURE[s.reason] ? ` · ${h(UNSURE[s.reason])}` : ''}</dd>
+<dt>Realised</dt><dd>${h(typeof s.realised === 'number' ? inr(s.realised) : 'Not run')}</dd></dl>${split}</section>`;
+}
+
 const inbox = ({ inbox: items, delivery }) => `<section aria-label="Notices"><h2>Notices (${h(items.length)})</h2>
 <p class="muted">A simulated phone inbox: urgent notices buzz, quiet ones wait. Nothing is sent; planned: ${h(delivery.planned === 'whatsapp' ? 'WhatsApp' : delivery.planned)}.</p>
 ${items.map(n => `<div class="notice"><span class="tag ${n.buzz ? 'urgent' : 'quiet'}">${n.buzz ? 'Urgent' : 'Quiet'}</span><span class="muted">${h(ist(n.at))}</span>
@@ -97,6 +130,6 @@ export function viewHtml(view, { controls = '', decide = false, refresh = false 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CrossSignal lab</title>${refresh ? '<meta http-equiv="refresh" content="1">' : ''}<style>${CSS}</style></head><body><main>
 <h1>CrossSignal · session ${h(view.session_id)}</h1>${strip(view)}${clock(view)}${controls}
-${dip(view)}${card(view, decide)}${progress(view)}${inbox(view)}${outbox(view)}
+${dip(view)}${card(view, decide)}${execution(view)}${stamp(view.execution?.stamp)}${stamp(view.previous_stamp, true)}${progress(view)}${inbox(view)}${outbox(view)}
 <p class="muted">Session log at seq ${h(view.cursor)} of ${h(view.last)}.</p></main></body></html>`;
 }

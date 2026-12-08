@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { POLICY } from '../e1/policy.mjs';
+import { runAt } from '../e1/view.mjs';
 import { SESSION_WATCH } from '../e1/session-watch.mjs';
 import { openLab } from '../scripts/e1-lab.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
@@ -44,7 +45,7 @@ const of = (events, type) => events.filter(e => e.type === type);
 const field = (html, name) => html.match(new RegExp(`name="${name}" value="([^"]+)"`))?.[1];
 
 test('the lab drives a session to a proposal and takes one decision with the hash its page shows', async t => {
-  const f = folder(t), { dir } = f;
+  const f = folder(t);
   const l = await lab(f);
   assert.equal(l.server.address().address, '127.0.0.1');
   assert.equal((await l.post('/advance', { by: '1h' })).status, 303);
@@ -70,26 +71,49 @@ test('the lab drives a session to a proposal and takes one decision with the has
   assert.equal(l.session.events().length, before);
   assert.ok((await l.get()).includes('no longer awaiting a decision'));
 
-  // The stop is a file under the session's controls.
-  const controls = join(dir, 'lab', 'controls');
-  const moved = join(dir, 'controls-moved');
-  renameSync(controls, moved);
-  try {
-    await l.post('/stop', { run_id: ready.run_id });
-    assert.ok((await l.get()).includes('Could not stop the fix'));
-  } finally {
-    renameSync(moved, controls);
-  }
-  await l.post('/stop', { run_id: ready.run_id });
-  assert.ok(existsSync(join(controls, `stop-${ready.run_id}`)));
-  assert.ok(!(await l.get()).includes('Could not stop the fix'));
-
   // Restarted on the same folder, the lab reopens the session on its log.
   const events = l.session.events();
   await l.close();
   const again = await lab(f);
   assert.deepEqual(again.session.events(), events);
-  assert.ok((await again.get()).includes(`Session log at seq ${events.at(-1).seq} of ${events.at(-1).seq}`));
+  const reopened = await again.get();
+  assert.ok(reopened.includes(`Session log at seq ${events.at(-1).seq} of ${events.at(-1).seq}`));
+  assert.ok(reopened.includes('Verification stamp') && !reopened.includes('action="/stop"'));
+});
+
+test('the execution stop form writes the run stop file and a later approval records stop_on', async t => {
+  const f = folder(t), { dir } = f;
+  const l = await lab(f);
+  assert.ok(!(await l.get()).includes('action="/stop"'));
+  await l.post('/advance', { by: '1h' });
+  const ready = of(l.session.events(), 'notice').find(e => e.template === 'proposal_ready');
+  const stop = (await l.get()).match(/<form method="post" action="\/stop">[\s\S]*?<\/form>/)?.[0];
+  assert.ok(stop?.includes('Stop this fix'));
+  const runId = field(stop, 'run_id');
+  assert.equal(runId, ready.run_id);
+  const controls = join(dir, 'lab', 'controls');
+  const moved = join(dir, 'controls-moved');
+  renameSync(controls, moved);
+  try {
+    await l.post('/stop', { run_id: runId });
+    assert.ok((await l.get()).includes('Could not stop the fix'));
+  } finally {
+    renameSync(moved, controls);
+  }
+  assert.equal((await l.post('/stop', { run_id: runId })).status, 303);
+  assert.ok(existsSync(join(controls, `stop-${runId}`)));
+  assert.ok(!(await l.get()).includes('Could not stop the fix'));
+
+  await l.post('/decide', [['run_id', runId], ['priced_hash', ready.figures.priced_hash], ['approved', 'yes'],
+    ...ready.figures.priced.escalations.map(x => ['confirm', x])]);
+  const finished = of(l.session.events(), 'fix_finished')[0];
+  const run = runAt(readFileSync(join(dir, 'lab', 'runs', `${finished.run.run_id}.jsonl`), 'utf8')).events;
+  const [decision] = of(run, 'decision');
+  assert.deepEqual([decision.approved, decision.reason, of(run, 'op_intent').length], [false, 'stop_on', 0]);
+  const html = await l.get();
+  assert.ok(html.includes('the merchant stopped this fix') && html.includes('Verification stamp'));
+  assert.ok(html.includes('you stopped the fix') && html.includes('No check has finished for this fix.'));
+  assert.ok(!html.includes('action="/stop"') && !html.includes('action="/decide"'));
 });
 
 test('a stale page is refused, and only the lab\'s own page can post to it', async t => {

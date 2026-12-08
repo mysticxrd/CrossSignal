@@ -8,7 +8,7 @@ Ticket 25a (owner, `tag-split`): the verification's `split_by_stop` lists orders
 
 **Blocked by:** 28c: `npm run e1:lab` drives a session from the browser
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A stop set before approval shows the decision `stop_on`; the rows equal the run log's operations; the tiers equal `stamp` and `watch_stamp`.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] A stop set before approval shows the decision `stop_on`; the rows equal the run log's operations; the tiers equal `stamp` and `watch_stamp`.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
