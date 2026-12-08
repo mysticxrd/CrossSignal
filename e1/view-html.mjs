@@ -61,12 +61,12 @@ function progress({ progress: p }) {
 const left = s => `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
 const DECIDED = { approved: 'You approved it.', rejected: 'You rejected it.' };
 
-// The approval card (section 5 decision 11), in its order. With `decide`, the live lab's form: approve needs every
-// escalation's box ticked, reject needs none. A replay never gets the form.
-function card({ card: c }, decide) {
+// The approval card (section 5 decision 11), in its order. With `decide`, the live lab's form, only at the log's last
+// line: approve needs every escalation's box ticked, reject needs none. A replay never gets the form.
+function card({ card: c, cursor, last }, decide) {
   if (!c) return '';
   const e = c.end_state, a = c.agent;
-  const form = decide && c.decidable ? `<form method="post" action="/decide"><input type="hidden" name="run_id" value="${h(c.run_id)}"><input type="hidden" name="priced_hash" value="${h(c.priced_hash)}">
+  const form = decide && c.decidable && cursor === last ? `<form method="post" action="/decide"><input type="hidden" name="run_id" value="${h(c.run_id)}"><input type="hidden" name="priced_hash" value="${h(c.priced_hash)}">
 ${c.escalations.map(x => `<label><input type="checkbox" name="confirm" value="${h(x.name)}" required> I confirm: ${h(x.text)}</label>`).join('')}
 <button name="approved" value="yes">Approve</button><button name="approved" value="no" formnovalidate>Reject</button></form>` : '';
   return `<section class="card" aria-label="Approval card"><h2>Proposed fix</h2>${c.broken ? `<p class="broken">${h(c.broken)}</p>` : ''}
@@ -74,11 +74,11 @@ ${c.escalations.map(x => `<label><input type="checkbox" name="confirm" value="${
 <ul>${e.effects.map(x => `<li>${h(x)}</li>`).join('')}</ul>
 <p><strong>Cause:</strong> ${h(c.cause)}</p>
 <div class="agent"><p class="muted">Written by the agent</p><p>${h(a.summary)}</p>${a.cause_note ? `<p>${h(a.cause_note)}</p>` : ''}</div>
-<h2>Records it cites</h2><ul>${c.cited.map(r => `<li>${h(r.ref)} ${r.read ? '<span class="read">read</span>' : '<span class="unread">not read</span>'}</li>`).join('')}</ul>
+<h2>Records it cites</h2><ul>${c.cited.map(r => `<li>${h(r.ref)} ${r.read === null ? '<span class="muted">could not check</span>' : r.read ? '<span class="read">read</span>' : '<span class="unread">not read</span>'}</li>`).join('')}</ul>
 ${c.flags.length ? `<h2>Flags</h2><ul>${c.flags.map(f => `<li>${h(f.text)}</li>`).join('')}</ul>` : ''}
 ${c.escalations.length && !form ? `<h2>Second confirmation</h2><ul>${c.escalations.map(x => `<li>${h(x.text)}</li>`).join('')}</ul>` : ''}
 ${c.asks.length ? `<h2>Orders for you to decide</h2><div class="agent"><p class="muted">Reasons written by the agent</p><ul>${c.asks.map(x => `<li>#${h(x.order_id)}: ${h(x.reason)}</li>`).join('')}</ul></div>` : ''}
-<p><strong>${c.decided ? h(DECIDED[c.decided] ?? `Not run: ${c.decided.replaceAll('_', ' ')}.`) : `${h(left(c.left_s))} of case time left`}</strong> (expires ${h(ist(c.expiry))}).</p>${form}</section>`;
+<p><strong>${c.decided ? h(DECIDED[c.decided] ?? `Not run: ${c.declined}.`) : `${h(left(c.left_s))} of case time left`}</strong> (expires ${h(ist(c.expiry))}).</p>${form}</section>`;
 }
 
 const inbox = ({ inbox: items, delivery }) => `<section aria-label="Notices"><h2>Notices (${h(items.length)})</h2>

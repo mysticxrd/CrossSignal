@@ -22,7 +22,7 @@ import { ist } from '../e1/tools/core.mjs';
 import { triggerRecord } from '../e1/trigger.mjs';
 import { TOOLSET } from '../e1/tools/index.mjs';
 import { viewHtml } from '../e1/view-html.mjs';
-import { repeatOf } from '../e1/view-card.mjs';
+import { cardOf, repeatOf } from '../e1/view-card.mjs';
 import { runAt, sessionView } from '../e1/view.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
@@ -210,6 +210,10 @@ test("the card is the notice's priced proposal, end state first, with unread cit
     [priced.recoverable_paise, priced.recoverable_orders, priced.captured_paise, priced.kind_of_action]);
   assert.equal(c.end_state.effects.length, proposal.effects.length);
   assert.deepEqual([c.expiry, c.left_s], [priced.expiry, priced.expiry - session.now()]);
+  // Without the run's lines nothing can be checked: each citation says so instead of "not read".
+  const missing = sessionView({ events, runText: id => (id === runId() ? null : runText(id)) }).card;
+  assert.deepEqual([missing.cited.map(r => r.read), missing.decidable], [proposal.evidence_ids.map(() => null), false]);
+  assert.ok(viewHtml(sessionView({ events, runText: () => null })).includes('could not check'));
   assert.deepEqual([c.flags.map(f => f.flag), c.escalations.map(x => x.name)], [priced.flags, priced.escalations]);
   assert.deepEqual([c.agent.summary, c.asks.length], [proposal.summary, proposal.asks.length]);
   const seen = seenRefs(verifyChain(runText(runId())).events);
@@ -220,6 +224,7 @@ test("the card is the notice's priced proposal, end state first, with unread cit
   assert.ok(html.indexOf('If you approve') < html.indexOf('Written by the agent') && html.indexOf('Written by the agent') < html.indexOf('Records it cites'));
   // The form is the live lab's alone, binds the notice's hash, and asks one box per escalation.
   assert.ok(!html.includes('<form'));
+  assert.ok(!viewHtml({ ...view, cursor: view.last - 1 }, { decide: true }).includes('<form'), 'a form only at the log end');
   const form = viewHtml(view, { decide: true });
   assert.ok(form.includes(`name="priced_hash" value="${ready.figures.priced_hash}"`));
   assert.equal(form.split('name="confirm"').length - 1, priced.escalations.length);
@@ -229,11 +234,15 @@ test("the card is the notice's priced proposal, end state first, with unread cit
   const bad = sessionView({ events: tampered, runText }).card;
   assert.deepEqual([bad.broken !== null, bad.decidable], [true, false]);
   assert.ok(!viewHtml(sessionView({ events: tampered, runText }), { decide: true }).includes('<form'));
-  // A price that crosses a limit, sent with its own hash: one required box per escalation, named with its figure.
+  // A notice re-priced with a fresh hash of its own is still not the run log's price, which the decision binds.
   const escalated = { ...priced, escalations: ['orders', 'notices'], flags: [...priced.flags, 'escalation'],
     recoverable_paise: priced.recoverable_paise + 101, captured_paise: priced.captured_paise + 202 };
   const withHash = events.map(e => e === ready ? { ...e, figures: { priced: escalated, priced_hash: sha256(canonicalJson(escalated)) } } : e);
-  const high = sessionView({ events: withHash, runText });
+  assert.equal(sessionView({ events: withHash, runText }).card.broken, "The priced proposal is not the run log's");
+  // Where the run log holds that same price, it crosses limits: one required box per escalation, named with its figure.
+  const card = cardOf({ view: withHash, dip: { last: { run_id: runId() } }, now: session.now(),
+    run: { events: [{ type: 'priced_proposal', seq: 9, prev: 'x', ...escalated }], broken: null } });
+  const high = { ...view, card };
   assert.deepEqual([high.card.broken, high.card.escalations.map(x => x.name)], [null, escalated.escalations]);
   assert.deepEqual([high.card.end_state.recoverable_paise, high.card.end_state.captured_paise], [escalated.recoverable_paise, escalated.captured_paise]);
   const boxes = viewHtml(high, { decide: true }).match(/<input type="checkbox" name="confirm" value="[a-z_]+" required>/g) ?? [];
@@ -248,6 +257,11 @@ test("the card is the notice's priced proposal, end state first, with unread cit
     confirmed: priced.escalations });
   const after = sessionView({ events: session.events(), runText });
   assert.deepEqual([after.card.decided, after.card.decidable], ['approved', false]);
+  // A yes code turned into a no is shown in words, never as its reason code.
+  const refused = { ...after.card, ...cardOf({ view: [...events, { type: 'fix_finished', seq: events.at(-1).seq + 1, run_id: runId(), approved: false,
+    provenance: 'code', reason: 'switch_on' }], dip: { last: { run_id: runId() } }, now: session.now(), run: { events: [], broken: null } }) };
+  assert.ok(refused.decided === 'switch_on' && refused.declined && !refused.declined.includes('switch'));
+  assert.ok(viewHtml({ ...after, card: refused }).includes(`Not run: ${refused.declined}.`));
   assert.ok(!viewHtml(after, { decide: true }).includes('<form'));
   for (const v of [view, after]) for (const k of [...keyOnly, ...graded]) assert.ok(!keysIn(v).includes(k), `view carries ${k}`);
 });

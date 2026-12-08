@@ -1,12 +1,13 @@
 // Ticket 28b (section 5 decision 11): the approval card, opened from the open dip's `proposal_ready` notice, in the
 // order a person decides: the end state, the cause and the agent's own words (labelled), the cited records tagged
 // "not read" when no tool result in the run showed them, the flags, the asks, the case time left, then approve or
-// reject with one confirmation per escalation. Every figure is the notice's priced proposal, checked against the hash
-// the decision will bind; the run log adds only which records its results showed. Nothing here reads an answer key
-// or a grade: `seenRefs` is the grader's rule for what a result shows, applied to the run's own lines.
+// reject with one confirmation per escalation. Every figure is the notice's priced proposal, checked against its hash
+// and against the run log's own `priced_proposal`, the entry the decision binds; the run log adds only which records
+// its results showed. No answer key or grade is read: `seenRefs` is the grader's rule for what a result shows,
+// applied to the run's own lines (it lives in e1/grader/grade.mjs, which this module imports for that rule only).
 import { canonicalJson } from './canonical.mjs';
 import { seenRefs } from './grader/grade.mjs';
-import { CAUSE, inr } from './notices.mjs';
+import { CAUSE, WHY, inr } from './notices.mjs';
 import { POLICY } from './policy.mjs';
 import { sha256 } from './run-log.mjs';
 
@@ -21,6 +22,11 @@ const END = {
   rollback_deploy: e => `Deploy #${e.deploy_id} rolled back`,
   notify: e => `Customers of orders ${orders(e.order_ids)} sent "${TEMPLATE[e.template] ?? e.template}" (simulated, masked)`,
 };
+// Why code turned a yes into a no, or ended the wait (e1/approval.mjs decide, e1/session.mjs), in the merchant's words.
+const DECLINED = { ...Object.fromEntries(Object.entries(WHY).filter(([, text]) => typeof text === 'string')),
+  expired: 'the proposal expired', targets_changed: 'the orders changed after it was priced',
+  escalation_unconfirmed: 'a second confirmation was missing', switch_on: 'the operator had paused approvals',
+  switch_unreadable: "the operator's switch could not be read", stop_on: 'the stop was on', stop_unreadable: 'the stop could not be read' };
 const limits = POLICY.escalate_above;
 const ESCALATION = {
   captured_paise: p => `It captures ${inr(p.captured_paise)}, above ${inr(limits.captured_paise)}`,
@@ -46,16 +52,21 @@ export function repeatOf(view, priced, runId) {
   return same?.dip ?? null;
 }
 
-// The card for the open dip at the cursor, or null when its last investigation has asked for no decision. `runEvents`
-// are the proposing run's lines as far as the session binds them; `now` is the case clock.
-export function cardOf({ view, dip, runEvents, now }) {
+// The card for the open dip at the cursor, or null when its last investigation has asked for no decision. `run` is
+// the proposing run's lines as far as the session binds them ({ events, broken }); `now` is the case clock.
+export function cardOf({ view, dip, run, now }) {
   const ready = dip?.last && view.findLast(e => e.type === 'notice' && e.template === 'proposal_ready' && e.run_id === dip.last.run_id);
   if (!ready) return null;
   const { priced, priced_hash } = ready.figures, { proposal } = priced;
   const finished = view.findLast(e => e.type === 'fix_finished' && e.run_id === ready.run_id) ?? null;
-  const broken = sha256(canonicalJson(priced)) === priced_hash ? null : 'The priced proposal does not match the hash it was sent with';
-  let seen;
-  try { seen = seenRefs(runEvents); } catch { seen = new Set(); }
+  const logged = run.events.findLast(e => e.type === 'priced_proposal');
+  const fromLog = logged && Object.fromEntries(Object.entries(logged).filter(([k]) => !['type', 'seq', 'prev'].includes(k)));
+  const broken = sha256(canonicalJson(priced)) !== priced_hash ? 'The priced proposal does not match the hash it was sent with'
+    : run.broken ? `The run log could not be read: ${run.broken.reason}`
+      : !fromLog || sha256(canonicalJson(fromLog)) !== priced_hash ? "The priced proposal is not the run log's" : null;
+  // Whether a record was read is known only from a whole run log; otherwise each citation is unchecked (null).
+  let seen = null;
+  if (!run.broken) try { seen = seenRefs(run.events); } catch { seen = null; }
   const repeat = repeatOf(view, priced, ready.run_id);
   return {
     run_id: ready.run_id, priced_hash, broken,
@@ -64,12 +75,13 @@ export function cardOf({ view, dip, runEvents, now }) {
       effects: proposal.effects.map(e => END[e.type]?.(e) ?? e.type.replaceAll('_', ' ')) },
     cause: CAUSE[proposal.cause] ?? (proposal.cause === 'none' ? 'nothing changed' : 'unclear'),
     agent: { summary: proposal.summary, cause_note: proposal.cause_note },
-    cited: proposal.evidence_ids.map(ref => ({ ref, read: seen.has(ref) })),
+    cited: proposal.evidence_ids.map(ref => ({ ref, read: seen ? seen.has(ref) : null })),
     flags: [...priced.flags, ...(repeat === null ? [] : ['repeat'])].map(flag => ({ flag, text: FLAG[flag]?.(priced, repeat) ?? flag.replaceAll('_', ' ') })),
     escalations: priced.escalations.map(name => ({ name, text: ESCALATION[name]?.(priced) ?? name.replaceAll('_', ' ') })),
     asks: proposal.asks.map(a => ({ order_id: a.order_id, reason: a.reason })),
     expiry: priced.expiry, left_s: Math.max(0, priced.expiry - now),
     decided: finished && (finished.approved ? 'approved' : finished.provenance === 'person' ? 'rejected' : finished.reason),
+    declined: finished && !finished.approved && finished.provenance !== 'person' ? DECLINED[finished.reason] ?? String(finished.reason).replaceAll('_', ' ') : null,
     decidable: !finished && !broken && now < priced.expiry,
   };
 }
