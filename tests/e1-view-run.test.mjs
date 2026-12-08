@@ -97,7 +97,13 @@ test("the results file must be this batch's, list this run and name these bytes"
   assert.throws(() => runView(events, { results: resultsOf(events, { run_id: 'another' }) }), /does not list this run/);
   assert.throws(() => runView(events, { results: resultsOf(events, { head: '0'.repeat(64) }) }), /other bytes/);
   const superseded = resultsOf(events, { run_id: 'another' }, { superseded: [{ run_id: events[0].run_id, head: events[0].masked.original_head, status: 'provider_error' }] });
-  assert.match(runHtml(runView(events, { results: superseded })), /This log ended provider error and was superseded by its restart: its spend counts, it is not graded\./);
+  const says = /This log ended provider error and does not count as a run: a void or crashed log is not graded, but its spend counts\./;
+  assert.match(runHtml(runView(events, { results: superseded })), says);
+  // With no counting restart, e1/results.mjs also lists a placeholder for the run, with no head: the log is still shown.
+  const exhausted = resultsOf(events, { head: null, status: 'no_counting_log', scored: false, pass: null },
+    { superseded: superseded.superseded });
+  assert.match(runHtml(runView(events, { results: exhausted })), says);
+  assert.throws(() => runView(events, { results: resultsOf(events, { head: null, status: 'no_counting_log' }) }), /does not list this run/);
 });
 
 test('every page carries the strip, and only the simulated world is a replay', () => {

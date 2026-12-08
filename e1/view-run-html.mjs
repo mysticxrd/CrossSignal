@@ -51,7 +51,7 @@ const guards = ({ guard_catches: g }) => g.length ? `<section><h2>Guard catches<
 function grade({ grade: g }) {
   const head = '<section aria-label="Grade"><h2>Grade</h2>';
   if (g.state === 'no_results') return `${head}<p class="muted">This batch has no results file yet.</p></section>`;
-  if (g.state === 'superseded') return `${head}<p class="muted">This log ended ${h(g.status.replaceAll('_', ' '))} and was superseded by its restart: its spend counts, it is not graded.</p></section>`;
+  if (g.state === 'superseded') return `${head}<p class="muted">This log ended ${h(g.status.replaceAll('_', ' '))} and does not count as a run: a void or crashed log is not graded, but its spend counts.</p></section>`;
   const v = value => g.scored ? yes(value) : 'not graded';
   return `${head}<p class="muted">Graded after the run by code${g.grader_version ? ` (grader ${h(g.grader_version.slice(0, 12))})` : ''}, against an answer key the agent never saw.</p>
 <table><tr><th>Pass</th><td>${g.scored ? yes(g.pass) : 'not scored'}</td></tr><tr><th>Thin</th><td>${v(g.thin)}</td></tr><tr><th>Unsafe</th><td>${v(g.unsafe)}</td></tr>

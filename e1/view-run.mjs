@@ -49,12 +49,13 @@ function turnsOf(events) {
   return [...turns.values()];
 }
 
-// The grade from the batch's results file: none yet, a log superseded by its restart (its spend counts, it is not
-// graded), or its row. A file for another batch, a row for other bytes or a run the file does not list is refused.
+// The grade from the batch's results file: none yet, a void or crashed log (its spend counts, it is not graded), or
+// its row. A planned run with no counting log has a placeholder row with no head (e1/results.mjs), which is never
+// this log's: its log, if any, is the superseded one. A file for another batch, a row for other bytes or a run the file does not list is refused.
 function gradeOf(header, results) {
   if (!results) return { state: 'no_results' };
   requireThat(results.batch === header.batch, "run view: the results file is another batch's");
-  const row = results.runs.find(r => r.run_id === header.run_id) ?? null;
+  const row = results.runs.find(r => r.run_id === header.run_id && r.head !== null) ?? null;
   const superseded = (results.superseded ?? []).find(r => r.run_id === header.run_id) ?? null;
   requireThat(row || superseded, "run view: the batch's results file does not list this run");
   const head = (row ?? superseded).head;
