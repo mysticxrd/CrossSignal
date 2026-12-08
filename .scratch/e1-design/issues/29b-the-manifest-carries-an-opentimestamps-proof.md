@@ -6,7 +6,7 @@
 
 **Blocked by:** 29a: The export masks every string and refuses a leak
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] With a stub `fetch`, the proof's digest equals the manifest's sha256; an edited manifest is refused; the `stamp-replays` tests stay green.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] With a stub `fetch`, the proof's digest equals the manifest's sha256; an edited manifest is refused; the `stamp-replays` tests stay green.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

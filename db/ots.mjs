@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 // Reads and writes OpenTimestamps proofs (.ots), the format opentimestamps.org and the `ots` client verify. A proof is a
 // file's sha256 and a tree of steps (append, prepend, sha256) leading from it to attestations: a calendar's promise to
@@ -161,4 +161,98 @@ export function newProof(digest, nonce) {
   const tip = { attestations: [], steps: [] };
   const tree = { attestations: [], steps: [{ op: 'append', arg: nonce, next: { attestations: [], steps: [{ op: 'sha256', arg: null, next: tip }] } }] };
   return { tree, tip, commitment: sha256(Buffer.concat([digest, nonce])) };
+}
+
+// The reference client's default calendars. Each pool forwards to its own calendar, which commits to Bitcoin.
+export const POOLS = ['https://a.pool.opentimestamps.org', 'https://b.pool.opentimestamps.org', 'https://a.pool.eternitywall.com',
+  'https://ots.btc.catallaxy.com'];
+export const EXPLORERS = ['https://blockstream.info/api', 'https://mempool.space/api'];
+const MIN_CALENDARS = 2;
+const HEADERS = { accept: 'application/vnd.opentimestamps.v1', 'user-agent': 'crosssignal-ots' };
+
+async function get(fetchImpl, url, init) {
+  const response = await fetchImpl(url, { ...init, headers: HEADERS, signal: AbortSignal.timeout(20_000) });
+  if (!response.ok && response.status !== 404) throw new Error(`${url}: HTTP ${response.status}`);
+  return response;
+}
+
+// Sends only `digest` with a random nonce appended and hashed (newProof) to each pool, and returns the proof's bytes
+// and the calendars that promised to put it in Bitcoin. Fewer than two answering is an error: one calendar is one
+// party to trust.
+export async function stampDigest(digest, { fetchImpl = fetch, pools = POOLS, nonce = randomBytes(16), warn = () => {} } = {}) {
+  const { tree, tip, commitment } = newProof(digest, nonce);
+  const calendars = [];
+  for (const pool of pools) {
+    try {
+      const reply = await get(fetchImpl, `${pool}/digest`, { method: 'POST', body: commitment });
+      if (!reply.ok) throw new Error(`HTTP ${reply.status}`);
+      const part = parseTimestamp(Buffer.from(await reply.arrayBuffer()));
+      const pending = attestationsOf(commitment, part).filter(a => a.kind === 'pending' && TRUSTED_CALENDAR.test(a.uri));
+      if (!pending.length) throw new Error('answered without a calendar this client trusts');
+      merge(tip, part);
+      calendars.push(...pending.map(a => a.uri));
+    } catch (error) {
+      warn(`${pool} did not stamp it: ${error.message}`);
+    }
+  }
+  // Distinct calendars: one pool sending two attestations, or two pools forwarding to one calendar, is still one party.
+  const distinct = [...new Set(calendars)];
+  if (distinct.length < MIN_CALENDARS) throw new Error(`${distinct.length} calendars answered, ${MIN_CALENDARS} needed`);
+  return { proof: writeOts(digest, tree), calendars: distinct };
+}
+
+// The block's merkle root, from the first explorer that answers. Explorers print it byte-reversed.
+async function blockAt(fetchImpl, explorers, height, warn) {
+  for (const api of explorers) {
+    try {
+      const found = await get(fetchImpl, `${api}/block-height/${height}`);
+      if (!found.ok) throw new Error(`block ${height} not found`);
+      const hash = (await found.text()).trim(), reply = await get(fetchImpl, `${api}/block/${hash}`);
+      if (!reply.ok) throw new Error(`block ${hash} not found`);
+      const block = await reply.json();
+      return { height, blockHash: block.id, blockTimeUtc: new Date(block.timestamp * 1000).toISOString(),
+        merkleRoot: Buffer.from(block.merkle_root, 'hex').reverse() };
+    } catch (error) {
+      warn(`${api}: ${error.message}`);
+    }
+  }
+  throw new Error(`no block explorer answered for block ${height}`);
+}
+
+// Asks each trusted calendar a pending attestation names for its Bitcoin path, merges what comes back, and checks
+// every block the proof names against an explorer's merkle root. Returns the new bytes when the proof grew (else
+// null) and the earliest block, or null while no calendar has reached Bitcoin.
+export async function upgradeProof(proofBytes, { fetchImpl = fetch, explorers = EXPLORERS, warn = () => {}, log = () => {} } = {}) {
+  const { digest, tree } = parseOts(proofBytes);
+  let changed = false;
+  for (const pending of attestationsOf(digest, tree).filter(a => a.kind === 'pending')) {
+    if (attestationsOf(pending.msg, pending.node).some(a => a.kind === 'bitcoin')) continue;
+    if (!TRUSTED_CALENDAR.test(pending.uri)) {
+      warn(`not asking ${pending.uri}, which is not a known calendar`);
+      continue;
+    }
+    // A calendar that is down is asked again next time; the others' Bitcoin paths are kept now.
+    try {
+      const reply = await get(fetchImpl, `${pending.uri}/timestamp/${pending.msg.toString('hex')}`);
+      if (reply.status === 404) {
+        log(`${pending.uri} has not reached Bitcoin yet`);
+        continue;
+      }
+      merge(pending.node, parseTimestamp(Buffer.from(await reply.arrayBuffer())));
+      changed = true;
+    } catch (error) {
+      warn(`${pending.uri}: ${error.message}`);
+    }
+  }
+  const bitcoin = attestationsOf(digest, tree).filter(a => a.kind === 'bitcoin');
+  const blocks = [];
+  for (const height of [...new Set(bitcoin.map(a => a.height))].sort((a, b) => a - b)) {
+    const block = await blockAt(fetchImpl, explorers, height, warn);
+    if (!bitcoin.filter(a => a.height === height).every(a => a.msg.equals(block.merkleRoot)))
+      throw new Error(`the proof does not reach block ${height}'s merkle root`);
+    blocks.push(block);
+  }
+  const first = blocks[0] ?? null;
+  return { proof: changed ? writeOts(digest, tree) : null,
+    bitcoin: first && { height: first.height, blockHash: first.blockHash, blockTimeUtc: first.blockTimeUtc } };
 }

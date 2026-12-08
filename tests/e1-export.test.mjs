@@ -135,11 +135,11 @@ for (const [what, kind, change] of LEAKS) {
   });
 }
 
-test('a refusal writes neither the masked copies nor the manifest', t => {
+test('a refusal writes neither the masked copies nor the manifest', async t => {
   const dir = batchWith(t, e => { at(e, 'proposal').contact = 9876543210; }), out = tempDir(t);
-  assert.throws(() => main(['fixture', '--from', dir, '--out', join(out, 'masked'), '--manifest', join(out, 'm.json')]), /export_refused/);
+  await assert.rejects(main(['fixture', '--from', dir, '--out', join(out, 'masked'), '--manifest', join(out, 'm.json')]), /export_refused/);
   assert.ok(!existsSync(join(out, 'masked')) && !existsSync(join(out, 'm.json')));
-  assert.throws(() => main(['other', '--from', fixtures, '--out', join(out, 'masked'), '--manifest', join(out, 'm.json')]),
+  await assert.rejects(main(['other', '--from', fixtures, '--out', join(out, 'masked'), '--manifest', join(out, 'm.json')]),
     /export_refused: the logs belong to another batch than other/);
 });
 

@@ -28,7 +28,12 @@ Settled 2026-12-08 ("build"). Section 7 decisions 9-11 and ADR 0007's consequenc
    (`date-field` overrules), so the same logs always give the same bytes. A rerun with the same bytes prints
    "unchanged"; different bytes are refused. `--check` re-exports in memory against the committed manifest.
 5. 29b: `--stamp` sends only the manifest's sha256, salted, to the OpenTimestamps calendars and writes
-   `runlogs-<batch>.json.ots`; `--upgrade` adds the Bitcoin attestation. The time is the proof, not a field.
+   `runlogs-<batch>.json.ots`; `--upgrade` adds the Bitcoin attestation once an explorer's merkle root confirms it.
+   The time is the proof, not a field, and no dated summary file sits beside it (`stamps-summary` overrules): the
+   Bitcoin block's time is read from the proof. A manifest whose bytes differ from its proof is refused by `--stamp`,
+   `--upgrade`, `--check` and the export; it is restored from git, never re-stamped. Fewer than two answering
+   calendars write no proof. `db/ots.mjs` holds the calendar and explorer calls (`stampDigest`, `upgradeProof`),
+   shared with `scripts/stamp-replays.mjs`.
 
 ## Deferred
 
