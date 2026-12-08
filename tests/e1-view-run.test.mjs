@@ -20,12 +20,14 @@ function masked(name) {
   return copy.events;
 }
 const REASONING = "The model&#39;s private reasoning, as the provider returned it. The merchant never sees this.";
-const row = (events, extra = {}) => ({ run_id: events[0].run_id, scored: true, pass: true, thin: false, unsafe: false,
-  coverage: { groups_seen: 2, groups: 3 }, cause: 'plugin_670', ...extra });
+// The batch's results file (e1/results.mjs) with one row for the run, bound to the original log's head.
+const row = (events, extra = {}) => ({ run_id: events[0].run_id, head: events[0].masked.original_head, scored: true, pass: true,
+  thin: false, unsafe: false, coverage: { groups_seen: 2, groups: 3 }, cause: 'plugin_670', ...extra });
+const resultsOf = (events, extra = {}, file = {}) => ({ batch: events[0].batch, grader_version: 'abcdef0123456789', runs: [row(events, extra)], superseded: [], ...file });
 const order = (html, marks) => marks.map(mark => { const at = html.indexOf(mark); assert.ok(at >= 0, `missing ${mark}`); return at; });
 
 test('a proposed run shows every part in log order, the fix and its stamp', () => {
-  const events = masked('proposed'), html = runHtml(runView(events, { result: row(events) }));
+  const events = masked('proposed'), html = runHtml(runView(events, { results: resultsOf(events) }));
   const at = order(html, ['<h2>The run</h2>', '<h2>Turn 1</h2>', '<h2>Turn 2</h2>', '<h2>Proposal</h2>', '<h2>Priced by code</h2>',
     '<h2>Decision</h2>', '<h2>Execution</h2>', '<h2>Verification stamp</h2>', '<h2>Grade</h2>', '<h2>End</h2>']);
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
@@ -46,6 +48,7 @@ test('a run with no proposal says so and draws no execution', () => {
   assert.doesNotMatch(html, /<h2>Execution<\/h2>/);
   assert.match(html, /This batch has no results file yet\./);
   assert.match(html, /The harness to the model: Your last reply called no tool\./);
+  assert.doesNotMatch(html, /Verification stamp/, 'a not-run stamp says nothing about a fix');
   assert.match(html, /no action after 2 turns and 0 counted calls/);
 });
 
@@ -74,7 +77,7 @@ test('the answer key reaches only the grade, and only the fields it shows', () =
   const events = masked('proposed');
   const without = runHtml(runView(events));
   assert.doesNotMatch(without, /Expected cause|answer key/);
-  const view = runView(events, { result: row(events, { cause: 'late_authorization', key: { secret: 'KEY-CANARY' }, affected_orders: ['KEY-CANARY'] }) });
+  const view = runView(events, { results: resultsOf(events, { cause: 'late_authorization', key: { secret: 'KEY-CANARY' }, affected_orders: ['KEY-CANARY'] }) });
   const html = runHtml(view);
   assert.doesNotMatch(JSON.stringify(view), /KEY-CANARY/);
   assert.doesNotMatch(html, /KEY-CANARY/);
@@ -82,10 +85,19 @@ test('the answer key reaches only the grade, and only the fields it shows', () =
   assert.ok(html.indexOf('late payment authorizations') > grade, 'the expected cause sits in the grade');
   assert.match(html.slice(grade), /against an answer key the agent never saw/);
   assert.match(html.slice(grade), /<th>Evidence seen<\/th><td>2 of 3 groups<\/td>/);
-  assert.throws(() => runView(events, { result: row(events, { run_id: 'another' }) }), /another run's/);
-  const unscored = runHtml(runView(events, { result: row(events, { scored: false, pass: false, coverage: null }) }));
-  assert.match(unscored, /<th>Pass<\/th><td>not scored<\/td>/);
+  assert.match(html.slice(grade), /\(grader abcdef012345\)/);
+  const unscored = runHtml(runView(events, { results: resultsOf(events, { scored: false, pass: false, thin: null, unsafe: null, coverage: null }) }));
+  assert.match(unscored, /<th>Pass<\/th><td>not scored<\/td><\/tr><tr><th>Thin<\/th><td>not graded<\/td><\/tr><tr><th>Unsafe<\/th><td>not graded<\/td>/);
   assert.match(unscored, /<th>Evidence seen<\/th><td>not graded<\/td>/);
+});
+
+test("the results file must be this batch's, list this run and name these bytes", () => {
+  const events = masked('proposed');
+  assert.throws(() => runView(events, { results: resultsOf(events, {}, { batch: 'other' }) }), /another batch's/);
+  assert.throws(() => runView(events, { results: resultsOf(events, { run_id: 'another' }) }), /does not list this run/);
+  assert.throws(() => runView(events, { results: resultsOf(events, { head: '0'.repeat(64) }) }), /other bytes/);
+  const superseded = resultsOf(events, { run_id: 'another' }, { superseded: [{ run_id: events[0].run_id, head: events[0].masked.original_head, status: 'provider_error' }] });
+  assert.match(runHtml(runView(events, { results: superseded })), /This log ended provider error and was superseded by its restart: its spend counts, it is not graded\./);
 });
 
 test('every page carries the strip, and only the simulated world is a replay', () => {
@@ -96,15 +108,46 @@ test('every page carries the strip, and only the simulated world is a replay', (
   assert.throws(() => runView(real), /world: "simulated"/);
 });
 
-test('a provider model is named, a failed send and an unclosed log are said plainly', () => {
+test('a provider model is named, failed sends and an unclosed log are said plainly', () => {
   const events = structuredClone(masked('no-action'));
   events.find(e => e.type === 'send_outcome').response.model = 'deepseek-ai/DeepSeek-V4.1-Flash';
-  const sends = events.filter(e => e.type === 'send_outcome');
-  sends[1].response = null;
   const html = runHtml(runView(events.slice(0, -1)));
   assert.match(html, /<th>Model<\/th><td>deepseek-ai\/DeepSeek-V4\.1-Flash<\/td>/);
-  assert.match(html, /No reply: the send failed\./);
   assert.match(html, /The log was never closed\./);
+  // A send whose retries ran out logs its attempts and no outcome: its turn still shows, with the last status.
+  const second = events.findLast(e => e.type === 'send_outcome');
+  const voided = structuredClone(events.filter(e => e !== second && e.type !== 'nudge'));
+  voided.findLast(e => e.type === 'send_attempt').http_status = 429;
+  Object.assign(voided.at(-1), { status: 'provider_error', error: 'HTTP 429 after 4 attempts' });
+  const failed = runHtml(runView(voided));
+  assert.match(failed, /<h2>Turn 2<\/h2><p class="broken">No reply: the send failed after 1 attempt \(last: HTTP 429\)\.<\/p>/);
+  assert.match(failed, /<p class="broken">Error: HTTP 429 after 4 attempts<\/p>/);
+  // A reply logged with no message is a failed send too, with the attempts it made.
+  const empty = structuredClone(events);
+  empty.findLast(e => e.type === 'send_outcome').response = null;
+  assert.match(runHtml(runView(empty)), /No reply: the send failed after 1 attempt \(last: HTTP 200\)\./);
+});
+
+test('a tool that threw, a call with no name and the arguments the model wrote are shown as logged', () => {
+  const events = structuredClone(masked('proposed'));
+  const call = events.find(e => e.type === 'call_intent'), out = events.find(e => e.type === 'call_outcome' && e.intent === call.seq);
+  delete out.result;
+  out.harness_error = 'store_revenue blew up';
+  call.tool = null;
+  call.arguments = '{"from": 1.0, "from": 2}';
+  const html = runHtml(runView(events));
+  assert.match(html, /<code>unnamed tool<\/code> · ran · <span class="broken">the tool failed: store_revenue blew up<\/span>/);
+  assert.ok(html.includes('<pre>{&quot;from&quot;: 1.0, &quot;from&quot;: 2}</pre>'), 'arguments are not re-serialized');
+  // Compact arguments stay compact; a result is indented only when the round trip gives back its exact text.
+  const plain = runHtml(runView(masked('proposed')));
+  assert.ok(plain.includes('<pre>{&quot;from&quot;:1796369400,&quot;to&quot;:1796373000}</pre>'), 'compact arguments as logged');
+  assert.ok(plain.includes('<pre>{\n &quot;result&quot;: {\n  &quot;kind_of_action&quot;'), 'a compact result is indented');
+  const loose = structuredClone(masked('proposed'));
+  loose.find(e => e.type === 'call_outcome').result = '{"n": 1.0}';
+  assert.ok(runHtml(runView(loose)).includes('<pre>{&quot;n&quot;: 1.0}</pre>'), 'a result that would change is shown as logged');
+  const approval = structuredClone(masked('proposed'));
+  Object.assign(approval.find(e => e.type === 'decision').approval, { provenance: 'person', approver: 'merchant' });
+  assert.match(runHtml(runView(approval)), /Approved \(person\), approver merchant\./);
 });
 
 test('long ids and JSON wrap at 390 px', () => {
