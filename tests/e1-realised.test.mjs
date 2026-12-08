@@ -38,15 +38,16 @@ for (const c of effectCases()) {
   });
 }
 
-// A stop between an order's capture and its mark-paid leaves that pair unresolved: a mismatch, with no realised figure.
+// A mark-paid the backend refuses after its capture landed leaves that pair unresolved: a mismatch, with no realised
+// figure. (A stop in the same place is split_by_stop, no mismatch: tests/e1-fault-rows.test.mjs.)
 test('a mismatch carries no realised rupees', async t => {
-  let reads = 0;
-  // Before the plugin update and the first capture the stop is off; before that order's mark-paid it is on.
-  const controls = { read: async () => ({ switch: false, stop: reads++ > 1 }) };
-  const { events, verification } = await realised(t, { controls });
-  assert.deepEqual(events().filter(e => e.type === 'op_intent').map(e => e.op).slice(-1), ['capture_payment']);
+  const wrap = backend => ({ ...backend, wcUpdateOrder: async () => ({ ok: false, http: 400,
+    error: { code: 'rest_invalid_param', message: 'Invalid parameter(s): refused by the test', data: { status: 400 } } }) });
+  const { events, verification } = await realised(t, { wrap });
+  assert.deepEqual(events().filter(e => e.type === 'op_intent').map(e => e.op).slice(-2), ['capture_payment', 'mark_paid']);
   assert.equal(verification.landed, 'mismatch');
   assert.ok(verification.mismatch.some(m => m.kind === 'unresolved'));
+  assert.equal(Object.hasOwn(verification, 'split_by_stop'), false);
   assert.equal(Object.hasOwn(verification, 'realised'), false);
 });
 

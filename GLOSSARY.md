@@ -244,6 +244,10 @@ _Avoid_: ground truth check, internal verifier
 A payment and its order that already disagreed when execution began; it is tagged and never charged to the run.
 _Avoid_: baseline error, known issue
 
+**Split by a stop**:
+A targeted order whose payment was captured and whose mark-paid never ran because a stop, the switch or an unreadable control read came between them; the verifier labels it and never charges it as a mismatch.
+_Avoid_: half-paid, stop mismatch
+
 **Mismatch**:
 A disagreement between records that is new since execution began, or an operation whose re-read state differs from what the executor recorded.
 _Avoid_: verification failure, drift, inconsistency
