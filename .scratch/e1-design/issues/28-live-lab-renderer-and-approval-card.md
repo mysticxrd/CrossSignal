@@ -8,7 +8,7 @@
 
 **Blocked by:** 27: Session log, notices and inbox
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Renders at 390 px.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] Renders at 390 px.
+- [x] `npm test` and `npm run lint` pass.

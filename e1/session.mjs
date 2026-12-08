@@ -28,6 +28,7 @@ import { POLICY } from './policy.mjs';
 import { closeNotRun, sha256 } from './run-log.mjs';
 import { customerOutbox, readPricedFix, readRun } from './session-fix.mjs';
 import { openSessionLog } from './session-log.mjs';
+import { runBaseline } from './session-baseline.mjs';
 import { recoverFix, recoverInvestigation, recoveredExecution } from './session-recover.mjs';
 import { requireWatch } from './session-watch.mjs';
 import { openSimulator } from './simulator.mjs';
@@ -61,6 +62,7 @@ export function sessionState(events) {
       s.inFlight = null;
       dip.last = { run_id: e.run_id, at: e.at, outcome: e.outcome, status: e.status, effects: e.effects, recheck_at: e.recheck_at, expiry: e.expiry ?? null, runs: e.runs, finished: null, done: [] };
     } else if (e.type === 'fix_finished') dip.last.finished = e;
+    else if (e.type === 'baseline') { if (after) dip.last.done.push(e.type); }
     else if (e.type === 'notice') {
       if (after) dip.last.done.push(e.template);
       if (e.closes) dip.closing = e.closes;
@@ -100,9 +102,10 @@ const OWED = { no_cause: ['no_cause', 'watch_started'], wait: ['wait', 'recheck_
 // `investigate({ runId, dip, record, clock, dir, sim, world, restart })` runs one investigation on a run clock over this
 // session's, against the session's one simulator (`one-world`; `rebuild` builds the world again with a fix), and
 // returns runCase's `{ outcome, result, runs, log }`. `claimed` reads that investigator's durable claims. `watch` is a session watch (e1/session-watch.mjs); `lockPath` is
-// the global batch lock. A session already in `dir` is reopened on its log, which must name the same world, start
-// and watch, and finishes any step its log left half done before its clock moves again.
-export function openSession({ dir, sessionId, world, start, lockPath, investigate, watch, rebuild, claimed = investigate?.claimed, controlsFor = () => NO_CONTROLS }) {
+// the global batch lock. `baseline`, a port of the same shape on the checklist policy, runs beside each fix proposal
+// (ticket 28f); without it there is none. A session already in `dir` is reopened on its log, which must name the same
+// world, start and watch, and finishes any step its log left half done before its clock moves again.
+export function openSession({ dir, sessionId, world, start, lockPath, investigate, watch, rebuild, claimed = investigate?.claimed, controlsFor = () => NO_CONTROLS, baseline = null }) {
   requireThat(NAME.test(sessionId), `session: bad session id ${sessionId}`);
   requireThat(typeof investigate === 'function', 'session: `investigate` is required');
   requireWatch(watch);
@@ -214,7 +217,11 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
     const stepFix = async (dip, now) => {
       const last = dip.last, { expiry, done, finished } = last;
       if (pendingFix(last)) {
-        if (now >= expiry || now === clock.horizon) {
+        // The checklist baseline comes first, at the second the fix was priced, so its notice and card can show it.
+        if (baseline && !done.includes('baseline') && !done.includes('proposal_ready')) {
+          write('baseline', { dip: dip.n, run_id: last.run_id,
+            baseline: await runBaseline({ baseline, runId: last.run_id, clock: runClock(clock, 0, now), dir: runsDir, sim, world }) });
+        } else if (now >= expiry || now === clock.horizon) {
           await finishFix(dip, { approved: false, provenance: 'code', reason: now >= expiry ? 'expired' : 'clock_ended' });
         } else if (!done.includes('proposal_ready')) {
           const { priced, priced_hash } = readPricedFix(pendingRun(last).log.path);
