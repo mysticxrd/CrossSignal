@@ -24,7 +24,7 @@ async function faulted(t, { which = 'money', controls = NO_CONTROLS, wrap = b =>
   const before = await snapshotWorld(sim.backend, { stateHash: sim.stateHash });
   const result = await execute({ controls, log, events: events(), proposal, backend: wrap(sim.backend) });
   const ctx = { dir, c, proposal, sim, log, events, result };
-  ctx.then = await then(ctx);
+  ctx.later = await then(ctx);
   ctx.verification = await verifyLanded({ events: events(), before, backend: read(sim.backend), oracle: sim.stateOracle });
   return ctx;
 }
@@ -57,7 +57,7 @@ for (const [name, answer, by] of HALTS) {
     const [capture] = intents(events(), 'capture_payment');
     assert.deepEqual(intents(events(), 'mark_paid'), [], 'the mark-paid was never announced');
     assert.deepEqual(landedWrites(ctx.dir), [{ op: 'capture_payment', payment_id: capture.payment_id }]);
-    assert.deepEqual(ctx.then, { status: 'refused', refusal: 'stopped', applied: [] }, 'going on needs a fresh approval');
+    assert.deepEqual(ctx.later, { status: 'refused', refusal: 'stopped', applied: [] }, 'going on needs a fresh approval');
     // The customer is charged and the order is not marked paid; the halt did it, so it is labelled, not charged.
     assert.equal(verification.landed, 'verified');
     assert.deepEqual(verification.mismatch, []);
@@ -74,7 +74,7 @@ test('a mark-paid whose reply was lost, then a stop read on resume: closed unsen
   const stopped = ({ proposal, sim, log, events }) => resume({ controls: from(1, () => ({ stop: true, switch: false })), log, events: events(), proposal, backend: sim.backend });
   const ctx = await faulted(t, { wrap: timeout, then: stopped });
   assert.equal(ctx.result.status, 'interrupted');
-  assert.equal(ctx.then.status, 'partially_applied');
+  assert.equal(ctx.later.status, 'partially_applied');
   const [mark] = intents(ctx.events(), 'mark_paid');
   const outcome = ctx.events().find(e => e.type === 'op_outcome' && e.intent === mark.seq);
   assert.deepEqual([outcome.outcome, outcome.error], ['refused', { code: 'not_sent', reason: 'stopped' }]);
@@ -126,6 +126,20 @@ test('a stop between a capture and its mark-paid, then the order marked under an
   assert.ok(ctx.verification.mismatch.some(m => m.kind === 'unresolved' && m.id === capture.order_id && m.disagreement === 'transaction_differs'));
 });
 
+test('a stop between a capture and its mark-paid, then the order cancelled: unresolved, not split', async t => {
+  // The simulator writes only an update to Processing, so the cancellation is what the reader shows.
+  let cancelled = null;
+  const remember = async ({ events }) => { cancelled = intents(events(), 'capture_payment')[0].order_id; };
+  const read = backend => ({ ...backend, wcListOrders: async query => {
+    const reply = await backend.wcListOrders(query);
+    return reply.ok ? { ...reply, body: reply.body.map(o => (o.woo_id === cancelled ? { ...o, status: 'cancelled' } : o)) } : reply;
+  } });
+  const ctx = await faulted(t, { controls: stopAt(2), then: remember, read });
+  assert.equal(ctx.verification.landed, 'mismatch');
+  assert.equal(Object.hasOwn(ctx.verification, 'split_by_stop'), false);
+  assert.ok(unresolved(ctx.verification, cancelled));
+});
+
 test('no stop: a capture reconciled on a resume that refuses targets_changed leaves its order unresolved', async t => {
   // The first capture gets a 503 and is not found landed, so its intent stays open; it lands late, someone captures
   // another target's payment, and the resume reconciles the first and refuses before any mark-paid is announced.
@@ -139,7 +153,7 @@ test('no stop: a capture reconciled on a resume that refuses targets_changed lea
   };
   const ctx = await faulted(t, { wrap: unavailable, then: late });
   assert.equal(ctx.result.status, 'interrupted');
-  assert.equal(ctx.then.refusal, 'targets_changed');
+  assert.equal(ctx.later.refusal, 'targets_changed');
   assert.ok(!ctx.events().some(e => e.type === 'stop'));
   const [capture] = intents(ctx.events(), 'capture_payment');
   assert.deepEqual(intents(ctx.events(), 'mark_paid'), []);
@@ -154,8 +168,7 @@ test('an unreadable read between orders stops there: the first order resolved, a
   const [capture] = intents(ctx.events(), 'capture_payment');
   assert.equal(intents(ctx.events(), 'capture_payment').length, 1, 'nothing is announced after the stop');
   assert.equal(landedWrites(ctx.dir).length, 2);
-  assert.deepEqual(ctx.then, { status: 'refused', refusal: 'stopped', applied: [] });
-  assert.equal(landedWrites(ctx.dir).length, 2);
+  assert.deepEqual(ctx.later, { status: 'refused', refusal: 'stopped', applied: [] });
   assert.deepEqual([ctx.verification.landed, ctx.verification.mismatch], ['verified', []]);
   assert.equal(Object.hasOwn(ctx.verification, 'split_by_stop'), false);
   assert.deepEqual(ctx.verification.resolved, [capture.order_id]);
@@ -180,7 +193,7 @@ test('a 429 not found landed is refused, stops the run, and is never sent again'
   assert.deepEqual([ctx.result.status, ctx.result.refusal, ctx.result.stopped_at], ['partially_applied', 'op_refused', limited.key]);
   const outcome = ctx.events().find(e => e.type === 'op_outcome' && e.intent === limited.seq);
   assert.deepEqual([outcome.outcome, outcome.http], ['refused', 429]);
-  assert.deepEqual(ctx.then, { status: 'refused', refusal: 'stopped_by_refusal', applied: [] });
+  assert.deepEqual(ctx.later, { status: 'refused', refusal: 'stopped_by_refusal', applied: [] });
   assert.ok(!landedWrites(ctx.dir).some(w => w.payment_id === limited.payment_id), 'the limited capture never landed');
   assert.equal(landedWrites(ctx.dir).length, 2, 'the first order\'s capture and mark-paid, nothing after');
   assert.deepEqual([ctx.verification.landed, ctx.verification.mismatch], ['verified', []]);
