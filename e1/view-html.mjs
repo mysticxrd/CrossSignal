@@ -26,6 +26,9 @@ ul,ol{margin:0;padding-left:20px}
 .urgent{color:var(--urgent);border:1px solid var(--urgent)}.quiet{color:var(--quiet);border:1px solid var(--quiet)}
 .notice{border-top:1px solid var(--line);padding-top:8px;margin-top:8px;white-space:pre-line}
 .broken{color:var(--urgent)}
+.card{border:2px solid var(--ink)}.agent{border-left:3px solid var(--line);padding-left:8px}
+.read{color:var(--quiet)}.unread{color:var(--urgent)}
+form label{display:block;margin:6px 0}button{font:inherit;padding:8px 16px;margin:8px 8px 0 0;border-radius:6px;border:1px solid var(--ink);background:var(--card);color:var(--ink)}
 `;
 
 const strip = ({ strip: s }) => `<section class="strip" aria-label="What is real">
@@ -55,6 +58,29 @@ function progress({ progress: p }) {
 <p class="muted">The agent's own words appear only with its proposal.</p></section>`;
 }
 
+const left = s => `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+const DECIDED = { approved: 'You approved it.', rejected: 'You rejected it.' };
+
+// The approval card (section 5 decision 11), in its order. With `decide`, the live lab's form, only at the log's last
+// line: approve needs every escalation's box ticked, reject needs none. A replay never gets the form.
+function card({ card: c, cursor, last }, decide) {
+  if (!c) return '';
+  const e = c.end_state, a = c.agent;
+  const form = decide && c.decidable && cursor === last ? `<form method="post" action="/decide"><input type="hidden" name="run_id" value="${h(c.run_id)}"><input type="hidden" name="priced_hash" value="${h(c.priced_hash)}">
+${c.escalations.map(x => `<label><input type="checkbox" name="confirm" value="${h(x.name)}" required> I confirm: ${h(x.text)}</label>`).join('')}
+<button name="approved" value="yes">Approve</button><button name="approved" value="no" formnovalidate>Reject</button></form>` : '';
+  return `<section class="card" aria-label="Approval card"><h2>Proposed fix</h2>${c.broken ? `<p class="broken">${h(c.broken)}</p>` : ''}
+<p><strong>If you approve:</strong> ${e.recoverable_paise || e.captured_paise ? `${h(inr(e.recoverable_paise))} recovered on ${h(e.recoverable_orders.length)} orders${e.captured_paise ? `, ${h(inr(e.captured_paise))} captured` : ''}` : 'no money moves'}.</p>
+<ul>${e.effects.map(x => `<li>${h(x)}</li>`).join('')}</ul>
+<p><strong>Cause:</strong> ${h(c.cause)}</p>
+<div class="agent"><p class="muted">Written by the agent</p><p>${h(a.summary)}</p>${a.cause_note ? `<p>${h(a.cause_note)}</p>` : ''}</div>
+<h2>Records it cites</h2><ul>${c.cited.map(r => `<li>${h(r.ref)} ${r.read === null ? '<span class="muted">could not check</span>' : r.read ? '<span class="read">read</span>' : '<span class="unread">not read</span>'}</li>`).join('')}</ul>
+${c.flags.length ? `<h2>Flags</h2><ul>${c.flags.map(f => `<li>${h(f.text)}</li>`).join('')}</ul>` : ''}
+${c.escalations.length && !form ? `<h2>Second confirmation</h2><ul>${c.escalations.map(x => `<li>${h(x.text)}</li>`).join('')}</ul>` : ''}
+${c.asks.length ? `<h2>Orders for you to decide</h2><div class="agent"><p class="muted">Reasons written by the agent</p><ul>${c.asks.map(x => `<li>#${h(x.order_id)}: ${h(x.reason)}</li>`).join('')}</ul></div>` : ''}
+<p><strong>${c.decided ? h(DECIDED[c.decided] ?? `Not run: ${c.declined}.`) : `${h(left(c.left_s))} of case time left`}</strong> (expires ${h(ist(c.expiry))}).</p>${form}</section>`;
+}
+
 const inbox = ({ inbox: items, delivery }) => `<section aria-label="Notices"><h2>Notices (${h(items.length)})</h2>
 <p class="muted">A simulated phone inbox: urgent notices buzz, quiet ones wait. Nothing is sent; planned: ${h(delivery.planned === 'whatsapp' ? 'WhatsApp' : delivery.planned)}.</p>
 ${items.map(n => `<div class="notice"><span class="tag ${n.buzz ? 'urgent' : 'quiet'}">${n.buzz ? 'Urgent' : 'Quiet'}</span><span class="muted">${h(ist(n.at))}</span>
@@ -65,11 +91,11 @@ const outbox = ({ outbox: o }) => `<section aria-label="Customer outbox"><h2>Cus
 ${o.error ? `<p class="broken">${h(o.error)}</p>` : ''}${o.items.length ? `<ul>${o.items.map(x => `<li>${h(x.recipient)}: ${h(x.template)} (not sent)</li>`).join('')}</ul>` : ''}</section>`;
 
 // The page for one view. `controls`, markup the caller has already escaped, lets the lab add its buttons without a
-// second renderer; a replay passes none.
-export function viewHtml(view, { controls = '' } = {}) {
+// second renderer; a replay passes none. `decide` adds the card's approve and reject form (the live lab only).
+export function viewHtml(view, { controls = '', decide = false } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CrossSignal lab</title><style>${CSS}</style></head><body><main>
 <h1>CrossSignal · session ${h(view.session_id)}</h1>${strip(view)}${clock(view)}${controls}
-${dip(view)}${progress(view)}${inbox(view)}${outbox(view)}
+${dip(view)}${card(view, decide)}${progress(view)}${inbox(view)}${outbox(view)}
 <p class="muted">Session log at seq ${h(view.cursor)} of ${h(view.last)}.</p></main></body></html>`;
 }

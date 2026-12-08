@@ -6,9 +6,10 @@
 // A run log is read only as far as the session has bound it: to the head `run_closed` names, or to the seq
 // `fix_finished` names. A run in flight has no binding yet, so only the live lab (`live: true`, the cursor at the
 // log's end) reads it as its file stands; a replay at a cursor inside a run shows the run started and no calls,
-// since nothing in the session log says how far it had got. No model text is ever read here: progress is the
-// toolset's own tool names, counts and settled cost, never a reply, an argument, a name the model made up or a
-// proposal's words. Every figure is a record's field, as it stands.
+// since nothing in the session log says how far it had got. No model text reaches progress: it is the toolset's
+// own tool names, counts and settled cost, never a reply, an argument or a name the model made up. The proposal's
+// own words reach the view only on the approval card (e1/view-card.mjs), labelled as the agent's. Every figure is a
+// record's field, as it stands.
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { LOOP_CAPS, countCalls } from './loop.mjs';
 import { DELIVERY, WHY, dipFigures, inbox } from './notices.mjs';
@@ -16,6 +17,7 @@ import { sha256, verifyChain } from './run-log.mjs';
 import { restartId } from './run.mjs';
 import { customerOutbox } from './session-fix.mjs';
 import { sessionState } from './session.mjs';
+import { cardOf } from './view-card.mjs';
 import { TOOLSET } from './tools/index.mjs';
 
 const TOOL_NAMES = new Set(TOOLSET.definitions.map(d => d.name));
@@ -121,6 +123,13 @@ function progressOf(view, s, runText, live) {
   };
 }
 
+// The lines of the open dip's last investigation that the card reads: its last attempt, as far as `run_closed` binds it.
+function proposingRun(view, s, runText) {
+  const started = s.dip?.last && view.findLast(e => e.type === 'run_started' && e.run_id === s.dip.last.run_id);
+  const last = started && attemptsOf(view, started, runText, false).attempts.at(-1);
+  return last ? { events: last.events, broken: last.broken } : { events: [], broken: null };
+}
+
 // The merchant's view of `events` (a session log's events, header first) at `cursor`, clamped to the header.
 // `runText(runId)` returns a run log's text, or null when there is none. `live` is the lab's view at the log's end,
 // the only one that reads a run in flight. `wall`, the lab's real time as text, is shown beside the case clock and
@@ -145,6 +154,7 @@ export function sessionView({ events, runText, cursor = Infinity, live = false, 
       gap_paise: record.gap_paise, threshold_pct: record.threshold_pct, ...dipState(s, closed) }
       : { n: null, ...dipState(s, closed) },
     progress: progressOf(view, s, runText, live && view.length === events.length),
+    card: cardOf({ view, dip: s.dip, now: s.now, run: proposingRun(view, s, runText) }),
     inbox: inbox(view),
     outbox,
   };
