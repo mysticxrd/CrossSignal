@@ -26,7 +26,7 @@ const devRuns = (passes, thin, failing = 0) => [
 // Each run repeated to the registered runs per case, as an agent batch holds them.
 const repeated = runs => runs.flatMap(r => Array.from({ length: prereg.batch.runs_per_case }, () => ({ ...r })));
 const devFile = (runs, more = {}) => ({ batch: 'dev-1', set: 'development', method: 'agent', model: 'stub',
-  last_run_at: '2026-12-10T00:00:00Z', runs, ...more });
+  runs, ...more });
 
 test('the committed README holds exactly the block the committed files give', () => {
   main(['--check'], quiet);
@@ -59,10 +59,11 @@ test('the same inputs give the same bytes under another time zone and locale', (
 });
 
 test('before development batch 1 the block shows no agent figure', () => {
-  assert.match(block, /\*\*Result: not yet\.\*\*/);
-  assert.match(block, /No agent run yet/);
-  assert.doesNotMatch(block, /Agent, batch|pass\^3 \d|thin passes/);
-  assert.ok(block.includes(inputs.preregHash));
+  const before = renderResultBlock({ ...inputs, results: [] });
+  assert.match(before, /\*\*Result: not yet\.\*\*/);
+  assert.match(before, /No agent run yet/);
+  assert.doesNotMatch(before, /Agent, batch|pass\^3 \d|thin passes/);
+  assert.ok(before.includes(inputs.preregHash));
 });
 
 test('the thin label shows above 10% of passing runs, not at 10%, and a thin failing run never counts', () => {
@@ -86,22 +87,25 @@ test('a development batch adds an agent line, labelled development, with its cos
   assert.match(text, /Agent, batch `dev-1` \(stub, 13 runs\): pass\^3 3\/3 \(95% CI \d+% to 100%\) · 2 case\(s\) not scored, held back · thin passes 0 of 12/);
   assert.match(text, /measured \$0\.0246 per run, \$0\.0267 per passing run · not yet reconciled/);
   assert.doesNotMatch(text, /No agent run yet|PLANNED: the agent's runs/);
-  const later = correction => renderResultBlock({ ...inputs, results: [devFile(repeated(devRuns(3, 0)), { last_run_at: '2026-12-10T15:00:00+05:30' })],
-    corrections: [{ at: correction }] });
-  assert.match(later('2026-12-10T10:00:00Z'), /reconciled with the provider's usage page on 2026-12-10/);
-  assert.match(later('2026-12-10T09:00:00Z'), /not yet reconciled/);
+  // A correction reconciles a batch only when it names the batch or covers a send of every run; a later date alone does not.
+  const file = devFile(repeated(devRuns(3, 0)).map((r, i) => ({ ...r, run_id: `run-${i}` })));
+  const with_ = corrections => renderResultBlock({ ...inputs, results: [file], corrections });
+  const sends = n => file.runs.slice(0, n).map(r => ({ run: r.run_id, attempt: 1, settledMicros: 1 }));
+  assert.match(with_([{ at: '2026-12-11T09:00:00Z', sends: sends(9) }]), /reconciled with the provider's usage page on 2026-12-11/);
+  assert.match(with_([{ at: '2026-12-12T09:00:00Z', batch: 'dev-1', sends: [] }]), /reconciled with the provider's usage page on 2026-12-12/);
+  assert.match(with_([{ at: '2026-12-11T09:00:00Z', sends: sends(8) }]), /not yet reconciled/);
+  assert.match(with_(inputs.corrections.map(c => ({ ...c, at: '2027-01-01T00:00:00Z' }))), /not yet reconciled/);
 });
 
 test('a results file with no runs, or a run without its spend, is refused by its batch', () => {
   assert.throws(() => renderResultBlock({ ...inputs, results: [devFile([])] }), /batch dev-1 holds no runs/);
   assert.throws(() => renderResultBlock({ ...inputs, results: [devFile([{ ...run('dev-0', true), spent_micros: undefined }])] }), /without case_id, scored or spent_micros/);
-  assert.throws(() => renderResultBlock({ ...inputs, results: [devFile(devRuns(1, 0), { last_run_at: 'soon' })] }), /no valid last_run_at/);
 });
 
 // Held-out results files: every method on the same `n` cases, the first `k` of them passing.
 const heldFiles = (agent, checklist, n = 28, { unscored = false } = {}) => [['agent', agent], ['checklist', checklist],
   ['no_cause', 0], ['always_670', 0], ['always_wait', 0]].map(([method, k]) => ({ batch: `held-${method}`, set: 'held_out', method,
-  model: 'stub', last_run_at: '2026-12-20T00:00:00Z',
+  model: 'stub',
   runs: (method === 'agent' ? repeated : x => x)(Array.from({ length: n }, (_, i) => run(`held-${i}`, i < k,
     { scored: !(unscored && method === 'agent' && i === 0) }))) }));
 const headlineOf = results => renderResultBlock({ ...inputs, results, sealedDate: '16 Dec 2026' }).split('\n')[2];

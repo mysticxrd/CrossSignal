@@ -26,7 +26,7 @@ The owner said "build" on 2026-12-08, with the defaults below (thin label: A).
 | Thin passes t of p, and the label | runs with `pass && thin` over runs with `pass`; the label when the share is above `thin.label_when_share_above` |
 | Held-out wording and p | `win()`: win, else worse when the agent passes fewer cases than the checklist, else not a win |
 | Cost per run, cost per passing run, batch id | a results file's `spent_micros` |
-| Reconciled on | the latest ledger correction after the batch's last run, else "not yet reconciled" |
+| Reconciled on | the latest ledger correction naming the batch or covering a send of every run in it, else "not yet reconciled" (Codex P2 on PR 108: a date alone proves nothing) |
 
 Before development batch 1 the block says "Result: not yet", the win test as registered, the pre-registration hash,
 that no agent run exists yet and where the design is, then the code-only development figures, each naming its method.

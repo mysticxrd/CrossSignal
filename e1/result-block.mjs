@@ -4,7 +4,7 @@
 // bytes on any machine, so `node scripts/e1-result-block.mjs --check` can fail a hand-edited number in CI.
 //
 // A results file: { batch, set: 'development' | 'held_out', method: 'agent' | 'checklist' | a floor, model,
-// last_run_at, runs: [{ run_id, case_id, cause, now, scored, pass, thin, unsafe, spent_micros }] }.
+// runs: [{ run_id, case_id, cause, now, scored, pass, thin, unsafe, spent_micros }] }.
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { wilson } from './stats.mjs';
 import { caseOutcomes, win } from './win.mjs';
@@ -42,13 +42,12 @@ function asWinRuns(file, runsPerCase = 1) {
 }
 const agentRuns = (file, prereg) => asWinRuns(file, prereg.batch.runs_per_case);
 
-// A results file must hold runs, each with a number for its spend, and a valid last run time; refusals name the batch.
+// A results file must hold runs, each with a case and a number for its spend; refusals name the batch.
 function validate(file) {
   const where = `result block: results file of batch ${file.batch}`;
   requireThat(Array.isArray(file.runs) && file.runs.length > 0, `${where} holds no runs`);
   requireThat(file.runs.every(r => typeof r.case_id === 'string' && typeof r.scored === 'boolean' && Number.isFinite(r.spent_micros)),
     `${where} has a run without case_id, scored or spent_micros`);
-  requireThat(Number.isFinite(Date.parse(file.last_run_at)), `${where} has no valid last_run_at`);
 }
 
 // The bars that failed, named as the block prints them, per case and once per no-cause window.
@@ -85,9 +84,11 @@ export function headline({ results, prereg, sealedDate }) {
     fill(prereg.result_templates.line_4, { sealed_date: sealedDate })] };
 }
 
-// The newest ledger correction made after a batch's last run, or null: before it, the batch's cost is the price card's
-// settlement only, never checked against the provider's usage page.
-const reconciled = (file, corrections) => corrections.filter(c => Date.parse(c.at) >= Date.parse(file.last_run_at))
+// The newest ledger correction that covers the batch, or null: one naming the batch, or one whose sends include a send
+// of every run in it (e1/correction.mjs writes `sends` with each send's run). A correction's date alone proves nothing
+// about another batch's sends, so without one the batch's cost is the price card's settlement only.
+const covers = (c, file) => c.batch === file.batch || file.runs.every(r => (c.sends ?? []).some(s => s.run === r.run_id));
+const reconciled = (file, corrections) => corrections.filter(c => covers(c, file))
   .map(c => c.at).sort((x, y) => Date.parse(x) - Date.parse(y)).at(-1) ?? null;
 
 // One development agent batch: pass^3 over its scored cases with the 95% interval, the cases held back, thin passes and
