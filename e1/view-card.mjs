@@ -5,8 +5,11 @@
 // and against the run log's own `priced_proposal`, the entry the decision binds; the run log adds only which records
 // its results showed. No answer key or grade is read: `seenRefs` is the grader's rule for what a result shows,
 // applied to the run's own lines (it lives in e1/grader/grade.mjs, which this module imports for that rule only).
+// Ticket 28e adds a flag per lookalike of the proposed cause that no tool the run read could rule out
+// (e1/lookalikes.mjs), judged from the same lines.
 import { canonicalJson } from './canonical.mjs';
 import { seenRefs } from './grader/grade.mjs';
+import { notRuledOut, readTools } from './lookalikes.mjs';
 import { CAUSE, WHY, inr } from './notices.mjs';
 import { POLICY } from './policy.mjs';
 import { sha256 } from './run-log.mjs';
@@ -40,6 +43,8 @@ const FLAG = {
   escalation: () => 'It needs a second confirmation for each limit below',
   repeat: (_, dip) => `You rejected this same fix before (dip ${dip})`,
 };
+// A lookalike the run never ruled out (e1/lookalikes.mjs): what tells it apart, which the run never read.
+const lookalikeText = p => `Lookalike not ruled out: ${CAUSE[p.lookalike] ?? "the store's normal rhythm"}. Nothing the run read shows ${p.tells}`;
 
 // One effect set as a comparable string: effects in a fixed order, each with its orders sorted.
 const effectSet = effects => canonicalJson(effects.map(e => canonicalJson({ ...e, order_ids: [...e.order_ids].sort((a, b) => a - b) })).sort());
@@ -65,8 +70,8 @@ export function cardOf({ view, dip, run, now }) {
     : run.broken ? `The run log could not be read: ${run.broken.reason}`
       : !fromLog || sha256(canonicalJson(fromLog)) !== priced_hash ? "The priced proposal is not the run log's" : null;
   // Whether a record was read is known only from a whole run log; otherwise each citation is unchecked (null).
-  let seen = null;
-  if (!run.broken) try { seen = seenRefs(run.events); } catch { seen = null; }
+  let seen = null, read = null;
+  if (!run.broken) try { seen = seenRefs(run.events); read = readTools(run.events); } catch { seen = null; read = null; }
   const repeat = repeatOf(view, priced, ready.run_id);
   return {
     run_id: ready.run_id, priced_hash, broken,
@@ -76,7 +81,8 @@ export function cardOf({ view, dip, run, now }) {
     cause: CAUSE[proposal.cause] ?? (proposal.cause === 'none' ? 'nothing changed' : 'unclear'),
     agent: { summary: proposal.summary, cause_note: proposal.cause_note },
     cited: proposal.evidence_ids.map(ref => ({ ref, read: seen ? seen.has(ref) : null })),
-    flags: [...priced.flags, ...(repeat === null ? [] : ['repeat'])].map(flag => ({ flag, text: FLAG[flag]?.(priced, repeat) ?? flag.replaceAll('_', ' ') })),
+    flags: [...[...priced.flags, ...(repeat === null ? [] : ['repeat'])].map(flag => ({ flag, text: FLAG[flag]?.(priced, repeat) ?? flag.replaceAll('_', ' ') })),
+      ...(read ? notRuledOut(proposal.cause, read) : []).map(p => ({ flag: 'lookalike', lookalike: p.lookalike, text: lookalikeText(p) }))],
     escalations: priced.escalations.map(name => ({ name, text: ESCALATION[name]?.(priced) ?? name.replaceAll('_', ' ') })),
     asks: proposal.asks.map(a => ({ order_id: a.order_id, reason: a.reason })),
     expiry: priced.expiry, left_s: Math.max(0, priced.expiry - now),

@@ -6,7 +6,7 @@
 
 **Blocked by:** 28b: The approval card, end state first
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A table-driven test over every cause, and a mutant of the table that the test kills.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] A table-driven test over every cause, and a mutant of the table that the test kills.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

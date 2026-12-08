@@ -10,6 +10,7 @@ import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { CODE_KEY, codeCard, codeProvider } from '../e1/code-provider.mjs';
 import { oracleProposal, seenRefs } from '../e1/grader/grade.mjs';
+import { notRuledOut, readTools } from '../e1/lookalikes.mjs';
 import { LOOP_CAPS, countCalls } from '../e1/loop.mjs';
 import { WHY, inbox, inr } from '../e1/notices.mjs';
 import { canonicalJson } from '../e1/canonical.mjs';
@@ -316,13 +317,20 @@ test("the card is the notice's priced proposal, end state first, with unread cit
   const missing = sessionView({ events, runText: id => (id === runId() ? null : runText(id)) }).card;
   assert.deepEqual([missing.cited.map(r => r.read), missing.decidable], [proposal.evidence_ids.map(() => null), false]);
   assert.ok(viewHtml(sessionView({ events, runText: () => null })).includes('could not check'));
-  assert.deepEqual([c.flags.map(f => f.flag), c.escalations.map(x => x.name)], [priced.flags, priced.escalations]);
+  assert.deepEqual([c.flags.filter(f => f.flag !== 'lookalike').map(f => f.flag), c.escalations.map(x => x.name)], [priced.flags, priced.escalations]);
+  // The run read one order only, which rules out no lookalike of the outage: each is flagged, after the priced flags.
+  const read = readTools(verifyChain(runText(runId())).events);
+  assert.deepEqual([[...read], c.flags.filter(f => f.flag === 'lookalike').map(f => f.lookalike)],
+    [['wc_get_order'], notRuledOut(proposal.cause, read).map(p => p.lookalike)]);
+  assert.deepEqual([proposal.cause, c.flags.slice(priced.flags.length).map(f => f.lookalike)], ['upi_outage', ['late_authorization', 'none']]);
+  assert.equal(sessionView({ events, runText: () => null }).card.flags.some(f => f.flag === 'lookalike'), false, 'unknown reads flag nothing');
   assert.deepEqual([c.agent.summary, c.asks.length], [proposal.summary, proposal.asks.length]);
   const seen = seenRefs(verifyChain(runText(runId())).events);
   assert.deepEqual(c.cited, proposal.evidence_ids.map(ref => ({ ref, read: seen.has(ref) })));
   assert.deepEqual([c.cited.some(r => r.read), c.cited.some(r => !r.read)], [true, true], 'the policy reads one order only, so it read some citations and not others');
   const html = viewHtml(view);
   assert.ok(html.includes('not read') && html.includes('Written by the agent') && html.includes(inr(priced.recoverable_paise)));
+  assert.ok(html.includes('Lookalike not ruled out: late payment authorizations.'));
   assert.ok(html.indexOf('If you approve') < html.indexOf('Written by the agent') && html.indexOf('Written by the agent') < html.indexOf('Records it cites'));
   // The form is the live lab's alone, binds the notice's hash, and asks one box per escalation.
   assert.ok(!html.includes('<form'));
