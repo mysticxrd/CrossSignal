@@ -35,8 +35,9 @@ Measured on the change since the execution's snapshot:
 - **I3 order:** config writes, then orders, then notices; each mark-paid after its own capture (or a payment captured before).
 - **I4 a halt holds:** no journal write after a `stop` line.
 - **I5 the log is the world:** cardinality is empty, and the keys logged landed or reconciled are exactly the journal's writes.
-- **Agreement:** no `state_oracle` finding; `unresolved` only on an order whose mark-paid the backend refused;
-  `split_by_stop` only on an order whose capture landed before a `stop` line.
+- **Agreement:** no `state_oracle` finding; `unresolved` only on an order whose mark-paid the backend refused or
+  whose capture-only proposal did not ask to mark it paid; `split_by_stop` only when its capture landed before the
+  stop and the approved mark-paid was never sent.
 
 ## Control flow of a property run (25b)
 

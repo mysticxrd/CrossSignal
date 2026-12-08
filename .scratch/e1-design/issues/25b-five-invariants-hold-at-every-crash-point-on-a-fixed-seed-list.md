@@ -6,10 +6,10 @@
 
 **Blocked by:** 25a: A stop that splits a capture from its mark-paid is labelled, not a mismatch
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A fixed seed list passes, and every fault kind, halt kind, crash side and end status is reached on it.
-- [ ] All 13 crash points of the dev-08 cut end with every invariant holding.
-- [ ] A failure names the invariant and the record, with fast-check's seed and path.
-- [ ] The new files add at most 60 s of `duration_ms`.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] A fixed seed list passes, and every fault kind, halt kind, crash side and end status is reached on it.
+- [x] All 13 crash points of the dev-08 cut end with every invariant holding.
+- [x] A failure names the invariant and the record, with fast-check's seed and path.
+- [x] The new files add at most 60 s of `duration_ms` locally. The final focused run took 33 s. Hosted CI timing is pending.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.

@@ -1,0 +1,14 @@
+{
+  "about": "The fixed seeds cover every fault kind, halt kind, crash side, end status and verifier stamp. Seed 16 starts at the generated crash-before-write case. The explore script records failing seed paths in failures.",
+  "seeds": [
+    { "seed": 16, "path": "4", "numRuns": 1 },
+    { "seed": 21, "numRuns": 1 },
+    { "seed": 21, "path": "2", "numRuns": 1 },
+    { "seed": 21, "path": "5", "numRuns": 1 },
+    { "seed": 21, "path": "7", "numRuns": 1 },
+    { "seed": 25, "numRuns": 1 },
+    { "seed": 25, "path": "2", "numRuns": 2 },
+    { "seed": 25, "path": "6", "numRuns": 2 }
+  ],
+  "failures": []
+}

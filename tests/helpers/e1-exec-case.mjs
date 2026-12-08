@@ -31,8 +31,14 @@ const capturing = () => JSON.parse(readFileSync(keysPath, 'utf8')).cases.filter(
 export const captureCase = () => load(capturing().find(x => x.key.recoverable_orders.length >= 3));
 // Every committed development case whose answer captures.
 export const capturingCases = () => capturing().map(load);
-// Every committed development case whose answer has at least one effect.
-export const effectCases = () => JSON.parse(readFileSync(keysPath, 'utf8')).cases.filter(x => x.key.effects.length > 0).map(load);
+const casesWithEffects = () => JSON.parse(readFileSync(keysPath, 'utf8')).cases.filter(x => x.key.effects.length > 0);
+export const effectCases = () => casesWithEffects().map(load);
+export function effectCase(indexOrId) {
+  const cases = casesWithEffects();
+  const selected = typeof indexOrId === 'number' ? cases[indexOrId % cases.length] : cases.find(c => c.id === indexOrId);
+  assert.ok(selected, `no development case with effects for ${indexOrId}`);
+  return load(selected);
+}
 
 // A test's folder, removed after the closers that `onEnd` adds have run, last added first (node runs after-hooks
 // in the order they were added, and an open log or journal must close before its folder goes).
