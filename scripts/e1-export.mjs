@@ -20,7 +20,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const USAGE = 'usage: npm run e1:export -- <batch> [--from dir] [--out dir] [--manifest file] [--check | --stamp | --upgrade]';
 
 // Refuses manifest bytes its proof (if any) was not made for.
-function checkProof(manifestPath, manifest) {
+export function checkProof(manifestPath, manifest) {
   const proofPath = `${manifestPath}.ots`;
   if (existsSync(proofPath) && !parseOts(readFileSync(proofPath)).digest.equals(sha256(Buffer.from(manifest))))
     throw new Error(`${manifestPath} changed after it was stamped; restore it with git, never re-stamp a manifest`);
