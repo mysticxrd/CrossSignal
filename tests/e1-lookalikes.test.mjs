@@ -8,8 +8,9 @@ import { TOOLS } from '../e1/tools/index.mjs';
 // Ticket 28e: the table of lookalikes and the reads that tell them apart, checked over every cause. Membership comes
 // from the development set (2 cases per lookalike member), a source the table does not read.
 const READS = TOOLS.map(t => t.name).filter(name => !['price_orders', 'wait', 'propose'].includes(name));
+const BY_ID = ['fetch_payment', 'fetch_order_payments', 'wc_get_order'];
 const counts = DEVELOPMENT.reduce((m, e) => (e.cause ? m.set(e.cause, (m.get(e.cause) ?? 0) + 1) : m), new Map());
-const members = new Set([...counts].filter(([, n]) => n === 2).map(([cause]) => cause));
+const members = new Set([...counts].filter(([, n]) => n >= 2).map(([cause]) => cause));
 
 test('the table has a row for every cause, and only the lookalike members have lookalikes', () => {
   assert.deepEqual(Object.keys(LOOKALIKES).sort(), [...CAUSE_KINDS].sort());
@@ -27,6 +28,8 @@ test('each pair names another cause or none, reads only real read tools, and rea
       assert.ok(p.lookalike !== cause && (p.lookalike === 'none' || CAUSE_KINDS.includes(p.lookalike)), `${cause} → ${p.lookalike}`);
       assert.ok(p.reads.length > 0 && p.reads.every(tool => READS.includes(tool)), `${cause} → ${p.lookalike}: ${p.reads}`);
       assert.ok(p.tells.length > 0);
+      // A lookup of one record by id shows only that record, never how a window's records stand.
+      assert.ok(!p.reads.some(tool => BY_ID.includes(tool)), `${cause} → ${p.lookalike}: a one-record lookup rules nothing out`);
       if (p.lookalike === 'none') continue;
       const back = LOOKALIKES[p.lookalike].find(q => q.lookalike === cause);
       assert.ok(back, `${p.lookalike} names ${cause} back`);

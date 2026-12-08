@@ -343,12 +343,14 @@ test("the card is the notice's priced proposal, end state first, with unread cit
   const tampered = events.map(e => e === ready ? { ...e, figures: { ...e.figures, priced: { ...priced, recoverable_paise: priced.recoverable_paise + 1 } } } : e);
   const bad = sessionView({ events: tampered, runText }).card;
   assert.deepEqual([bad.broken !== null, bad.decidable], [true, false]);
+  assert.equal(bad.flags.some(f => f.flag === 'lookalike'), false, 'a broken card flags no lookalike from a log it does not bind');
   assert.ok(!viewHtml(sessionView({ events: tampered, runText }), { decide: true }).includes('<form'));
   // A notice re-priced with a fresh hash of its own is still not the run log's price, which the decision binds.
   const escalated = { ...priced, escalations: ['orders', 'notices'], flags: [...priced.flags, 'escalation'],
     recoverable_paise: priced.recoverable_paise + 101, captured_paise: priced.captured_paise + 202 };
   const withHash = events.map(e => e === ready ? { ...e, figures: { priced: escalated, priced_hash: sha256(canonicalJson(escalated)) } } : e);
-  assert.equal(sessionView({ events: withHash, runText }).card.broken, "The priced proposal is not the run log's");
+  const unbound = sessionView({ events: withHash, runText }).card;
+  assert.deepEqual([unbound.broken, unbound.flags.some(f => f.flag === 'lookalike')], ["The priced proposal is not the run log's", false]);
   // Where the run log holds that same price, it crosses limits: one required box per escalation, named with its figure.
   const card = cardOf({ view: withHash, dip: { last: { run_id: runId() } }, now: session.now(),
     run: { events: [{ type: 'priced_proposal', seq: 9, prev: 'x', ...escalated }], broken: null } });

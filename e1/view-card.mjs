@@ -44,7 +44,7 @@ const FLAG = {
   repeat: (_, dip) => `You rejected this same fix before (dip ${dip})`,
 };
 // A lookalike the run never ruled out (e1/lookalikes.mjs): what tells it apart, which the run never read.
-const lookalikeText = p => `Lookalike not ruled out: ${CAUSE[p.lookalike] ?? "the store's normal rhythm"}. Nothing the run read shows ${p.tells}`;
+const lookalikeText = p => `Lookalike not ruled out: ${p.lookalike === 'none' ? "the store's normal rhythm" : CAUSE[p.lookalike] ?? p.lookalike.replaceAll('_', ' ')}. Nothing the run read shows ${p.tells}`;
 
 // One effect set as a comparable string: effects in a fixed order, each with its orders sorted.
 const effectSet = effects => canonicalJson(effects.map(e => canonicalJson({ ...e, order_ids: [...e.order_ids].sort((a, b) => a - b) })).sort());
@@ -69,9 +69,11 @@ export function cardOf({ view, dip, run, now }) {
   const broken = sha256(canonicalJson(priced)) !== priced_hash ? 'The priced proposal does not match the hash it was sent with'
     : run.broken ? `The run log could not be read: ${run.broken.reason}`
       : !fromLog || sha256(canonicalJson(fromLog)) !== priced_hash ? "The priced proposal is not the run log's" : null;
-  // Whether a record was read is known only from a whole run log; otherwise each citation is unchecked (null).
+  // Whether a record was read is known only from a whole run log; otherwise each citation is unchecked (null). The
+  // tools it read flag lookalikes only from the log the price binds: none when the card is broken.
   let seen = null, read = null;
-  if (!run.broken) try { seen = seenRefs(run.events); read = readTools(run.events); } catch { seen = null; read = null; }
+  if (!run.broken) try { seen = seenRefs(run.events); } catch { seen = null; }
+  if (!broken) try { read = readTools(run.events); } catch { read = null; }
   const repeat = repeatOf(view, priced, ready.run_id);
   return {
     run_id: ready.run_id, priced_hash, broken,

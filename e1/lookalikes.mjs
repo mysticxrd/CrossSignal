@@ -12,9 +12,9 @@ import { CAUSE_KINDS } from './case.mjs';
 const PLUGIN_OR_LATE = Object.freeze({ tells: 'which plugin version is active, or how late the payments were authorized',
   reads: Object.freeze(['wc_system_status', 'list_deploys', 'late_authorizations']) });
 // A late payment fails at the bank's timeout before it turns authorized, as an outage's does: whether the failed
-// payments are still failed or now held authorized.
+// payments are still failed or now held authorized, across the window: one payment looked up by id shows only itself.
 const LATE_OR_OUTAGE = Object.freeze({ tells: 'whether the failed payments stayed failed or turned authorized later',
-  reads: Object.freeze(['late_authorizations', 'compare_records', 'payment_outcomes', 'fetch_all_payments', 'fetch_payment', 'fetch_order_payments']) });
+  reads: Object.freeze(['late_authorizations', 'compare_records', 'payment_outcomes', 'fetch_all_payments']) });
 // Both leave orders pending whose payment was captured: whether the deliveries fail, or only arrive late.
 const DISABLED_OR_DELAYED = Object.freeze({ tells: 'whether the webhook is disabled or failing, or only late',
   reads: Object.freeze(['webhook_deliveries', 'webhook_delivery_stats']) });
