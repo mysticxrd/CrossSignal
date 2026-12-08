@@ -39,6 +39,6 @@ export function baselineOf({ view, runId, priced, read }) {
   const words = { cause: causeText, kind: k => KIND[k] ?? k.replaceAll('_', ' '), orders: ordersText, rupees: inr };
   const differs = Object.keys(words).filter(field => canonicalJson(mine[field]) !== canonicalJson(theirs[field]))
     .map(field => ({ field, fix: words[field](theirs[field]), checklist: words[field](mine[field]) }));
-  return { ran: true, run_id, cause: words.cause(mine.cause), kind: words.kind(mine.kind), orders: mine.orders.length,
-    rupees: words.rupees(mine.rupees), differs };
+  return { ran: true, run_id, cause: words.cause(mine.cause), kind: words.kind(mine.kind),
+    rupees: words.rupees(mine.rupees), recoverable_orders: figures.recoverable_orders.length, differs };
 }

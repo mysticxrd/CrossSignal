@@ -5,7 +5,7 @@
 // session's `baseline` event binds that end by head. The event's figures are the kind and rupees of that proposal from
 // the read-only pricing the grader uses, bound to it by hash. A baseline that cannot run is written as one that
 // didn't, and the card goes on without it: it never blocks the decision.
-import { closeSync, unlinkSync } from 'node:fs';
+import { closeSync, existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { canonicalJson } from './canonical.mjs';
 import { readLog } from './batch.mjs';
 import { closeCrashed, sha256 } from './run-log.mjs';
@@ -32,32 +32,37 @@ async function figuresOf(proposal, backend) {
   } catch { return null; }
 }
 
-// What an earlier process left of the baseline: its latest attempt, closed as crashed if its writer died, with no
-// figures. Nothing is run again, so a claimed run id is never claimed twice.
-function leftBehind(dir, id) {
+// What is left of the baseline on disk: its latest attempt, closed as crashed if no writer finished it, with no
+// figures. `ours` frees a lock this process still holds on it (a run that threw); an earlier process's lock is stale.
+function leftBehind(dir, id, { ours = false } = {}) {
   try {
     const [run_id, run] = [restartId(id), id].map(x => [x, readLog(dir, x)]).find(([, r]) => r) ?? [id, null];
     if (!run || run.broken || run.events.length === 0) return { run_id, status: 'crashed', head: null, figures: null };
-    if (run.events.at(-1).type !== 'closed') closeCrashed(run.path);
+    if (run.events.at(-1).type !== 'closed') {
+      const lock = `${run.path}.lock`;
+      if (ours && existsSync(lock) && JSON.parse(readFileSync(lock, 'utf8')).pid === process.pid) unlinkSync(lock);
+      closeCrashed(run.path);
+    }
     const { events, head } = readRun(run.path);
     return { run_id, status: events.at(-1).status, head, figures: null };
   } catch { return { run_id: id, status: 'crashed', head: null, figures: null }; }
 }
 
-// Runs `baseline` (a session `investigate` port on the checklist policy) for the fix proposal of `runId` on `sim`, on
-// `clock`, and returns the `baseline` event's `baseline` field: { run_id, status, head, figures }.
-export async function runBaseline({ baseline, runId, clock, dir, sim, world }) {
+// Runs `baseline` (a session `investigate` port on the checklist policy) for the fix proposal of `runId` in dip `dip`
+// (its trigger record `record`) on `sim`, on `clock`, and returns the `baseline` event's `baseline` field:
+// { run_id, status, head, figures }. It never throws: a baseline is always written, so the card is never held up.
+// Nothing is run again for a run id already claimed: a reopened session binds what is on disk.
+export async function runBaseline({ baseline, runId, dip, record, clock, dir, sim, world }) {
   const id = baselineId(runId);
-  if (baseline.claimed(id) || baseline.claimed(restartId(id))) return leftBehind(dir, id);
   let out;
   try {
-    out = await baseline({ runId: id, clock, dir, sim, world });
+    if (baseline.claimed(id) || baseline.claimed(restartId(id))) return leftBehind(dir, id);
+    out = await baseline({ runId: id, dip, record, clock, dir, sim, world });
+    const last = out.runs.at(-1) ?? null;
+    if (out.log) detach(out.log);
+    return { run_id: last?.run_id ?? id, status: out.result?.status ?? out.outcome, head: last ? readRun(last.path).head : null,
+      figures: out.log ? await figuresOf(out.result.proposal, sim.backend) : null };
   } catch {
-    const run = [restartId(id), id].map(x => [x, readLog(dir, x)]).find(([, r]) => r && !r.broken);
-    return { run_id: run?.[0] ?? id, status: 'harness_error', head: run?.[1].head ?? null, figures: null };
+    return { ...leftBehind(dir, id, { ours: true }), status: 'harness_error' };
   }
-  const last = out.runs.at(-1) ?? null;
-  if (out.log) detach(out.log);
-  return { run_id: last?.run_id ?? id, status: out.result?.status ?? out.outcome, head: last ? readRun(last.path).head : null,
-    figures: out.log ? await figuresOf(out.result.proposal, sim.backend) : null };
 }

@@ -82,6 +82,8 @@ test('the checklist runs read-only at the fix\'s second, before its notice, and 
   const html = viewHtml(view);
   assert.match(html, /The checklist&#39;s answer|The checklist's answer/);
   assert.match(html, /Cause: this fix Razorpay plugin issue #670; the checklist late payment authorizations/);
+  assert.match(html, new RegExp(`recoverable on ${figures.recoverable_orders.length} orders\\.`));
+  assert.match(html, /Orders targeted: this fix none; the checklist #/);
 });
 
 test('a checklist that agrees with the fix lists no difference', async t => {
@@ -94,14 +96,14 @@ test('a checklist that agrees with the fix lists no difference', async t => {
 
 test('a baseline that fails is shown as one that could not run and never blocks the decision', async t => {
   let given = null;
-  const broken = Object.assign(async ({ clock }) => {
-    given = { horizon: clock.horizon, now: clock.now() };
+  const broken = Object.assign(async ({ clock, dip, record }) => {
+    given = { horizon: clock.horizon, now: clock.now(), dip, gap: record.gap_paise };
     assert.throws(() => clock.advance(1), /past the run's horizon/, 'the baseline clock cannot move');
     throw new Error('checklist exploded');
   }, { claimed: () => false });
   const { session, events, runText } = await open(t, { baseline: broken });
   const [line] = of(events(), 'baseline');
-  assert.deepEqual(given, { horizon: line.at, now: line.at });
+  assert.deepEqual(given, { horizon: line.at, now: line.at, dip: line.dip, gap: of(events(), 'trigger')[0].record.gap_paise });
   assert.deepEqual(line.baseline, { run_id: baselineId(line.run_id), status: 'harness_error', head: null, figures: null });
   const view = sessionView({ events: events(), runText });
   assert.deepEqual(view.card.baseline, { ran: false, text: "The checklist couldn't run: harness error." });
@@ -157,4 +159,33 @@ test('a baseline an earlier process left behind is bound as it stands, never run
   assert.deepEqual(cardinality(chain.events), []);
   assert.equal(await runBaseline(args).then(r => r.status), 'crashed', 'a closed attempt is bound as closed');
   assert.equal(clock.now(), key.now);
+});
+
+test('a baseline that throws once its log exists closes that log, and a claim check that throws is a baseline too', async t => {
+  const { key, spec } = fixture, world = buildCase({ ...spec, rows });
+  const dir = mkdtempSync(join(tmpdir(), 'e1-baseline-throws-')), budget = new OrderBudget(join(dir, 'budget.sqlite'), 0);
+  const clock = openCaseClock({ world, now: key.now });
+  const sim = openSimulator({ world, journal: join(dir, 'world.sim.jsonl'), clock: clock.now });
+  t.after(() => { sim.close(); budget.close(); rmSync(dir, { recursive: true, force: true }); });
+  const still = { horizon: clock.now(), now: clock.now, advance: () => { throw new Error('the baseline clock never moves'); } };
+  const port = codeInvestigator({ name: 'checklist', policy: checklist, budget });
+  // The run leaves its log open under this process's lock, then the port throws.
+  const late = Object.assign(async args => { await port(args); throw new Error('after the log'); }, { claimed: port.claimed });
+  const out = await runBaseline({ baseline: late, runId: 'merchant-d1-i1', clock: still, dir, sim, world });
+  const path = join(dir, `${out.run_id}.jsonl`), chain = verifyChain(readFileSync(path, 'utf8'));
+  assert.deepEqual(out, { run_id: baselineId('merchant-d1-i1'), status: 'harness_error', head: chain.head, figures: null });
+  assert.equal(chain.events.at(-1).type, 'closed');
+  assert.deepEqual(cardinality(chain.events), []);
+  assert.ok(!existsSync(`${path}.lock`));
+  const unreadable = Object.assign(async () => assert.fail('never runs'), { claimed: () => { throw new Error('ledger busy'); } });
+  assert.deepEqual(await runBaseline({ baseline: unreadable, runId: 'merchant-d1-i2', clock: still, dir, sim, world }),
+    { run_id: baselineId('merchant-d1-i2'), status: 'harness_error', head: null, figures: null });
+});
+
+test('the session refuses a baseline port it could not recover', async () => {
+  const { key, spec } = fixture, world = buildCase({ ...spec, rows }), dir = mkdtempSync(join(tmpdir(), 'e1-baseline-port-'));
+  try {
+    assert.throws(() => openSession({ dir, sessionId: 'merchant', world, start: key.now, lockPath: join(dir, 'batch.lock'), watch,
+      investigate: Object.assign(async () => {}, { claimed: () => false }), baseline: async () => {} }), /baseline/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -108,6 +108,8 @@ const OWED = { no_cause: ['no_cause', 'watch_started'], wait: ['wait', 'recheck_
 export function openSession({ dir, sessionId, world, start, lockPath, investigate, watch, rebuild, claimed = investigate?.claimed, controlsFor = () => NO_CONTROLS, baseline = null }) {
   requireThat(NAME.test(sessionId), `session: bad session id ${sessionId}`);
   requireThat(typeof investigate === 'function', 'session: `investigate` is required');
+  requireThat(baseline === null || (typeof baseline === 'function' && typeof baseline.claimed === 'function'),
+    'session: `baseline` is an investigate port with its `claimed`, or null');
   requireWatch(watch);
   // One clock until the world's last record (`shared-clock`), so a run late in the session still has its days. It
   // opens before the log, so a bad `start` leaves no header behind.
@@ -220,7 +222,7 @@ export function openSession({ dir, sessionId, world, start, lockPath, investigat
         // The checklist baseline comes first, at the second the fix was priced, so its notice and card can show it.
         if (baseline && !done.includes('baseline') && !done.includes('proposal_ready')) {
           write('baseline', { dip: dip.n, run_id: last.run_id,
-            baseline: await runBaseline({ baseline, runId: last.run_id, clock: runClock(clock, 0, now), dir: runsDir, sim, world }) });
+            baseline: await runBaseline({ baseline, runId: last.run_id, dip: dip.n, record: dip.record, clock: runClock(clock, 0, now), dir: runsDir, sim, world }) });
         } else if (now >= expiry || now === clock.horizon) {
           await finishFix(dip, { approved: false, provenance: 'code', reason: now >= expiry ? 'expired' : 'clock_ended' });
         } else if (!done.includes('proposal_ready')) {

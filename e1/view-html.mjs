@@ -63,13 +63,13 @@ function progress({ progress: p }) {
 const left = s => `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
 
 // Ticket 28f: the checklist's answer beside the fix, and each field where it differs (e1/view-baseline.mjs).
-const FIELD = { cause: 'Cause', kind: 'Action', orders: 'Orders', rupees: 'Recovered' };
+const FIELD = { cause: 'Cause', kind: 'Action', orders: 'Orders targeted', rupees: 'Recoverable' };
 function baseline(b) {
   if (!b) return '';
   const head = '<h2>The checklist\'s answer</h2>';
   if (!b.ran) return `${head}<p class="muted">${h(b.text)}</p>`;
   return `${head}<p class="muted">A code-only checklist read the same records at the same case time. You are not approving it.</p>
-<p>${h(b.cause)}: ${h(b.kind)}, ${h(b.orders)} order${b.orders === 1 ? '' : 's'}, ${h(b.rupees)} recovered.</p>
+<p>${h(b.cause)}: ${h(b.kind)}, ${h(b.rupees)} recoverable on ${h(b.recoverable_orders)} order${b.recoverable_orders === 1 ? '' : 's'}.</p>
 ${b.differs.length ? `<ul>${b.differs.map(d => `<li>${h(FIELD[d.field] ?? d.field)}: this fix ${h(d.fix)}; the checklist ${h(d.checklist)}</li>`).join('')}</ul>`
     : '<p>It agrees with this fix on cause, action, orders and rupees.</p>'}`;
 }
