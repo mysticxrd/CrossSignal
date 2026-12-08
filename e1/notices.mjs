@@ -29,7 +29,7 @@ export const CHECK_BY_HAND = Object.freeze([
 
 // Whole rupees as whole rupees, anything else to two decimals.
 export const inr = paise => `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
-const ist = unix => `${new Date((unix + WORLD_VERSION.utc_offset_s) * 1000).toISOString().slice(0, unix % 60 ? 19 : 16).replace('T', ' ')} IST`;
+export const ist = unix => `${new Date((unix + WORLD_VERSION.utc_offset_s) * 1000).toISOString().slice(0, unix % 60 ? 19 : 16).replace('T', ' ')} IST`;
 
 // The dip as its trigger record states it: the figures every notice about a dip repeats.
 export const dipFigures = record => ({

@@ -478,6 +478,10 @@ _Avoid_: demo log, event log
 The hour, after a dip has closed, when store revenue over the trailing day is back within 10% of its comparison; until then a crossing opens no new dip.
 _Avoid_: reset, cooldown
 
+**Cursor**:
+A seq in a session log; the merchant's view at a cursor is what the session log up to that line, and the parts of run logs it binds, show.
+_Avoid_: frame, position, timestamp
+
 **Active run**:
 A run that has started and not yet closed; a dip has at most one, and while it does, clock advances and "Investigate again" are refused and due timers are held.
 _Avoid_: running job, open session
