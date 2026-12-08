@@ -132,6 +132,24 @@ function proposingRun(view, s, runText) {
   return last ? { events: last.events, broken: last.broken } : { events: [], broken: null };
 }
 
+// What a run log's own lines say about its fix: the decision, a row per operation and its outcome, stops and resumes,
+// and the stamp. Shared by the session's execution pane and a batch run's replay (e1/view-run.mjs).
+export function fixRecord(events) {
+  const outcomes = new Map(events.filter(e => e.type === 'op_outcome').map(e => [e.intent, e]));
+  return {
+    decision: events.find(e => e.type === 'decision'),
+    stamp: events.findLast(e => e.type === 'stamp'),
+    closed: events.at(-1)?.type === 'closed',
+    rows: events.filter(e => e.type === 'op_intent').map(e => {
+      const result = outcomes.get(e.seq);
+      return { seq: e.seq, op: e.op, order_id: e.order_id ?? null, amount_paise: e.amount_paise ?? null,
+        outcome: result?.error?.code === 'not_sent' ? 'not_sent' : result?.outcome ?? null };
+    }),
+    activity: events.filter(e => e.type === 'stop' || e.type === 'resume').map(e => ({ seq: e.seq, type: e.type, by: e.by ?? null })),
+    split_by_stop: events.findLast(e => e.type === 'verification')?.split_by_stop ?? [],
+  };
+}
+
 // A live suffix must extend the bound price.
 function executionOf(view, proposed, runText, live, card) {
   const ref = proposed?.runs.at(-1);
@@ -142,11 +160,7 @@ function executionOf(view, proposed, runText, live, card) {
   const bound = finished?.run ?? { head: ref.head };
   const prefix = runAt(text, bound);
   const { events, broken } = live && proposed.expiry != null && !finished && !prefix.broken ? runAt(text) : prefix;
-  const decision = events.find(e => e.type === 'decision');
-  const outcomes = new Map(events.filter(e => e.type === 'op_outcome').map(e => [e.intent, e]));
-  const stamp = events.findLast(e => e.type === 'stamp');
-  const closed = events.at(-1)?.type === 'closed';
-  const activity = events.filter(e => e.type === 'stop' || e.type === 'resume');
+  const { decision, stamp, closed, rows, activity, split_by_stop } = fixRecord(events);
   const watch = view.findLast(e => e.type === 'watch_started' && e.run_id === run_id);
   const watched = watch && view.findLast(e => e.type === 'watch_stamp' && e.dip === dip && e.seq > watch.seq && e.from === watch.from);
   return {
@@ -154,16 +168,10 @@ function executionOf(view, proposed, runText, live, card) {
     can_stop: live && !finished && !broken && !closed && !stamp && card?.run_id === run_id &&
       (!decision ? card.decidable : decision.approved && !activity.some(e => e.type === 'stop')),
     decision_reason: decision?.reason ?? null,
-    rows: events.filter(e => e.type === 'op_intent').map(e => {
-      const result = outcomes.get(e.seq);
-      return { seq: e.seq, op: e.op, order_id: e.order_id ?? null, amount_paise: e.amount_paise ?? null,
-        outcome: result?.error?.code === 'not_sent' ? 'not_sent' : result?.outcome ?? null };
-    }),
-    activity: activity.map(e => ({ seq: e.seq, type: e.type, by: e.by ?? null })),
+    rows, activity,
     finished: Boolean(finished || closed),
     stamp: stamp && { landed: stamp.landed, realised: stamp.realised, fixed: watched?.fixed ?? stamp.fixed,
-      watching: Boolean(watch && !watched), reason: watched?.reason ?? null,
-      split_by_stop: events.findLast(e => e.type === 'verification')?.split_by_stop ?? [] },
+      watching: Boolean(watch && !watched), reason: watched?.reason ?? null, split_by_stop },
   };
 }
 

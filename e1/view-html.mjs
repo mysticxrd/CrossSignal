@@ -10,7 +10,7 @@ const h = escapeHtml;
 // Settled cost in micro-dollars, as dollars to four places.
 export const usd = micros => `$${(micros / 1e6).toFixed(4)}`;
 
-const CSS = `
+export const CSS = `
 :root{--ink:#1d2330;--muted:#5b6475;--line:#d9dde5;--card:#fff;--bg:#f4f5f8;--urgent:#b42318;--quiet:#3d6b45;--note:#fff7e0}
 @media (prefers-color-scheme:dark){:root{--ink:#e7e9ee;--muted:#a3aab8;--line:#39404d;--card:#1c212b;--bg:#12161d;--urgent:#ff8a7a;--quiet:#8fd19e;--note:#2e2a1c}}
 *{box-sizing:border-box}
@@ -33,7 +33,7 @@ form label{display:block;margin:6px 0}button{font:inherit;padding:8px 16px;margi
 .tiers{margin:0}.tiers dt{font-weight:600}.tiers dd{margin:0 0 6px}
 `;
 
-const strip = ({ strip: s }) => `<section class="strip" aria-label="What is real">
+export const strip = ({ strip: s }) => `<section class="strip" aria-label="What is real">
 <p><strong>Simulated:</strong> ${h(s.simulated)}</p><p><strong>Built:</strong> ${h(s.built)}</p>
 <p><strong>Planned:</strong> ${h(s.planned)}</p><p>${h(s.trigger)}</p></section>`;
 
@@ -103,7 +103,7 @@ const HALT = { stop: 'Stopped by a person', switch: 'Stopped by the operator swi
 const LANDED = { verified: 'Applied operations verified', mismatch: 'A mismatch was found' };
 const FIXED = { resolved: 'Revenue returned to its usual level', uncertain: 'The watch could not tell', reopened: 'Revenue is still down' };
 
-function execution({ execution: e, cursor, last }) {
+export function execution({ execution: e, cursor, last }) {
   if (!e) return '';
   const form = e.can_stop && cursor === last ? `<form method="post" action="/stop"><input type="hidden" name="run_id" value="${h(e.run_id)}">
 <button>Stop this fix</button><p class="muted">Stops further operations for this fix. Applied operations stay in place.</p></form>` : '';
@@ -115,7 +115,7 @@ function execution({ execution: e, cursor, last }) {
   return e.fix || e.broken ? `<section><h2>Execution</h2>${broken}${typeof reason === 'string' ? `<p>Fix blocked: ${h(reason)}.</p>` : ''}${e.broken ? '' : rows}${activity}${form}</section>` : '';
 }
 
-function stamp(s, previous = false) {
+export function stamp(s, previous = false) {
   if (!s) return '';
   const fixed = s.watching ? 'Watching revenue' : FIXED[s.fixed] ?? 'Not run';
   const checked = Object.hasOwn(LANDED, s.landed) || Object.hasOwn(FIXED, s.fixed) || typeof s.realised === 'number';

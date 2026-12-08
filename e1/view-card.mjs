@@ -17,7 +17,7 @@ import { sha256 } from './run-log.mjs';
 const orders = ids => ids.map(id => `#${id}`).join(', ');
 const TEMPLATE = { order_confirmed: 'order confirmed', payment_retry: 'please retry your payment', refund_on_its_way: 'your refund is on its way' };
 // What each effect leaves behind once it runs, in the merchant's words.
-const END = {
+export const END = {
   capture_payments: e => `Payments captured on orders ${orders(e.order_ids)}`,
   mark_orders_paid: e => `Orders ${orders(e.order_ids)} marked paid`,
   enable_webhook: () => 'The Razorpay webhook enabled',
@@ -31,12 +31,12 @@ const DECLINED = { ...Object.fromEntries(Object.entries(WHY).filter(([, text]) =
   escalation_unconfirmed: 'a second confirmation was missing', switch_on: 'the operator had paused approvals',
   switch_unreadable: "the operator's switch could not be read", stop_on: 'the stop was on', stop_unreadable: 'the stop could not be read' };
 const limits = POLICY.escalate_above;
-const ESCALATION = {
+export const ESCALATION = {
   captured_paise: p => `It captures ${inr(p.captured_paise)}, above ${inr(limits.captured_paise)}`,
   orders: p => `It touches ${p.orders} orders, above ${limits.orders}`,
   notices: p => `It sends ${p.notices} customer updates, above ${limits.notices}`,
 };
-const FLAG = {
+export const FLAG = {
   rupees_over_gap: p => `It recovers ${inr(p.recoverable_paise)}, more than ${POLICY.rupees_over_gap_x100 / 100}× the dip's gap of ${inr(p.gap_paise)}`,
   deadline_soon: () => `It expires within ${POLICY.deadline_soon_s / 3600} h of being priced`,
   born_expired: () => 'It had expired before it was shown: it will not run',
