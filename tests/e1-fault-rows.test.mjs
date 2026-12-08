@@ -33,11 +33,6 @@ const from = (n, then) => {
   let reads = 0;
   return { read: async () => (++reads >= n ? then() : { stop: false, switch: false }) };
 };
-const HALTS = [
-  ['a stop', () => ({ stop: true, switch: false }), 'stop'],
-  ['the switch', () => ({ stop: false, switch: true }), 'switch'],
-  ['an unreadable read', () => { throw new Error('disk gone'); }, 'unreadable'],
-];
 const intents = (events, op) => events.filter(e => e.type === 'op_intent' && e.op === op);
 const resumeOld = ({ proposal, sim, log, events }) => resume({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend });
 // Closes the run as a proposed run is closed, and checks the stamp and every cardinality rule.
@@ -49,25 +44,30 @@ const closed = ({ dir, log, verification }) => {
 };
 
 // The executor reads the controls before the first order's capture (read 1) and before its mark-paid (read 2).
-for (const [name, answer, by] of HALTS) {
-  test(`${name} between a capture and its mark-paid: the order is split_by_stop, no mismatch, and nothing more is sent`, async t => {
-    const ctx = await faulted(t, { controls: from(2, answer), then: resumeOld });
-    const { result, events, verification } = ctx;
-    assert.deepEqual([result.status, result.halt, result.applied.length], ['partially_applied', by, 1]);
-    const [capture] = intents(events(), 'capture_payment');
-    assert.deepEqual(intents(events(), 'mark_paid'), [], 'the mark-paid was never announced');
-    assert.deepEqual(landedWrites(ctx.dir), [{ op: 'capture_payment', payment_id: capture.payment_id }]);
-    assert.deepEqual(ctx.later, { status: 'refused', refusal: 'stopped', applied: [] }, 'going on needs a fresh approval');
-    // The customer is charged and the order is not marked paid; the halt did it, so it is labelled, not charged.
-    assert.equal(verification.landed, 'verified');
-    assert.deepEqual(verification.mismatch, []);
-    assert.deepEqual(verification.split_by_stop, [{ id: capture.order_id, disagreement: 'paid_unmarked', by }]);
-    assert.deepEqual(verification.resolved, []);
-    assert.deepEqual(verification.realised.orders, []);
-    assert.ok(verification.realised.gap.some(g => g.order_id === capture.order_id && g.why === 'not_reached'));
-    assert.equal(closed(ctx).status, 'proposed');
-  });
-}
+const splitBy = (by, answer) => async t => {
+  const ctx = await faulted(t, { controls: from(2, answer), then: resumeOld });
+  const { result, events, verification } = ctx;
+  assert.deepEqual([result.status, result.halt, result.applied.length], ['partially_applied', by, 1]);
+  const [capture] = intents(events(), 'capture_payment');
+  assert.deepEqual(intents(events(), 'mark_paid'), [], 'the mark-paid was never announced');
+  assert.deepEqual(landedWrites(ctx.dir), [{ op: 'capture_payment', payment_id: capture.payment_id }]);
+  assert.deepEqual(ctx.later, { status: 'refused', refusal: 'stopped', applied: [] }, 'going on needs a fresh approval');
+  // A halt left the captured order unmarked, so the verifier labels it without a mismatch.
+  assert.equal(verification.landed, 'verified');
+  assert.deepEqual(verification.mismatch, []);
+  assert.deepEqual(verification.split_by_stop, [{ id: capture.order_id, disagreement: 'paid_unmarked', by }]);
+  assert.deepEqual(verification.resolved, []);
+  assert.deepEqual(verification.realised.orders, []);
+  assert.ok(verification.realised.gap.some(g => g.order_id === capture.order_id && g.why === 'not_reached'));
+  assert.equal(closed(ctx).status, 'proposed');
+};
+
+test('a stop between a capture and its mark-paid: the order is split_by_stop, no mismatch, and nothing more is sent',
+  splitBy('stop', () => ({ stop: true, switch: false })));
+test('the switch between a capture and its mark-paid: the order is split_by_stop, no mismatch, and nothing more is sent',
+  splitBy('switch', () => ({ stop: false, switch: true })));
+test('an unreadable read between a capture and its mark-paid: the order is split_by_stop, no mismatch, and nothing more is sent',
+  splitBy('unreadable', () => { throw new Error('disk gone'); }));
 
 test('a mark-paid whose reply was lost, then a stop read on resume: closed unsent and split_by_stop', async t => {
   const timeout = backend => ({ ...backend, wcUpdateOrder: async () => { throw new Error('timed out'); } });

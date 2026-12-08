@@ -6,8 +6,8 @@
 
 **Blocked by:** 25b: Five invariants hold at every crash point on a fixed seed list
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] 5/5 mutants caught, each naming the invariant that caught it; the unmutated executor is flagged by none.
-- [ ] Every fault-table row names a test that exists.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] 5/5 mutants caught, each naming the invariant that caught it; the unmutated executor is flagged by none.
+- [x] Every fault-table row names a test that exists. Temporarily commenting out a crash test failed the audit with its file and title.
+- [x] `npm test` passed all 1,026 tests. `npm run lint` and `npm run typecheck` passed.

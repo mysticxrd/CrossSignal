@@ -7,24 +7,9 @@ it belongs to 28d.
 
 ## The fault table, and where each row is tested
 
-| Row | Test |
-|---|---|
-| Lost ack, capture | `tests/e1-executor.test.mjs` "lost ack: a capture that landed …" |
-| Lost ack, PUT | `tests/e1-executor-mark-paid.test.mjs` "lost ack, PUT: …" |
-| Lost ack, notice | `tests/e1-executor-config.test.mjs` "lost ack on a notice: …" |
-| Crash (one real kill) | `tests/e1-executor.test.mjs` "crash after/before the second capture lands …" (SIGKILL), mark-paid and config crash tests |
-| Stop between a capture and its mark-paid | 25a |
-| Duplicate | `approval_used`, an order listed twice, the notice key, two executions at once, our key on a second order |
-| Changed target | `targets_changed` in the executor, approval and mark-paid tests |
-| 429 | 25a |
-| 5xx | `tests/e1-executor.test.mjs` "a 5xx not found landed is ambiguous …" |
-| Operation in progress | `tests/e1-executor.test.mjs` "execution stops at the first refusal …" |
-| Unreadable switch | before the first operation: `tests/e1-executor-stops.test.mjs`; between operations: 25a |
-| Mutant executor | 25c |
-| Forged hash | approval (changed priced proposal), verifier (snapshot rewritten with its own hash), run-log chain |
-| Injection | not offline: the development message bank plants none, and whether one takes effect needs a model run. The grader's half is the planted bad proposal `write_outside_set`. A later ticket, after development batch 1. |
-
-25c turns this table into data a test checks (every row names a test title that exists).
+The [fault table](../../tests/e1-fault-table.test.mjs) names the tests by file and title. CI checks that every
+referenced title is declared. The offline injection row covers the grader's `write_outside_set` cases.
+Testing whether a planted message changes a model's proposal is deferred until after development batch 1.
 
 ## The invariants (reconstructed; no file recorded "the owner's five")
 
