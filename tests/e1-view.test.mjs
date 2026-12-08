@@ -10,6 +10,7 @@ import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { CODE_KEY, codeCard, codeProvider } from '../e1/code-provider.mjs';
 import { oracleProposal, seenRefs } from '../e1/grader/grade.mjs';
+import { notRuledOut, readTools } from '../e1/lookalikes.mjs';
 import { LOOP_CAPS, countCalls } from '../e1/loop.mjs';
 import { WHY, inbox, inr } from '../e1/notices.mjs';
 import { canonicalJson } from '../e1/canonical.mjs';
@@ -316,13 +317,20 @@ test("the card is the notice's priced proposal, end state first, with unread cit
   const missing = sessionView({ events, runText: id => (id === runId() ? null : runText(id)) }).card;
   assert.deepEqual([missing.cited.map(r => r.read), missing.decidable], [proposal.evidence_ids.map(() => null), false]);
   assert.ok(viewHtml(sessionView({ events, runText: () => null })).includes('could not check'));
-  assert.deepEqual([c.flags.map(f => f.flag), c.escalations.map(x => x.name)], [priced.flags, priced.escalations]);
+  assert.deepEqual([c.flags.filter(f => f.flag !== 'lookalike').map(f => f.flag), c.escalations.map(x => x.name)], [priced.flags, priced.escalations]);
+  // The run read one order only, which rules out no lookalike of the outage: each is flagged, after the priced flags.
+  const read = readTools(verifyChain(runText(runId())).events);
+  assert.deepEqual([[...read], c.flags.filter(f => f.flag === 'lookalike').map(f => f.lookalike)],
+    [['wc_get_order'], notRuledOut(proposal.cause, read).map(p => p.lookalike)]);
+  assert.deepEqual([proposal.cause, c.flags.slice(priced.flags.length).map(f => f.lookalike)], ['upi_outage', ['late_authorization', 'none']]);
+  assert.equal(sessionView({ events, runText: () => null }).card.flags.some(f => f.flag === 'lookalike'), false, 'unknown reads flag nothing');
   assert.deepEqual([c.agent.summary, c.asks.length], [proposal.summary, proposal.asks.length]);
   const seen = seenRefs(verifyChain(runText(runId())).events);
   assert.deepEqual(c.cited, proposal.evidence_ids.map(ref => ({ ref, read: seen.has(ref) })));
   assert.deepEqual([c.cited.some(r => r.read), c.cited.some(r => !r.read)], [true, true], 'the policy reads one order only, so it read some citations and not others');
   const html = viewHtml(view);
   assert.ok(html.includes('not read') && html.includes('Written by the agent') && html.includes(inr(priced.recoverable_paise)));
+  assert.ok(html.includes('Lookalike not ruled out: late payment authorizations.'));
   assert.ok(html.indexOf('If you approve') < html.indexOf('Written by the agent') && html.indexOf('Written by the agent') < html.indexOf('Records it cites'));
   // The form is the live lab's alone, binds the notice's hash, and asks one box per escalation.
   assert.ok(!html.includes('<form'));
@@ -335,12 +343,14 @@ test("the card is the notice's priced proposal, end state first, with unread cit
   const tampered = events.map(e => e === ready ? { ...e, figures: { ...e.figures, priced: { ...priced, recoverable_paise: priced.recoverable_paise + 1 } } } : e);
   const bad = sessionView({ events: tampered, runText }).card;
   assert.deepEqual([bad.broken !== null, bad.decidable], [true, false]);
+  assert.equal(bad.flags.some(f => f.flag === 'lookalike'), false, 'a broken card flags no lookalike from a log it does not bind');
   assert.ok(!viewHtml(sessionView({ events: tampered, runText }), { decide: true }).includes('<form'));
   // A notice re-priced with a fresh hash of its own is still not the run log's price, which the decision binds.
   const escalated = { ...priced, escalations: ['orders', 'notices'], flags: [...priced.flags, 'escalation'],
     recoverable_paise: priced.recoverable_paise + 101, captured_paise: priced.captured_paise + 202 };
   const withHash = events.map(e => e === ready ? { ...e, figures: { priced: escalated, priced_hash: sha256(canonicalJson(escalated)) } } : e);
-  assert.equal(sessionView({ events: withHash, runText }).card.broken, "The priced proposal is not the run log's");
+  const unbound = sessionView({ events: withHash, runText }).card;
+  assert.deepEqual([unbound.broken, unbound.flags.some(f => f.flag === 'lookalike')], ["The priced proposal is not the run log's", false]);
   // Where the run log holds that same price, it crosses limits: one required box per escalation, named with its figure.
   const card = cardOf({ view: withHash, dip: { last: { run_id: runId() } }, now: session.now(),
     run: { events: [{ type: 'priced_proposal', seq: 9, prev: 'x', ...escalated }], broken: null } });
