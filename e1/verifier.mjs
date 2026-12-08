@@ -13,7 +13,8 @@
 // (`changed_untargeted`, or `outcome_contradicted` when a refused operation's target changed); a targeted record
 // changed beyond the fields its operation writes (`changed_unwritten`); a targeted order and its payment still disagree (`unresolved`); a disagreement that
 // was not in the snapshot (`new_disagreement`); our key on an order twice, or on two orders (`duplicate_key`).
-// A disagreement already in the snapshot that no landed operation touched is pre-existing: tagged, never charged.
+// A disagreement already in the snapshot that no landed operation touched is pre-existing: tagged, never charged. So
+// is an order a stop split between its capture and its mark-paid (`split_by_stop`, ticket 25a).
 //
 // Ticket 19c: the snapshot is kept beside the run log (keepSnapshot), once, so an execution resumed after a crash is
 // verified against the world as it stood at its first start (loadSnapshot), never against one retaken after some
@@ -231,14 +232,30 @@ export async function verifyLanded({ events, before, backend, oracle = null }) {
 
   const was = disagreements(before), now = disagreements(after);
   const resolved = [...targetOrders].filter(id => !now.has(id)).sort((a, b) => a - b);
-  for (const id of [...targetOrders].filter(id => now.has(id))) mismatch.push({ kind: 'unresolved', id, disagreement: now.get(id) });
+  // Ticket 25a (owner, `tag-split`): the stop is read before every operation, so a stop, the switch or an unreadable
+  // read can fall between an order's capture and its mark-paid, leaving it paid but unmarked. That pair was split by
+  // the halt, not by the executor: labelled `split_by_stop` with the halt's `by`, never charged. Only when the log has
+  // that `stop`, the order is paid but unmarked, the approved proposal marks it paid, and no mark-paid of it was sent
+  // (none announced, or each closed unsent); being targeted with no mark-paid landed, its capture landed. A mark-paid
+  // the backend refused, or one that landed and was undone, stays `unresolved`, and so does an order the proposal
+  // only captures. The field is written only when it lists an order, so every run log recorded before it replays
+  // byte for byte (ticket 24).
+  const stop = events.find(e => e.type === 'stop' && e.seq > decision.seq);
+  const marks = new Set(priced.proposal.effects.find(e => e.type === 'mark_orders_paid')?.order_ids ?? []);
+  const unsent = new Set(events.filter(e => e.type === 'op_outcome' && e.error?.code === 'not_sent').map(e => e.intent));
+  const split = id => Boolean(stop) && now.get(id) === 'paid_unmarked' && marks.has(id)
+    && intents.filter(e => e.op === 'mark_paid' && e.order_id === id).every(e => unsent.has(e.seq));
+  const splitByStop = [...targetOrders].filter(id => now.has(id) && split(id)).sort((a, b) => a - b)
+    .map(id => ({ id, disagreement: now.get(id), by: stop.by }));
+  const splitIds = new Set(splitByStop.map(s => s.id));
+  for (const id of [...targetOrders].filter(id => now.has(id) && !splitIds.has(id))) mismatch.push({ kind: 'unresolved', id, disagreement: now.get(id) });
   for (const [id, d] of now) if (!targetOrders.has(id) && was.get(id) !== d) mismatch.push({ kind: 'new_disagreement', id, disagreement: d });
   const preExisting = [...now].filter(([id, d]) => !targetOrders.has(id) && was.get(id) === d).map(([id, d]) => ({ id, disagreement: d }))
     .sort((a, b) => a.id - b.id);
 
   const verdict = mismatch.length > 0 ? 'mismatch' : landed.length > 0 ? 'verified' : 'not_run(nothing_landed)';
   // Realised rupees only on a fix that landed as verified, or landed nothing: a mismatch has no realised figure.
-  return result(verdict, { now: after.now, landed_ops: landed.length, refused_ops: refused.length, resolved, pre_existing: preExisting, mismatch,
+  return result(verdict, { now: after.now, landed_ops: landed.length, refused_ops: refused.length, resolved, pre_existing: preExisting, ...(splitByStop.length > 0 && { split_by_stop: splitByStop }), mismatch,
     ...(verdict !== 'mismatch' && { realised: realisedOf({ events, after }) }) });
 }
 
