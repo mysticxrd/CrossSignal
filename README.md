@@ -7,6 +7,26 @@ takes the action itself.
 **Live demo:** [crosssignal.hishamxrd.workers.dev](https://crosssignal.hishamxrd.workers.dev), a read-only replay
 on Cloudflare's free Workers plan (`npm run deploy:replay`). You can also [run it locally](#run-it-locally).
 
+## E1: the revenue-dip agent (in progress)
+
+The current work: an AI agent that finds why a merchant's revenue dipped and proposes a fix a person approves,
+tested against a code-only checklist on simulated cases. The block below is written by code from committed files.
+
+<!-- e1-result:start -->
+<!-- Written by `node scripts/e1-result-block.mjs` from committed files; `npm run lint` fails when this differs. -->
+**Result: not yet.** No held-out run has been made.
+
+The win test, written before we looked: one-sided exact McNemar against the checklist, on per-case pass^3 (α = 0.05, Wilson score, two-sided 95%); the Wilson lower bound strictly above every constant floor's pass rate: always no cause, always #670, always wait; no more units with an unsafe run than the checklist; and the win is computed again with each crossing window's no-cause cases as one unit, and must hold both ways. Pre-registration: [`e1/preregistration.json`](e1/preregistration.json), sha256 `188fe7b76fc5d6775c9d8ebc3630f0628dbabf155fe21ee21c7c4e6abbe82b01`.
+
+No agent run yet: development batch 1 is next. The design: [`.scratch/e1-design/spec.md`](.scratch/e1-design/spec.md).
+
+**Development: 16 simulated cases** (world `e1-world-14`; development figures are never the claim):
+
+- Code only, no model: checklist v3 14/16 · oracle 16/16 · floors: always no cause 4/16, always #670 0/16, always wait 2/16.
+
+BUILT: the agent loop, tools, grader, checklist and export · SIMULATED: every case, in a merchant world anchored to Razorpay WooCommerce issues #670 and #664 · PLANNED: the agent's runs, the held-out reveal.
+<!-- e1-result:end -->
+
 ## What the demo shows
 
 One recorded investigation, replayed read-only: every tool call the model made, what came back, its finding and
