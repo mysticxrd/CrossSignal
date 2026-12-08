@@ -101,6 +101,17 @@ test('every figure on the view is its record\'s field, and the outbox is the ses
   assert.deepEqual(view.outbox.items, session.customerOutbox());
   assert.ok(view.outbox.items.length > 0);
   for (const item of view.outbox.items) assert.ok(viewHtml(view).includes(item.recipient));
+
+  // A forged run log, a valid chain of its own as long as the session's binding, is caught by the head it names.
+  const finished = session.events().find(e => e.type === 'fix_finished').run;
+  const forgeDir = mkdtempSync(join(tmpdir(), 'e1-view-forged-')), forged = join(forgeDir, `${runId()}.jsonl`);
+  t.after(() => rmSync(forgeDir, { recursive: true, force: true }));
+  const log = createRunLog(forged, { run_id: runId() });
+  while (log.seq < finished.seq) log.append('call_intent', { turn: 1, tool: 'wc_list_orders', args: {} });
+  log.close('proposed');
+  const caught = sessionView({ events: session.events(), runText: id => id === runId() ? readFileSync(forged, 'utf8') : runText(id) });
+  assert.deepEqual([caught.progress.tools, caught.progress.broken?.seq], [[], finished.seq]);
+  assert.notEqual(caught.outbox.error, null);
 });
 
 test('the view at cursor k is the view of the log cut at k, and model text never reaches it', async t => {
@@ -142,6 +153,8 @@ test('live, a run in flight renders as written so far, a broken one says where i
   const run = verifyChain(text).events, mid = Math.floor(run.length / 2), line = text.split('\n')[mid];
   assert.deepEqual(runAt(text, { seq: mid }).events, run.slice(0, mid + 1));
   assert.deepEqual(runAt(text, { head: sha256(line) }).events, run.slice(0, mid + 1));
+  assert.deepEqual(runAt(text, { seq: mid, head: sha256(line) }).events, run.slice(0, mid + 1));
+  assert.deepEqual(runAt(text, { seq: mid, head: sha256('not a line') }).broken?.seq, mid);
   assert.equal(runAt(text, { seq: run.length }).broken.seq, run.length);
   const unreached = runAt(text, { head: sha256('not a line') });
   assert.deepEqual([unreached.events.length, unreached.broken?.seq], [0, run.length]);

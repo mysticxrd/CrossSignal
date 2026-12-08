@@ -33,7 +33,8 @@ export const STRIP = Object.freeze({
   trigger: "Razorpay and WooCommerce don't send revenue-dip alerts; this trigger is CrossSignal's.",
 });
 
-// A run log's events as far as `bound` reaches ({ head } or { seq }; null for the file as it stands), whole lines
+// A run log's events as far as `bound` reaches ({ head }, { seq } or both, when the line at seq must hash to head;
+// null for the file as it stands), whole lines
 // only, since a writer may be mid-line. A missing file, a bound the file does not reach or a broken chain
 // is reported, never thrown: the view still renders.
 export function runAt(text, bound = null) {
@@ -43,6 +44,7 @@ export function runAt(text, bound = null) {
   if (bound?.seq !== undefined) {
     if (lines.length <= bound.seq) return { events: [], broken: { seq: lines.length, reason: `run log ends before seq ${bound.seq}` } };
     lines = lines.slice(0, bound.seq + 1);
+    if (bound.head && sha256(lines.at(-1)) !== bound.head) return { events: [], broken: { seq: bound.seq, reason: 'run log does not match the head the session names' } };
   } else if (bound?.head) {
     const at = lines.findIndex(line => sha256(line) === bound.head);
     if (at < 0) return { events: [], broken: { seq: lines.length, reason: 'run log does not reach the head the session names' } };
@@ -92,7 +94,7 @@ function attemptsOf(view, started, runText, live) {
   if (closed) {
     const finished = view.findLast(e => e.type === 'fix_finished' && e.run_id === started.run_id);
     return { closed, attempts: closed.runs.map(r => ({ run_id: r.run_id, ...runAt(runText(r.run_id),
-      finished?.run.run_id === r.run_id ? { seq: finished.run.seq } : { head: r.head }) })) };
+      finished?.run.run_id === r.run_id ? { seq: finished.run.seq, head: finished.run.head } : { head: r.head }) })) };
   }
   if (!live) return { closed, attempts: [] };
   return { closed, attempts: [started.run_id, restartId(started.run_id)].map(id => ({ run_id: id, text: runText(id) }))

@@ -14,17 +14,17 @@ const CSS = `
 :root{--ink:#1d2330;--muted:#5b6475;--line:#d9dde5;--card:#fff;--bg:#f4f5f8;--urgent:#b42318;--quiet:#3d6b45;--note:#fff7e0}
 @media (prefers-color-scheme:dark){:root{--ink:#e7e9ee;--muted:#a3aab8;--line:#39404d;--card:#1c212b;--bg:#12161d;--urgent:#ff8a7a;--quiet:#8fd19e;--note:#2e2a1c}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
 main{max-width:640px;margin:0 auto;padding:12px 16px 32px}
 section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0}
 h1{font-size:18px;margin:4px 0}h2{font-size:15px;margin:0 0 8px}
-p,li{margin:4px 0;overflow-wrap:anywhere}
+p,li{margin:4px 0}
 ul,ol{margin:0;padding-left:20px}
 .strip{background:var(--note);font-size:13px}
 .muted{color:var(--muted);font-size:13px}
 .tag{display:inline-block;font-size:12px;font-weight:600;border-radius:4px;padding:0 6px;margin-right:6px}
 .urgent{color:var(--urgent);border:1px solid var(--urgent)}.quiet{color:var(--quiet);border:1px solid var(--quiet)}
-.notice{border-top:1px solid var(--line);padding-top:8px;margin-top:8px;white-space:pre-line;overflow-wrap:anywhere}
+.notice{border-top:1px solid var(--line);padding-top:8px;margin-top:8px;white-space:pre-line}
 .broken{color:var(--urgent)}
 `;
 
