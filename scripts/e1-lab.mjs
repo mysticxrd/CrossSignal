@@ -5,8 +5,9 @@
 // `logs-only`); `POST /advance`, `/decide` and `/stop` start their action in the background and redirect, and the page
 // refreshes once a second while it runs (`poll-1s`). Every check is the session's own: this server only passes the
 // form's fields on. A stop is the file controls/stop-<run id> (`stop-file`). Start the same command again after a
-// kill and the session reopens on its log (27d). A POST must come from the lab's own page: a Host or Origin that is
-// not this server's address is refused, so no other web page can approve a fix here.
+// kill and the session reopens on its log (27d), under the policy it started with. Only the lab's own page reaches
+// it: a Host or Origin other than this server's address is refused (no cross-site post, no DNS rebinding), and no
+// page may frame it (no click steered onto Approve).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
@@ -20,6 +21,7 @@ import { escapeHtml as h, viewHtml } from '../e1/view-html.mjs';
 import { runAt, sessionView } from '../e1/view.mjs';
 import { codeInvestigator } from '../e1/session-investigate.mjs';
 import { SESSION_WATCH } from '../e1/session-watch.mjs';
+import { NAME } from '../e1/batch.mjs';
 import { openSession } from '../e1/session.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { sharedLockPath } from './e1-batch.mjs';
@@ -27,37 +29,46 @@ import { keysPath } from './run-e1-world-report.mjs';
 import { methods } from './verify-e1.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const RUN_ID = /^[\w-]+$/;
 const ADVANCE = ['1h', '6h', 'next_event'];
 const read = path => (existsSync(path) ? readFileSync(path, 'utf8') : null);
 
 // Opens the lab for development case `caseId` with code policy `policy` in `dir`, listening on 127.0.0.1:`port`
-// (0 picks a free port). Returns { url, session, idle, close }: `idle()` settles once no action runs.
+// (0 picks a free port). `idle()` settles once no action runs.
 export async function openLab({ caseId, policy = 'checklist', dir, sessionId = 'lab', port = 0, lockPath = sharedLockPath(), watch = SESSION_WATCH }) {
   const c = JSON.parse(readFileSync(keysPath, 'utf8')).cases.find(x => x.id === caseId);
   requireThat(c, `no development case ${caseId}`);
-  const chosen = methods(c.key)[policy];
-  requireThat(chosen, `--policy is one of ${Object.keys(methods(c.key)).join(', ')}, not ${policy}`);
+  const policies = methods(c.key);
+  requireThat(Object.hasOwn(policies, policy), `--policy is one of ${Object.keys(policies).join(', ')}, not ${policy}`);
+  requireThat(typeof sessionId === 'string' && NAME.test(sessionId), `--session takes letters, digits, _ and - only, not ${sessionId}`);
   const spec = { ...c.spec, rows: loadDaily() };
   delete spec.from; // the draw window, which only the counterfactual check reads
   const home = join(dir, sessionId), controls = join(home, 'controls');
-  mkdirSync(controls, { recursive: true });
+  mkdirSync(home, { recursive: true });
   const budget = new OrderBudget(join(home, 'ledger.sqlite'), 0);
   let session;
   try {
     session = openSession({ dir: home, sessionId, world: buildCase(spec), start: c.key.now, lockPath, watch,
-      rebuild: fix => buildCase({ ...spec, fix }), investigate: codeInvestigator({ name: policy, policy: chosen, budget }),
+      rebuild: fix => buildCase({ ...spec, fix }), investigate: codeInvestigator({ name: policy, policy: policies[policy], budget }),
       controlsFor: header => fileControls(controls, header) });
+    // Pin under the session's lock so a competing startup cannot change which investigator resumes a run.
+    const policyPath = join(home, 'policy');
+    const pinned = read(policyPath);
+    requireThat(pinned === null || pinned === policy, `session ${sessionId} runs the ${pinned} policy, not ${policy}`);
+    if (pinned === null) writeFileSync(policyPath, policy);
+    mkdirSync(controls, { recursive: true });
   } catch (error) {
-    budget.close();
+    try { session?.close(); } finally { budget.close(); }
     throw error;
   }
 
-  let running = null, lastError = null;
+  // `refused` lasts only while the action it waited for runs; `lastError` until the next action starts.
+  let running = null, lastError = null, refused = false, closing = false;
   const start = action => {
-    if (running) { lastError = 'Another action is still running; wait for it to finish.'; return; }
+    if (closing) return;
+    if (running) { refused = true; return; }
     lastError = null;
-    running = Promise.resolve().then(action).catch(error => { lastError = String(error?.message ?? error); }).finally(() => { running = null; });
+    running = Promise.resolve().then(action).catch(error => { lastError = String(error?.message ?? error); })
+      .finally(() => { running = null; refused = false; });
   };
   const page = () => {
     const logged = runAt(read(join(home, 'session.jsonl')));
@@ -65,17 +76,24 @@ export async function openLab({ caseId, policy = 'checklist', dir, sessionId = '
     const view = sessionView({ events: logged.events, runText: id => read(join(home, 'runs', `${id}.jsonl`)), live: true, wall: new Date().toISOString() });
     const busy = running !== null, runId = view.progress?.run_id;
     const controlsHtml = `<section aria-label="Controls">${busy ? '<p><strong>Working…</strong> the page refreshes every second.</p>' : ''}
-${lastError ? `<p class="broken">${h(lastError)}</p>` : ''}<form method="post" action="/advance">${ADVANCE.map(by =>
+${refused && busy ? '<p class="broken">Another action is still running; wait for it to finish.</p>' : ''}${lastError ? `<p class="broken">${h(lastError)}</p>` : ''}<form method="post" action="/advance">${ADVANCE.map(by =>
   `<button name="by" value="${by}"${busy ? ' disabled' : ''}>${by === 'next_event' ? 'Next event' : `+${by}`}</button>`).join('')}</form>
 ${runId ? `<form method="post" action="/stop"><input type="hidden" name="run_id" value="${h(runId)}"><button>Stop this fix</button></form>` : ''}</section>`;
     return viewHtml(view, { controls: controlsHtml, decide: !busy, refresh: busy });
   };
 
-  let origin;
+  let hosts;
   const server = createServer((req, res) => {
-    const send = (status, body, headers = {}) => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', ...headers }); res.end(body); };
-    if (req.headers.host !== new URL(origin).host || (req.headers.origin && req.headers.origin !== origin)) return send(403, 'Forbidden: the lab answers only its own page.');
-    if (req.method === 'GET' && req.url === '/') return send(200, page());
+    const send = (status, body, headers = {}) => {
+      res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'", ...headers });
+      res.end(body);
+    };
+    if (!hosts.has(req.headers.host) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
+      return send(403, `Forbidden: the lab answers only its own page, at http://${[...hosts][0]}/.`);
+    }
+    if (req.method === 'GET' && req.url === '/') {
+      try { return send(200, page()); } catch (error) { return send(500, `<p>The page could not be drawn: ${h(error?.message ?? error)}. Restart the lab.</p>`); }
+    }
     if (req.method !== 'POST') return send(404, 'Not found');
     let body = '';
     req.setEncoding('utf8');
@@ -84,21 +102,38 @@ ${runId ? `<form method="post" action="/stop"><input type="hidden" name="run_id"
       const form = new URLSearchParams(body);
       if (req.url === '/advance' && ADVANCE.includes(form.get('by'))) start(() => session.advance(form.get('by')));
       else if (req.url === '/decide') {
-        start(() => session.decideFix({ runId: form.get('run_id'), pricedHash: form.get('priced_hash'), approved: form.get('approved') === 'yes',
+        const decision = form.get('approved');
+        if (decision !== 'yes' && decision !== 'no') return send(400, 'Choose Approve or Reject.');
+        start(() => session.decideFix({ runId: form.get('run_id'), pricedHash: form.get('priced_hash'), approved: decision === 'yes',
           approver: 'merchant', confirmed: form.getAll('confirm') }));
-      } else if (req.url === '/stop' && RUN_ID.test(form.get('run_id') ?? '')) writeFileSync(join(controls, `stop-${form.get('run_id')}`), '');
-      else return send(400, 'Bad request');
+      } else if (req.url === '/stop' && NAME.test(form.get('run_id') ?? '')) {
+        try {
+          writeFileSync(join(controls, `stop-${form.get('run_id')}`), '');
+          lastError = null;
+        } catch (error) {
+          lastError = `Could not stop the fix: ${error.message}. Restart the lab.`;
+        }
+      } else return send(400, 'Bad request');
       send(303, '', { location: '/' });
     });
   });
-  await new Promise((ok, fail) => server.once('error', fail).listen(port, '127.0.0.1', ok));
-  origin = `http://127.0.0.1:${server.address().port}`;
+  try {
+    await new Promise((ok, fail) => server.once('error', fail).listen(port, '127.0.0.1', ok));
+  } catch (error) {
+    try { session.close(); } finally { budget.close(); }
+    throw error;
+  }
+  const bound = server.address().port;
+  hosts = new Set([`127.0.0.1:${bound}`, `localhost:${bound}`]);
   return {
-    url: origin, session, server,
+    url: `http://127.0.0.1:${bound}`, session, server,
     idle: async () => { while (running) await running; },
+    // Stops taking requests first, then lets the running action finish, then closes the session and its ledger.
     close: async () => {
-      while (running) await running;
+      if (closing) return;
+      closing = true;
       await new Promise(ok => { server.close(ok); server.closeAllConnections(); });
+      while (running) await running;
       try { session.close(); } finally { budget.close(); }
     },
   };

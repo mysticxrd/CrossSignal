@@ -2,7 +2,7 @@
 // server's own forms: advance to a proposal, approve it with the hash the page shows, and see a second decision
 // refused. Every expected value comes from the session log, never a literal.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -55,7 +55,10 @@ test('the lab drives a session to a proposal and takes one decision with the has
   assert.ok(ready.figures.priced.escalations.length > 0, 'the case needs a second confirmation');
 
   // Approve with a box ticked for each escalation, as the form asks.
-  const fields = [['run_id', ready.run_id], ['priced_hash', ready.figures.priced_hash], ['approved', 'yes'],
+  const identity = [['run_id', ready.run_id], ['priced_hash', ready.figures.priced_hash]];
+  assert.equal((await l.post('/decide', identity)).status, 400);
+  assert.equal(of(l.session.events(), 'fix_finished').length, 0);
+  const fields = [...identity, ['approved', 'yes'],
     ...ready.figures.priced.escalations.map(x => ['confirm', x])];
   assert.equal((await l.post('/decide', fields)).status, 303);
   const finished = of(l.session.events(), 'fix_finished');
@@ -68,8 +71,18 @@ test('the lab drives a session to a proposal and takes one decision with the has
   assert.ok((await l.get()).includes('no longer awaiting a decision'));
 
   // The stop is a file under the session's controls.
+  const controls = join(dir, 'lab', 'controls');
+  const moved = join(dir, 'controls-moved');
+  renameSync(controls, moved);
+  try {
+    await l.post('/stop', { run_id: ready.run_id });
+    assert.ok((await l.get()).includes('Could not stop the fix'));
+  } finally {
+    renameSync(moved, controls);
+  }
   await l.post('/stop', { run_id: ready.run_id });
-  assert.ok(existsSync(join(dir, 'lab', 'controls', `stop-${ready.run_id}`)));
+  assert.ok(existsSync(join(controls, `stop-${ready.run_id}`)));
+  assert.ok(!(await l.get()).includes('Could not stop the fix'));
 
   // Restarted on the same folder, the lab reopens the session on its log.
   const events = l.session.events();
@@ -98,11 +111,43 @@ test('a stale page is refused, and only the lab\'s own page can post to it', asy
   // While an action runs the page reloads itself every second, and offers no decision.
   let release;
   l.session.advance = () => new Promise(ok => { release = ok; });
-  await fetch(`${l.url}/advance`, { method: 'POST', body: new URLSearchParams({ by: '1h' }), redirect: 'manual', headers: { origin: l.url } });
-  const busy = await l.get();
-  assert.ok(busy.includes('http-equiv="refresh"') && !busy.includes('action="/decide"') && busy.includes('Working'));
-  release();
+  try {
+    await fetch(`${l.url}/advance`, { method: 'POST', body: new URLSearchParams({ by: '1h' }), redirect: 'manual', headers: { origin: l.url } });
+    const busy = await l.get();
+    assert.ok(busy.includes('http-equiv="refresh"') && !busy.includes('action="/decide"') && busy.includes('Working'));
+    await fetch(`${l.url}/advance`, { method: 'POST', body: new URLSearchParams({ by: '6h' }), redirect: 'manual', headers: { origin: l.url } });
+    assert.ok((await l.get()).includes('Another action is still running'));
+  } finally {
+    release?.();
+  }
   await l.idle();
   const after = await l.get();
-  assert.ok(!after.includes('http-equiv="refresh"') && !after.includes('priced proposal changed'), 'an action that succeeds clears the last error');
+  assert.ok(!after.includes('http-equiv="refresh"') && !after.includes('priced proposal changed') && !after.includes('Another action'), 'an action that ends clears its messages');
+});
+
+test('the lab cannot be framed, frees its lock when it cannot listen, and keeps its policy and folder', async t => {
+  const f = folder(t), { dir } = f;
+  const l = await lab(f);
+  const res = await fetch(`${l.url}/`);
+  assert.deepEqual([res.headers.get('x-frame-options'), res.headers.get('content-security-policy')], ['DENY', "frame-ancestors 'none'"]);
+  const port = l.server.address().port;
+  const asLocalhost = await new Promise((ok, fail) => {
+    const req = request(`${l.url}/`, { headers: { host: `localhost:${port}` } }, r => { r.resume(); ok(r.statusCode); });
+    req.on('error', fail);
+    req.end();
+  });
+  assert.equal(asLocalhost, 200);
+  await l.close();
+  // A port already taken: the session it opened is closed again, so the batch lock is free for the next one.
+  const blocker = (await import('node:net')).createServer();
+  await new Promise(ok => blocker.listen(0, '127.0.0.1', ok));
+  t.after(() => blocker.close());
+  await assert.rejects(openLab({ caseId: capture.id, policy: 'oracle', dir, lockPath: join(dir, 'batch.lock'), watch, port: blocker.address().port }), { code: 'EADDRINUSE' });
+  const reopened = await lab(f);
+  // The session keeps the policy it started with; an inherited name or a path is no policy or session.
+  await reopened.close();
+  await assert.rejects(openLab({ caseId: capture.id, policy: 'checklist', dir, lockPath: join(dir, 'batch.lock'), watch }), /runs the oracle policy/);
+  await assert.rejects(openLab({ caseId: capture.id, policy: 'constructor', dir, lockPath: join(dir, 'batch.lock'), watch }), /--policy is one of/);
+  await assert.rejects(openLab({ caseId: capture.id, policy: 'oracle', dir: join(dir, 'nested'), sessionId: '../escape', lockPath: join(dir, 'batch.lock'), watch }), /--session/);
+  assert.ok(!existsSync(join(dir, 'escape')));
 });
