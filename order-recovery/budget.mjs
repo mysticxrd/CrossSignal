@@ -50,6 +50,11 @@ export class OrderBudget {
     const used = this.db.prepare('SELECT COALESCE(SUM(COALESCE(accounted,reserved)),0) AS used FROM sends WHERE run IN (SELECT value FROM json_each(?))');
     return used.get(JSON.stringify(runIds)).used;
   }
+  // Every send row of the listed runs, for E1's reconciliation of run logs with the ledger (e1/reconcile.mjs).
+  sendsBy(runIds) {
+    const rows = this.db.prepare('SELECT run, attempt, reserved, accounted FROM sends WHERE run IN (SELECT value FROM json_each(?)) ORDER BY run, attempt');
+    return rows.all(JSON.stringify(runIds)).map(row => ({ ...row }));
+  }
   // `admit` runs inside the same write transaction, so a caller's own cap (the E1 probe's) is checked atomically with
   // the insert: no other process can reserve between its read and this one's write.
   reserve(runId, attempt, micros, admit = () => {}) {

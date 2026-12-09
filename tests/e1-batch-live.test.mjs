@@ -2,20 +2,22 @@
 // the process: the catalog and every send are answered by stubs, the sends in DeepSeek's shape with the checklist's
 // turns (e1/code-provider.mjs given the DeepSeek card), so the ledger is charged at the real price card.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { batchRunId, harnessVersion } from '../e1/batch.mjs';
+import { canonicalJson } from '../e1/canonical.mjs';
 import { codeProvider } from '../e1/code-provider.mjs';
 import { loadPriceCard } from '../e1/price-card.mjs';
 import { AGENT_PROMPT } from '../e1/prompt.mjs';
 import { ledgerAttempt } from '../e1/provider.mjs';
 import { restartId } from '../e1/run.mjs';
-import { verifyChain } from '../e1/run-log.mjs';
+import { ZERO, sha256, verifyChain } from '../e1/run-log.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { LIVE_CARD, batchCommand } from '../scripts/e1-batch.mjs';
+import { checkLog } from '../scripts/e1-replay.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
 import { methods } from '../scripts/verify-e1.mjs';
 
@@ -64,8 +66,8 @@ const logsIn = folder => readdirSync(folder).filter(f => f.endsWith('.jsonl') &&
   .map(f => verifyChain(readFileSync(join(folder, f), 'utf8')).events);
 
 test('a live batch reserves and settles every send in the shared ledger, row for row with its run logs', { timeout: 120_000 }, async t => {
-  const at = place(t), { sent, options } = stubs(at);
-  const runs = await batchCommand(live('L1', 'dev-01', '6'), options);
+  const at = place(t), { sent, options } = stubs(at), printed = [];
+  const runs = await batchCommand(live('L1', 'dev-01', '6'), { ...options, log: line => printed.push(line) });
   assert.deepEqual(runs.map(r => r.ran), [true]);
   assert.equal(sent.catalog, 1);
   assert.ok(sent.chat > 0);
@@ -83,10 +85,59 @@ test('a live batch reserves and settles every send in the shared ledger, row for
   assert.deepEqual(sends, lines.sort((a, b) => a.attempt - b.attempt));
   assert.ok(sends.every(r => r.reserved > 0 && r.accounted > 0), 'priced at the real card, not at zero');
   assert.ok(readFileSync(join(at.dir, 'L1', `${runIdOf('L1', 'dev-01')}.jsonl`), 'utf8').indexOf(KEY) === -1, 'the key is never logged');
+  const settled = sends.reduce((sum, r) => sum + r.accounted, 0);
+  assert.ok(printed.some(l => l.startsWith(runIdOf('L1', 'dev-01')) && l.endsWith(`$${(settled / 1e6).toFixed(6)} settled`)), 'the run prints its settled cost');
+  assert.ok(printed.some(l => l.startsWith(`replay ${runIdOf('L1', 'dev-01')}.jsonl: reproduced `)), 'the closing check replays the log');
+  assert.ok(printed.includes(`reconciled ${lines.length} send attempts in 1 logs with ${sends.length} ledger rows: 0 mismatched, 0 held`));
   const after = await batchCommand(live('L1', 'dev-01', '6', '--estimate'), { ...options, env: {} });
   assert.deepEqual([after.closed, after.to_run, after.most_this_start_micros], [1, 0, 0], 'a closed run is not counted again');
   const moved = await batchCommand(live('L1', 'dev-01,dev-02', '6', '--estimate'), { ...options, env: {} });
   assert.match(moved.refused, /^batch_pin_changed/, '--estimate says a start with another case list would be refused');
+});
+
+test('a stub-DeepSeek batch\'s logs replay reproduced, byte for byte, with nothing sent', { timeout: 120_000 }, async t => {
+  const at = place(t), { sent, options } = stubs(at);
+  await batchCommand(live('L4', 'dev-01,dev-07', '6'), options);
+  const folder = join(at.dir, 'L4'), before = { ...sent }, files = readdirSync(folder).filter(f => f.endsWith('.jsonl') && !f.endsWith('.sim.jsonl'));
+  assert.equal(files.length, 2);
+  for (const file of files) {
+    const bytes = readFileSync(join(folder, file));
+    const result = await checkLog(join(folder, file));
+    assert.equal(result.status, 'reproduced', file);
+    assert.equal(result.head, verifyChain(bytes.toString('utf8')).head, 'the replay rebuilt the same chain');
+    assert.ok(readFileSync(join(folder, file)).equals(bytes), 'the log is untouched');
+  }
+  assert.deepEqual(sent, before, 'a replay sends nothing, not even the catalog check');
+});
+
+test('a ledger row changed after the batch fails the closing check, naming the row, and writes nothing', { timeout: 120_000 }, async t => {
+  const at = place(t), { options } = stubs(at), id = runIdOf('L5', 'dev-01');
+  await batchCommand(live('L5', 'dev-01', '6'), options);
+  const folder = join(at.dir, 'L5'), files = () => readdirSync(folder, { recursive: true }).sort()
+    .map(f => [f, statSync(join(folder, f)).isFile() ? readFileSync(join(folder, f), 'utf8') : 'folder']);
+  const db = new DatabaseSync(at.ledgerPath);
+  try { db.prepare('UPDATE sends SET accounted = accounted + 1 WHERE run = ? AND attempt = 21').run(id); } finally { db.close(); }
+  const kept = files(), ledger = rowsOf(at.ledgerPath);
+  await assert.rejects(batchCommand(live('L5', 'dev-01', '6'), options), error => {
+    assert.match(error.message, /^closing_check_failed: 1 found$/);
+    assert.match(error.detail, new RegExp(`^ledger ${id} ledger attempt 21 \\(send 2, attempt 1\\): ledger reserved \\d+, settled \\d+; log seq \\d+ reserved \\d+, settled \\d+$`));
+    return true;
+  });
+  assert.deepEqual(files(), kept, 'the second start ran nothing and wrote nothing');
+  assert.deepEqual(rowsOf(at.ledgerPath), ledger, 'nor did it touch the ledger');
+});
+
+test('a log that no longer replays, its chain still whole, fails the closing check', { timeout: 120_000 }, async t => {
+  const at = place(t), { options } = stubs(at), id = runIdOf('L6', 'dev-01');
+  await batchCommand(live('L6', 'dev-01', '6'), options);
+  const path = join(at.dir, 'L6', `${id}.jsonl`), events = verifyChain(readFileSync(path, 'utf8')).events;
+  events.find(e => e.type === 'send_intent').request_sha256 = ZERO;
+  let prev = ZERO;
+  writeFileSync(path, events.map((event, seq) => { const line = canonicalJson({ ...event, seq, prev }); prev = sha256(line); return `${line}\n`; }).join(''));
+  await assert.rejects(batchCommand(live('L6', 'dev-01', '6'), options), error => {
+    assert.match(error.detail, new RegExp(`^replay ${id}\\.jsonl: replay_mismatch: ${id} turn 1 seq 1 send_intent\\.request_sha256`));
+    return true;
+  });
 });
 
 // Like the ceiling rule, the cap counts a run in flight twice, by what it already holds and by its $0.50, so it fails
@@ -111,6 +162,12 @@ test('a restart after a kill counts what the killed attempt still holds, reserve
   assert.equal(rowsOf(at.ledgerPath).runs.length, 1, 'the restart was not claimed');
   const admitted = await batchCommand(live('L3', 'dev-01', '1.2'), { ...options, log: line => lines.push(line) });
   assert.equal(admitted[0].ran, true);
+  assert.ok(lines.includes(`held ${first} ledger attempt 11 (send 1, attempt 1): 700000 reserved, held with no log line (killed before the attempt was logged)`),
+    'the killed attempt\'s reservation is listed as held, not a mismatch');
+  const restartSettled = rowsOf(at.ledgerPath).sends.filter(r => r.run === restartId(first)).reduce((sum, r) => sum + r.accounted, 0);
+  assert.ok(restartSettled > 0);
+  assert.ok(lines.some(l => l.startsWith(first) && l.endsWith(`$${(restartSettled / 1e6).toFixed(6)} settled, $0.700000 held`)),
+    'the run line counts the restart\'s settled cost and the first attempt\'s held reservation');
   assert.ok(lines.includes(`no header ${first}: killed before its first line was whole; restarted from zeros`), 'the torn first log is reported');
   assert.match(lines.at(-1), /^batch cap \$1\.200000 this start/, 'the report reaches the ledger summary');
   assert.notEqual(admitted[0].status, 'not_admitted', '$0.70 + $0.50 fits $1.20');

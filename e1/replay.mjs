@@ -53,7 +53,8 @@ export async function replayRecording({ events, bytes }, { world, key, rebuild, 
   try {
     const clock = openCaseClock({ world, now: key.now });
     sim = openSimulator({ world, clock: clock.now, journal: join(dir, 'replay.sim.jsonl'), rebuild });
-    budget = new OrderBudget(':memory:', 0);
+    // A replay sends nothing, so its own ledger takes any amount: a priced card's reservations are rebuilt, not spent.
+    budget = new OrderBudget(':memory:', Number.MAX_SAFE_INTEGER);
     budget.claim(header.run_id, card.provider);
     writer = createRunLog(path, header);
     let turn = 0;
