@@ -42,3 +42,13 @@ test("the public build has no database and turns the gate on", async () => {
   assert.equal(publicReplayConfig.r2_buckets, undefined);
   assert.equal(publicReplayConfig.main, "./worker/index.ts");
 });
+
+// Ticket 30b: /e1 is static files in public/e1/, which Cloudflare's asset layer serves before the Worker runs. The gate
+// gains no route: a miss under /e1/ is the gate's 404 and a write its 405, and no setting sends assets to the Worker first.
+test("the /e1 pages are assets: the gate answers only their misses and writes", async () => {
+  assert.equal(gate("/e1/missing")?.status, 404);
+  assert.equal(gate("/e1/", { method: "POST" }).status, 405);
+  const { publicReplayConfig } = await import("../vite.config.ts");
+  assert.equal(publicReplayConfig.assets, undefined);
+  assert.doesNotMatch(JSON.stringify(publicReplayConfig), /run_worker_first/);
+});

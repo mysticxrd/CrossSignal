@@ -62,11 +62,11 @@ function grade({ grade: g }) {
 const end = ({ closed: c }) => c ? `<section><h2>End</h2><p>${h(c.status.replaceAll('_', ' '))} after ${h(c.turns ?? '?')} turns and ${h(c.calls ?? '?')} counted calls · ${c.spent_micros === null ? 'spend not recorded' : `${h(usd(c.spent_micros))} spent`}.</p>${c.error ? `<p class="broken">Error: ${h(c.error)}</p>` : ''}</section>`
   : '<section><h2>End</h2><p class="broken">The log was never closed.</p></section>';
 
-// The page for one run view.
-export function runHtml(view) {
+// The page for one run view; `nav`, trusted markup from the site generator (e1/site.mjs), goes under the title.
+export function runHtml(view, { nav = '' } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CrossSignal replay · ${h(view.run.run_id)}</title><style>${CSS}${RUN_CSS}</style></head><body><main>
-<h1>CrossSignal · replay of run ${h(view.run.run_id)}</h1>${strip(view)}${header(view)}
+<h1>CrossSignal · replay of run ${h(view.run.run_id)}</h1>${nav}${strip(view)}${header(view)}
 ${view.turns.map(turn).join('\n')}
 ${proposal(view)}${execution({ execution: view.execution, cursor: 0, last: 0 })}${guards(view)}${stamp(view.stamp)}${grade(view)}${end(view)}
 </main></body></html>`;

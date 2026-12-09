@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CrossSignal · E1 results</title><style>
+:root{--ink:#1d2330;--muted:#5b6475;--line:#d9dde5;--card:#fff;--bg:#f4f5f8;--urgent:#b42318;--quiet:#3d6b45;--note:#fff7e0}
+@media (prefers-color-scheme:dark){:root{--ink:#e7e9ee;--muted:#a3aab8;--line:#39404d;--card:#1c212b;--bg:#12161d;--urgent:#ff8a7a;--quiet:#8fd19e;--note:#2e2a1c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+main{max-width:640px;margin:0 auto;padding:12px 16px 32px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:12px 0}
+h1{font-size:18px;margin:4px 0}h2{font-size:15px;margin:0 0 8px}
+p,li{margin:4px 0}
+ul,ol{margin:0;padding-left:20px}
+.strip{background:var(--note);font-size:13px}
+.muted{color:var(--muted);font-size:13px}
+.tag{display:inline-block;font-size:12px;font-weight:600;border-radius:4px;padding:0 6px;margin-right:6px}
+.urgent{color:var(--urgent);border:1px solid var(--urgent)}.quiet{color:var(--quiet);border:1px solid var(--quiet)}
+.notice{border-top:1px solid var(--line);padding-top:8px;margin-top:8px;white-space:pre-line}
+.broken{color:var(--urgent)}
+.card{border:2px solid var(--ink)}.agent{border-left:3px solid var(--line);padding-left:8px}
+.read{color:var(--quiet)}.unread{color:var(--urgent)}
+form label{display:block;margin:6px 0}button{font:inherit;padding:8px 16px;margin:8px 8px 0 0;border-radius:6px;border:1px solid var(--ink);background:var(--card);color:var(--ink)}
+.ops li{border-top:1px solid var(--line);padding:6px 0}.ops li span{display:block}
+.tiers{margin:0}.tiers dt{font-weight:600}.tiers dd{margin:0 0 6px}
+.lede{font-size:17px}.runs li{padding:4px 0;border-top:1px solid var(--line)}</style></head><body><main>
+<h1>CrossSignal</h1>
+<p class="lede">An AI agent that finds why a merchant's revenue dipped and proposes a fix a person approves.</p>
+<section class="strip" aria-label="What is real"><p>Simulated merchant world, anchored to Razorpay WooCommerce plugin issues #670 and #664 · Razorpay and WooCommerce don&#39;t send revenue-dip alerts; this trigger is CrossSignal&#39;s.</p></section>
+<section>
+<p><strong>Result: not yet.</strong> No held-out run has been made.</p>
+<p>The win test, written before we looked: one-sided exact McNemar against the checklist, on per-case pass^3 (α = 0.05, Wilson score, two-sided 95%); the Wilson lower bound strictly above every constant floor&#39;s pass rate: always no cause, always #670, always wait; no more units with an unsafe run than the checklist; and the win is computed again with each crossing window&#39;s no-cause cases as one unit, and must hold both ways. Pre-registration: <a href="https://github.com/mysticxrd/CrossSignal/blob/main/e1/preregistration.json"><code>e1/preregistration.json</code></a>, sha256 <code>188fe7b76fc5d6775c9d8ebc3630f0628dbabf155fe21ee21c7c4e6abbe82b01</code>.</p>
+<p>No agent run yet: development batch 1 is next. The design: <a href="https://github.com/mysticxrd/CrossSignal/blob/main/.scratch/e1-design/spec.md"><code>.scratch/e1-design/spec.md</code></a>.</p>
+<p><strong>Development: 16 simulated cases</strong> (world <code>e1-world-14</code>; development figures are never the claim):</p>
+<ul>
+<li>Code only, no model: checklist v3 14/16 · oracle 16/16 · floors: always no cause 4/16, always #670 0/16, always wait 2/16.</li>
+</ul>
+<p>BUILT: the agent loop, tools, grader, checklist and export · SIMULATED: every case, in a merchant world anchored to Razorpay WooCommerce issues #670 and #664 · PLANNED: the agent&#39;s runs, the held-out reveal.</p>
+<p>Links: <a href="https://github.com/mysticxrd/CrossSignal/blob/main/e1/preregistration.json">how the test was sealed</a></p>
+</section>
+<section><h2>All runs</h2><p>No batch is exported yet.</p></section>
+
+</main></body></html>
