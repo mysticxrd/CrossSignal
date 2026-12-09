@@ -2,7 +2,7 @@
 // the process: the catalog and every send are answered by stubs, the sends in DeepSeek's shape with the checklist's
 // turns (e1/code-provider.mjs given the DeepSeek card), so the ledger is charged at the real price card.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -100,15 +100,19 @@ test('a cap of $1.10 admits two runs at once and leaves the third not admitted',
 });
 
 test('a restart after a kill counts what the killed attempt still holds, reserved and unsettled', { timeout: 120_000 }, async t => {
-  const at = place(t), { options } = stubs(at), first = runIdOf('L3', 'dev-01');
+  const at = place(t), { options } = stubs(at), first = runIdOf('L3', 'dev-01'), lines = [];
   // A kill after the first attempt's claim and reservation, before its log had a whole line: $0.70 still held.
   const budget = new OrderBudget(at.ledgerPath, CEILING);
   try { budget.claim(first, 'nebius'); budget.reserve(first, ledgerAttempt(1, 1), 700_000); } finally { budget.close(); }
+  mkdirSync(join(at.dir, 'L3'), { recursive: true });
+  writeFileSync(join(at.dir, 'L3', `${first}.jsonl`), '{"seq":1,"type":"hea');
   const refused = await batchCommand(live('L3', 'dev-01', '1.1'), options);
   assert.deepEqual(refused.map(r => [r.ran, r.status]), [[true, 'not_admitted']], '$0.70 held + $0.50 needed passes $1.10');
   assert.equal(rowsOf(at.ledgerPath).runs.length, 1, 'the restart was not claimed');
-  const admitted = await batchCommand(live('L3', 'dev-01', '1.2'), options);
+  const admitted = await batchCommand(live('L3', 'dev-01', '1.2'), { ...options, log: line => lines.push(line) });
   assert.equal(admitted[0].ran, true);
+  assert.ok(lines.includes(`no header ${first}: killed before its first line was whole; restarted from zeros`), 'the torn first log is reported');
+  assert.match(lines.at(-1), /^batch cap \$1\.200000 this start/, 'the report reaches the ledger summary');
   assert.notEqual(admitted[0].status, 'not_admitted', '$0.70 + $0.50 fits $1.20');
   assert.deepEqual(rowsOf(at.ledgerPath).runs.map(r => r.id).sort(), [first, restartId(first)].sort());
 });

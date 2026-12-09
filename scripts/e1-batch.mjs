@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
-import { NAME, harnessVersion, runBatch, surveyBatch } from '../e1/batch.mjs';
+import { NAME, harnessVersion, readLog, runBatch, surveyBatch } from '../e1/batch.mjs';
 import { canonicalJson } from '../e1/canonical.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { CODE_KEY, codeCard, codeProvider } from '../e1/code-provider.mjs';
@@ -34,7 +34,7 @@ import { loadPriceCard } from '../e1/price-card.mjs';
 import { AGENT_PROMPT, PROMPT_VERSION } from '../e1/prompt.mjs';
 import { checkCatalog, validKey } from '../e1/provider.mjs';
 import { restartId } from '../e1/run.mjs';
-import { VOID_STATUSES, verifyChain } from '../e1/run-log.mjs';
+import { VOID_STATUSES } from '../e1/run-log.mjs';
 import { OrderBudget, spendCeilingMicros } from '../order-recovery/budget.mjs';
 import { keysPath } from './run-e1-world-report.mjs';
 import { methods } from './verify-e1.mjs';
@@ -133,10 +133,16 @@ function report(runs, folder, log) {
   log(`${runs.filter(r => r.ran).length} ran, ${runs.filter(r => !r.ran).length} already closed; logs in ${folder}`);
 }
 
-// Each void or crashed run log, with the error the loop closed it on and every send attempt that carries one.
+// Each void or crashed run log, with the error the loop closed it on and every send attempt that carries one. A log
+// killed before its header had a whole line holds nothing to print: a first attempt was restarted from zeros, a
+// restart leaves its case not scored (e1/batch.mjs standing).
 function voids(folder, log) {
   for (const file of logFiles(folder)) {
-    const events = verifyChain(readFileSync(join(folder, file), 'utf8')).events, last = events.at(-1);
+    const id = file.slice(0, -'.jsonl'.length), events = readLog(folder, id).events ?? [], last = events.at(-1);
+    if (!last) {
+      log(`no header ${id}: killed before its first line was whole; ${id.endsWith(restartId('')) ? 'its case is not scored' : 'restarted from zeros'}`);
+      continue;
+    }
     if (!VOID_STATUSES.has(last.status) && last.status !== 'crashed') continue;
     log(`${last.status} ${events[0].run_id}: ${last.error ?? 'no error recorded'}${last.send ? ` (send intent at seq ${last.send})` : ''}`);
     for (const a of events.filter(e => e.type === 'send_attempt' && e.error)) log(`  attempt ${a.attempt}, HTTP ${a.http_status}: ${a.error}`);
