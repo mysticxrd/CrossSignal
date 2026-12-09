@@ -14,7 +14,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 export function committedInputs(at = root) {
   const read = path => readFileSync(join(at, path), 'utf8');
   const hashLine = read('e1/preregistration.sha256');
-  const results = readdirSync(join(at, 'reports/e1')).filter(f => /^results-[\w-]+\.json$/.test(f)).sort()
+  const results = readdirSync(join(at, 'reports/e1')).filter(f => /^results-[\w.-]+\.json$/.test(f)).sort()
     .map(f => JSON.parse(read(`reports/e1/${f}`)));
   return {
     prereg: JSON.parse(read('e1/preregistration.json')),

@@ -6,7 +6,7 @@
 //   --add    publish masked logs from outputs/e1-export/<batch>/ (the owner's step), then write the pages
 //   --check  generate in memory and fail on any extra, missing or different file; `npm run lint` runs it
 // A refusal writes nothing: every log and page is checked before the first file is written.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -27,7 +27,9 @@ function published(site) {
     if (!entry.isDirectory()) throw new Error(`public/e1/${entry.name} is neither a generated page nor a batch folder`);
     logs.set(entry.name, new Map());
     for (const name of readdirSync(join(site, entry.name))) {
-      const path = join(site, entry.name, name), text = readFileSync(path, 'utf8');
+      const path = join(site, entry.name, name);
+      if (!statSync(path).isFile()) throw new Error(`public/e1/${entry.name}/${name} is neither a generated page nor a published log`);
+      const text = readFileSync(path, 'utf8');
       if (name.endsWith('.html')) pages.set(`${entry.name}/${name}`, text);
       else if (name.endsWith('.jsonl')) logs.get(entry.name).set(name.slice(0, -'.jsonl'.length), text);
       else throw new Error(`public/e1/${entry.name}/${name} is neither a generated page nor a published log`);
@@ -44,8 +46,9 @@ function batchesAt(root, logs) {
     return { batch, manifest: readFileSync(join(reports, name), 'utf8'), proof: existsSync(proof) ? readFileSync(proof) : null,
       results: existsSync(results) ? JSON.parse(readFileSync(results, 'utf8')) : null, logs: logs.get(batch) ?? new Map() };
   });
-  for (const batch of logs.keys()) {
-    if (!batches.some(b => b.batch === batch)) throw new Error(`public/e1/${batch}/ has no manifest reports/e1/runlogs-${batch}.json`);
+  // A folder of pages only (a batch withdrawn) is no batch: its pages are stale and a write removes them.
+  for (const [batch, runs] of logs) {
+    if (runs.size && !batches.some(b => b.batch === batch)) throw new Error(`public/e1/${batch}/ has no manifest reports/e1/runlogs-${batch}.json`);
   }
   return batches;
 }

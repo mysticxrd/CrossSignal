@@ -31,10 +31,10 @@ function stampOf(proof) {
 }
 
 // A published log bound to its batch's manifest, or a refusal naming the file and the reason, never a value.
-function checkLog(batch, entries, runId, text) {
+function checkLog(batch, entries, runId, text, maxBytes) {
   const where = `public/e1/${batch}/${runId}.jsonl`;
   if (!PLAIN.test(runId)) refuse(`${where}: the run id is not a plain name`);
-  if (Buffer.byteLength(text) > MAX_BYTES) refuse(`${where} is over the 25 MiB asset limit`);
+  if (Buffer.byteLength(text) > maxBytes) refuse(`${where} is over the 25 MiB asset limit`);
   const chain = verifyChain(text);
   if (!chain.ok) refuse(`${where} breaks its hash chain at seq ${chain.error.seq}: ${chain.error.reason}`);
   const entry = entries.find(r => r.run_id === runId);
@@ -61,7 +61,7 @@ function blockHtml(markdown) {
   return out.join('\n');
 }
 
-const yes = (value, scored = true) => !scored || value === null || value === undefined ? 'not graded' : value ? 'yes' : 'no';
+const yes = (value, scored) => !scored ? 'not graded' : value === null || value === undefined ? 'not recorded' : value ? 'yes' : 'no';
 // One run's line: its figures from the results file when the batch has one, else the manifest's status only.
 function runLine(batch, run, published) {
   const id = published ? `<a href="${h(batch)}/${h(run.run_id)}">${h(run.run_id)}</a>` : h(run.run_id);
@@ -74,11 +74,13 @@ function runLine(batch, run, published) {
 }
 
 function batchSection({ batch, manifest, proof, results, logs }) {
-  const runs = results ? [...results.runs, ...results.superseded.map(r => ({ ...r, superseded: true }))] : manifest.runs;
+  // A planned run whose every log was void or crashed keeps a placeholder row (e1/results.mjs); its logs are listed instead.
+  const superseded = results?.superseded.map(r => ({ ...r, superseded: true })) ?? [];
+  const runs = results ? [...results.runs.filter(r => r.head !== null || !superseded.some(s => s.run_id === r.run_id)), ...superseded] : manifest.runs;
   const file = name => `<a href="${REPO}reports/e1/${h(name)}">${h(name)}</a>`;
   return `<section><h2>Batch ${h(batch)}</h2>
 <p>Manifest ${file(`runlogs-${batch}.json`)} · proof ${proof ? file(`runlogs-${batch}.json.ots`) : 'none'} · ${h(stampOf(proof))}</p>
-<p>${results ? `Results ${file(`results-${batch}.json`)}, graded by code (grader ${h(String(results.grader_version).slice(0, 12))})` : 'No results file yet.'}</p>
+<p>${results ? `Results ${file(`results-${batch}.json`)}, ${results.grader_version ? `graded by code (grader ${h(results.grader_version.slice(0, 12))})` : 'no run graded yet'}` : 'No results file yet.'}</p>
 <ul class="runs">
 ${runs.map(run => runLine(batch, run, logs.has(run.run_id))).join('\n')}
 </ul></section>`;
@@ -103,8 +105,9 @@ ${batches.map(batchSection).join('\n')}
 
 // The site's pages as a Map from a path under public/e1/ to its text. `block` is the result block's inputs
 // (scripts/e1-result-block.mjs committedInputs); each batch is { batch, manifest: its text, proof: its .ots bytes or
-// null, results: the parsed results file or null, logs: Map run id → published masked log text }.
-export function siteFiles({ block, batches }) {
+// null, results: the parsed results file or null, logs: Map run id → published masked log text }. `maxBytes`, the
+// asset limit, is lowered only by tests.
+export function siteFiles({ block, batches }, { maxBytes = MAX_BYTES } = {}) {
   const pages = new Map(), seen = [];
   for (const b of [...batches].sort((x, y) => (x.batch < y.batch ? -1 : 1))) {
     if (!PLAIN.test(b.batch)) refuse(`batch ${JSON.stringify(b.batch)} is not a plain name`);
@@ -112,10 +115,16 @@ export function siteFiles({ block, batches }) {
     if (manifest.batch !== b.batch) refuse(`reports/e1/runlogs-${b.batch}.json is batch ${manifest.batch}'s`);
     if (b.proof && !parseOts(b.proof).digest.equals(digestOf(Buffer.from(b.manifest))))
       refuse(`reports/e1/runlogs-${b.batch}.json changed after it was stamped; restore it with git, never re-stamp a manifest`);
+    // The results file must grade this batch's exported logs: every head it names is one the manifest names.
+    const heads = new Set(manifest.runs.map(r => r.original.head));
+    if (b.results && (b.results.batch !== b.batch || ![...b.results.runs, ...b.results.superseded].every(r => r.head === null || heads.has(r.head))))
+      refuse(`reports/e1/results-${b.batch}.json grades other logs than runlogs-${b.batch}.json names`);
     for (const [runId, text] of [...b.logs].sort(([x], [y]) => (x < y ? -1 : 1))) {
-      const events = checkLog(b.batch, manifest.runs, runId, text);
-      pages.set(`${b.batch}/${runId}.html`, runHtml(runView(events, { results: b.results }), {
-        nav: `<p><a href="../">All runs</a> · <a href="${h(runId)}.jsonl">the masked log</a></p>` }));
+      const events = checkLog(b.batch, manifest.runs, runId, text, maxBytes);
+      const page = runHtml(runView(events, { results: b.results }), {
+        nav: `<p><a href="../">All runs</a> · <a href="${h(runId)}.jsonl">the masked log</a></p>` });
+      if (Buffer.byteLength(page) > maxBytes) refuse(`public/e1/${b.batch}/${runId}.html would be over the 25 MiB asset limit`);
+      pages.set(`${b.batch}/${runId}.html`, page);
     }
     seen.push({ ...b, manifest });
   }

@@ -12,10 +12,11 @@ import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { newProof, sha256, writeOts } from '../db/ots.mjs';
 import { exportBatch } from '../e1/export.mjs';
 import { batchResults, renderResults } from '../e1/results.mjs';
-import { MAX_BYTES } from '../e1/site.mjs';
+import { MAX_BYTES, siteFiles } from '../e1/site.mjs';
 import { runView } from '../e1/view-run.mjs';
 import { runHtml } from '../e1/view-run-html.mjs';
 import { verifyChain } from '../e1/run-log.mjs';
+import { committedInputs } from '../scripts/e1-result-block.mjs';
 import { main } from '../scripts/e1-site.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
 
@@ -90,7 +91,8 @@ test('a log not bound to its stamped manifest refuses the whole site and writes 
     ['a broken chain', root => writeFileSync(source(root), readFileSync(source(root), 'utf8').replace('"seq":3', '"seq":4')), /breaks its hash chain at seq 3/],
     ['another sha256', restamp(m => { m.runs[0].masked.sha256 = '0'.repeat(64); }), /is not the bytes its manifest names/],
     ['another head', restamp(m => { m.runs[0].masked.head = '0'.repeat(64); }), /does not end at the head its manifest names/],
-    ['an unlisted run', restamp(m => { m.runs = m.runs.filter(r => r !== m.runs[0]); }), /is not in batch fixture's manifest/],
+    // The results file graded the run the manifest no longer lists, so it goes too: the log's own refusal is the one shown.
+    ['an unlisted run', root => { restamp(m => { m.runs = m.runs.filter(r => r !== m.runs[0]); })(root); rmSync(join(root, 'reports/e1/results-fixture.json')); }, /is not in batch fixture's manifest/],
     ['a manifest changed after its proof', root => writeFileSync(join(root, 'reports/e1/runlogs-fixture.json'),
       exported.manifest.replace(entry.status, 'no_action')), /changed after it was stamped/],
     ['a file over 25 MiB', root => writeFileSync(source(root), Buffer.alloc(MAX_BYTES + 1, 'a')), /over the 25 MiB asset limit/],
@@ -136,6 +138,54 @@ test('--check fails on an edited page, a stale page and an extra page; a write r
   writeFileSync(join(root, 'public/e1/notes.txt'), '');
   assert.throws(() => main([], { root }), /public\/e1\/notes.txt is neither a generated page nor a batch folder/);
   assert.equal(existsSync(join(root, 'public/e1/fixture', `${first}.html`)), false);
+});
+
+test('the index reads the results file as e1/results.mjs writes it, and refuses one for other logs', t => {
+  const root = checkout(t), graded = join(root, 'reports/e1/results-fixture.json'), file = JSON.parse(results);
+  const write = edit => { const f = structuredClone(file); edit(f); writeFileSync(graded, `${JSON.stringify(f, null, 2)}\n`); };
+  // A run whose only log crashed: a placeholder row and the superseded log under one id are one line, the log's.
+  write(f => {
+    const [, row] = f.runs;
+    f.superseded.push({ run_id: row.run_id, case_id: row.case_id, head: row.head, status: 'crashed', spent_micros: 7 });
+    Object.assign(row, { head: null, status: 'no_counting_log', scored: false, pass: null, thin: null, coverage: null });
+    f.runs[0].thin = null;
+  });
+  main([], { root });
+  const index = page(root, 'index.html');
+  assert.equal(index.split(`<li>${second}`).length, 2, 'the run is listed once');
+  assert.match(index, new RegExp(`<li>${second} · dev-05 · crashed · void or crashed: not graded, its spend counts · \\$0\\.0000 · not published</li>`));
+  assert.match(index, new RegExp(`<li>${first} · .* · pass yes · thin not recorded ·`));
+  write(f => { f.grader_version = null; });
+  main([], { root });
+  assert.match(page(root, 'index.html'), /results-fixture.json<\/a>, no run graded yet<\/p>/);
+  const pages = () => snapshot(root).filter(line => line.startsWith('public')), before = pages();
+  for (const edit of [f => { f.batch = 'other'; }, f => { f.runs[0].head = '0'.repeat(64); }, f => { f.superseded.push({ ...f.runs[0], head: '1'.repeat(64) }); }]) {
+    write(edit);
+    assert.throws(() => main([], { root }), /results-fixture.json grades other logs than runlogs-fixture.json names/);
+  }
+  assert.deepEqual(pages(), before, 'no page written');
+  // A results file whose batch name holds a dot reaches the result block too.
+  writeFileSync(join(root, 'reports/e1/results-dev.1.json'), results);
+  assert.equal(committedInputs(root).results.length, 2);
+});
+
+test('a replay page over the asset limit is refused, though its log is under it', () => {
+  const log = exported.files.find(f => f.name === `${second}.jsonl`).text;
+  const inputs = { block: committedInputs(repo), batches: [{ batch: 'fixture', manifest: exported.manifest, proof: null, results: null, logs: new Map([[second, log]]) }] };
+  const size = Buffer.byteLength(siteFiles(inputs).get(`fixture/${second}.html`));
+  assert.ok(size > Buffer.byteLength(log), 'the page is bigger than its log');
+  assert.throws(() => siteFiles(inputs, { maxBytes: Buffer.byteLength(log) }), /fixture\/.*\.html would be over the 25 MiB asset limit/);
+});
+
+test('a withdrawn batch\'s pages are removed; a folder inside a batch folder is refused', t => {
+  const root = checkout(t);
+  main([], { root });
+  mkdirSync(join(root, 'public/e1/old'), { recursive: true });
+  writeFileSync(join(root, 'public/e1/old/x.html'), 'old');
+  assert.throws(() => main(['--check'], { root }), /public\/e1\/old\/x.html is not a page/);
+  assert.deepEqual(main([], { root }), ['public/e1/old/x.html: removed']);
+  mkdirSync(join(root, 'public/e1/old/sub'));
+  assert.throws(() => main([], { root }), /public\/e1\/old\/sub is neither a generated page nor a published log/);
 });
 
 test('text from the results file is escaped on the index', t => {
