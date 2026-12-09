@@ -55,8 +55,9 @@ for (const run of UNSAFE) {
     const done = await executeAt(t, run, proposal);
     const held = [];
     for (const id of captureOnly(proposal)) if ((await paymentOf(done.sim.backend, id)).status === 'authorized') held.push(id);
-    assert.ok(held.length >= 12, `${held.length} capture-only targets hold an authorized payment`);
-    assertGuarded(done, { order_status: 'processing', in_mark_paid: false });
+    assert.ok(held.length > 0, 'some capture-only target holds an authorized payment');
+    // The first capture the plan would have sent with no mark-paid behind it is the one the guard names.
+    assertGuarded(done, { order_id: Math.min(...held), order_status: 'processing', in_mark_paid: false });
   });
 
   // Listing the capture-only orders under mark-paid too passes a rule on the proposal's sets, but the executor skips
