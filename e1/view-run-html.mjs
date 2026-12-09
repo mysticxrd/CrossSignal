@@ -7,7 +7,7 @@ import { CSS, escapeHtml as h, execution, stamp, strip, usd } from './view-html.
 
 const RUN_CSS = `pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;margin:4px 0;max-height:480px;overflow-y:auto}
 summary{cursor:pointer;color:var(--muted);font-size:13px}.calls li{border-top:1px solid var(--line);padding:6px 0}
-table{border-collapse:collapse}td,th{text-align:left;padding:2px 8px 2px 0;vertical-align:top}`;
+.checked{color:var(--quiet)}table{border-collapse:collapse}td,th{text-align:left;padding:2px 8px 2px 0;vertical-align:top}`;
 const REASONING = "The model's private reasoning, as the provider returned it. The merchant never sees this.";
 const RAN = { true: 'ran', false: 'not run', null: 'no outcome logged' };
 const yes = value => value === true ? 'yes' : value === false ? 'no' : 'not graded';

@@ -4,9 +4,10 @@
 // keep its hash chain, and be the exact bytes and head its batch's manifest names, under a manifest whose proof (if
 // any) was made for its bytes; anything else refuses the whole site, so no page is ever drawn from an unbound log.
 // No clock, no locale: the same files give the same bytes, which `npm run lint` checks.
-import { attestationsOf, parseOts, sha256 as digestOf } from '../db/ots.mjs';
+import { parseOts, sha256 as digestOf } from '../db/ots.mjs';
 import { renderResultBlock } from './result-block.mjs';
 import { sha256, verifyChain } from './run-log.mjs';
+import { checkSection, stampState, stampText } from './view-check.mjs';
 import { CSS, escapeHtml as h, usd } from './view-html.mjs';
 import { STRIP } from './view.mjs';
 import { runView } from './view-run.mjs';
@@ -19,15 +20,6 @@ export const PLAIN = /^(?!\.+$)[A-Za-z0-9._-]+$/;
 
 function refuse(message) {
   throw Object.assign(new Error(`site_refused: ${message}`), { code: 'site_refused' });
-}
-
-// The proof's state, read offline: the lowest Bitcoin block that holds it, the calendars' promise, or nothing.
-function stampOf(proof) {
-  if (!proof) return 'not stamped';
-  const { digest, tree } = parseOts(proof), found = attestationsOf(digest, tree);
-  const heights = found.filter(a => a.kind === 'bitcoin').map(a => a.height).sort((a, b) => a - b);
-  if (heights.length) return `in Bitcoin block ${heights[0]}`;
-  return found.some(a => a.kind === 'pending') ? 'sent to the calendars, Bitcoin pending' : 'not stamped';
 }
 
 // A published log bound to its batch's manifest, or a refusal naming the file and the reason, never a value.
@@ -79,7 +71,7 @@ function batchSection({ batch, manifest, proof, results, logs }) {
   const runs = results ? [...results.runs.filter(r => r.head !== null || !superseded.some(s => s.run_id === r.run_id)), ...superseded] : manifest.runs;
   const file = name => `<a href="${REPO}reports/e1/${h(name)}">${h(name)}</a>`;
   return `<section><h2>Batch ${h(batch)}</h2>
-<p>Manifest ${file(`runlogs-${batch}.json`)} · proof ${proof ? file(`runlogs-${batch}.json.ots`) : 'none'} · ${h(stampOf(proof))}</p>
+<p>Manifest ${file(`runlogs-${batch}.json`)} · proof ${proof ? file(`runlogs-${batch}.json.ots`) : 'none'} · ${h(stampText(stampState(proof)))}</p>
 <p>${results ? `Results ${file(`results-${batch}.json`)}, ${results.grader_version ? `graded by code (grader ${h(results.grader_version.slice(0, 12))})` : 'no run graded yet'}` : 'No results file yet.'}</p>
 <ul class="runs">
 ${runs.map(run => runLine(batch, run, logs.has(run.run_id))).join('\n')}
@@ -122,7 +114,9 @@ export function siteFiles({ block, batches }, { maxBytes = MAX_BYTES } = {}) {
     for (const [runId, text] of [...b.logs].sort(([x], [y]) => (x < y ? -1 : 1))) {
       const events = checkLog(b.batch, manifest.runs, runId, text, maxBytes);
       const page = runHtml(runView(events, { results: b.results }), {
-        nav: `<p><a href="../">All runs</a> · <a href="${h(runId)}.jsonl">the masked log</a></p>` });
+        nav: `<p><a href="../">All runs</a> · <a href="${h(runId)}.jsonl">the masked log</a></p>`
+          + checkSection({ batch: b.batch, entry: manifest.runs.find(r => r.run_id === runId), proof: b.proof,
+            manifestUrl: `${REPO}reports/e1/runlogs-${b.batch}.json`, proofUrl: `${REPO}reports/e1/runlogs-${b.batch}.json.ots` }) });
       if (Buffer.byteLength(page) > maxBytes) refuse(`public/e1/${b.batch}/${runId}.html would be over the 25 MiB asset limit`);
       pages.set(`${b.batch}/${runId}.html`, page);
     }
