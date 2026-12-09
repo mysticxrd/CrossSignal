@@ -6,9 +6,9 @@
 
 **Blocked by:** 33a: The agent's prompt, rung 0
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A stub-fetch live batch writes ledger rows equal to its logs' `send_attempt` lines.
-- [ ] A cap of 2 x $0.50 admits 2 runs and leaves the third `not_admitted`; a restart after a kill counts the spend already logged.
-- [ ] A missing key and a catalog mismatch each refuse with nothing claimed; `--estimate` sends nothing.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] A stub-fetch live batch writes ledger rows equal to its logs' `send_attempt` lines.
+- [x] A cap of 2 x $0.50 admits 2 runs and leaves the third `not_admitted`; a restart after a kill counts the spend already logged.
+- [x] A missing key and a catalog mismatch each refuse with nothing claimed; `--estimate` sends nothing.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
