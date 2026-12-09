@@ -4,7 +4,7 @@
 
 **Blocked by:** 30: The `/e1` route
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Every source is listed.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] Every source is listed.
+- [x] `npm test` and `npm run lint` pass.

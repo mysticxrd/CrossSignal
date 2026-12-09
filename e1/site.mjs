@@ -89,7 +89,7 @@ function indexHtml(block, batches) {
 <section class="strip" aria-label="What is real"><p>Simulated merchant world, anchored to Razorpay WooCommerce plugin issues #670 and #664 · ${h(STRIP.trigger)}</p></section>
 <section>
 ${blockHtml(renderResultBlock(block))}
-<p>Links: <a href="${REPO}e1/preregistration.json">how the test was sealed</a></p>
+<p>Links: <a href="${REPO}e1/preregistration.json">how the test was sealed</a> · <a href="${REPO}docs/credits.md">credits</a></p>
 </section>
 <section><h2>All runs</h2><p>${batches.length ? 'Every run of every exported batch, with its replay where it is published.' : 'No batch is exported yet.'}</p></section>
 ${batches.map(batchSection).join('\n')}
