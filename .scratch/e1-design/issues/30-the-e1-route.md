@@ -8,7 +8,7 @@
 
 **Blocked by:** 28: Live lab, renderer and approval card; 29: Export mask, manifest and timestamp
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A route test.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] A route test.
+- [x] `npm test` and `npm run lint` pass.

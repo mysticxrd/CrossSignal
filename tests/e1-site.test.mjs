@@ -14,6 +14,7 @@ import { exportBatch } from '../e1/export.mjs';
 import { batchResults, renderResults } from '../e1/results.mjs';
 import { MAX_BYTES, siteFiles } from '../e1/site.mjs';
 import { runView } from '../e1/view-run.mjs';
+import { checkSection } from '../e1/view-check.mjs';
 import { runHtml } from '../e1/view-run-html.mjs';
 import { verifyChain } from '../e1/run-log.mjs';
 import { committedInputs } from '../scripts/e1-result-block.mjs';
@@ -70,12 +71,15 @@ test('the index lists every run of the batch and links exactly the published one
   const index = page(root, 'index.html');
   assert.match(index, new RegExp(`<li><a href="fixture/${first}">${first}</a> · dev-05 · repeat 1 · proposed · pass yes · thin yes · coverage \\d+/\\d+ · 1 call · \\$0\\.0000 · replay</li>`));
   assert.match(index, new RegExp(`<li>${second} · .* · not published</li>`));
-  // The replay is the 30a page of the published bytes, graded from the batch's results file, with a way back.
+  // The replay is the 30a page of the published bytes, graded from the batch's results file, with a way back and the
+  // 30c check against this batch's manifest entry and proof.
   const log = exported.files.find(f => f.name === `${first}.jsonl`).text;
   assert.equal(page(root, `fixture/${first}.jsonl`), log);
-  const replay = page(root, `fixture/${first}.html`);
+  const replay = page(root, `fixture/${first}.html`), base = 'https://raw.githubusercontent.com/mysticxrd/CrossSignal/main/reports/e1/runlogs-fixture.json';
+  const check = checkSection({ batch: 'fixture', entry: JSON.parse(exported.manifest).runs[0],
+    proof: readFileSync(join(root, 'reports/e1/runlogs-fixture.json.ots')), manifestUrl: base, proofUrl: `${base}.ots` });
   assert.equal(replay, runHtml(runView(verifyChain(log).events, { results: JSON.parse(results) }),
-    { nav: `<p><a href="../">All runs</a> · <a href="${first}.jsonl">the masked log</a></p>` }));
+    { nav: `<p><a href="../">All runs</a> · <a href="${first}.jsonl">the masked log</a></p>${check}` }));
   assert.match(replay, /Graded after the run by code \(grader [0-9a-f]{12}\)/);
 
   assert.deepEqual(main(['--check'], { root }), ['public/e1/: 2 page(s) match']);
