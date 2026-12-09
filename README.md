@@ -27,6 +27,8 @@ No agent run yet: development batch 1 is next. The design: [`.scratch/e1-design/
 BUILT: the agent loop, tools, grader, checklist and export · SIMULATED: every case, in a merchant world anchored to Razorpay WooCommerce issues #670 and #664 · PLANNED: the agent's runs, the held-out reveal.
 <!-- e1-result:end -->
 
+Every public source E1 uses, from the GA4 data and Razorpay issues #670 and #664 to the docs its tools follow, is credited in [docs/credits.md](docs/credits.md).
+
 ## What the demo shows
 
 One recorded investigation, replayed read-only: every tool call the model made, what came back, its finding and
