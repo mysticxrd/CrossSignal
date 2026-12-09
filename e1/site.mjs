@@ -14,7 +14,8 @@ import { runView } from './view-run.mjs';
 import { runHtml } from './view-run-html.mjs';
 
 export const REPO = 'https://github.com/mysticxrd/CrossSignal/blob/main/';
-// The same files' raw bytes, for the replay page's by-hand check.
+// The same files' raw bytes, for the replay page's by-hand check. They point at main, so the pages are deployed only
+// from a clean checkout at origin/main (scripts/deploy-replay.mjs refuses anything else).
 export const RAW = 'https://raw.githubusercontent.com/mysticxrd/CrossSignal/main/';
 // Cloudflare's static-asset limit for one file.
 export const MAX_BYTES = 25 * 1024 * 1024;
@@ -67,13 +68,13 @@ function runLine(batch, run, published) {
     + ` · ${published ? 'replay' : run.head === null ? 'no log' : 'not published'}</li>`;
 }
 
-function batchSection({ batch, manifest, proof, results, logs }) {
+function batchSection({ batch, manifest, proof, stamp, results, logs }) {
   // A planned run whose every log was void or crashed keeps a placeholder row (e1/results.mjs); its logs are listed instead.
   const superseded = results?.superseded.map(r => ({ ...r, superseded: true })) ?? [];
   const runs = results ? [...results.runs.filter(r => r.head !== null || !superseded.some(s => s.run_id === r.run_id)), ...superseded] : manifest.runs;
   const file = name => `<a href="${REPO}reports/e1/${h(name)}">${h(name)}</a>`;
   return `<section><h2>Batch ${h(batch)}</h2>
-<p>Manifest ${file(`runlogs-${batch}.json`)} · proof ${proof ? file(`runlogs-${batch}.json.ots`) : 'none'} · ${h(stampText(stampState(proof)))}</p>
+<p>Manifest ${file(`runlogs-${batch}.json`)} · proof ${proof ? file(`runlogs-${batch}.json.ots`) : 'none'} · ${h(stampText(stamp))}</p>
 <p>${results ? `Results ${file(`results-${batch}.json`)}, ${results.grader_version ? `graded by code (grader ${h(results.grader_version.slice(0, 12))})` : 'no run graded yet'}` : 'No results file yet.'}</p>
 <ul class="runs">
 ${runs.map(run => runLine(batch, run, logs.has(run.run_id))).join('\n')}
@@ -109,6 +110,7 @@ export function siteFiles({ block, batches }, { maxBytes = MAX_BYTES } = {}) {
     if (manifest.batch !== b.batch) refuse(`reports/e1/runlogs-${b.batch}.json is batch ${manifest.batch}'s`);
     if (b.proof && !parseOts(b.proof).digest.equals(digestOf(Buffer.from(b.manifest))))
       refuse(`reports/e1/runlogs-${b.batch}.json changed after it was stamped; restore it with git, never re-stamp a manifest`);
+    const stamp = stampState(b.proof);
     // The results file must grade this batch's exported logs: every head it names is one the manifest names.
     const heads = new Set(manifest.runs.map(r => r.original.head));
     if (b.results && (b.results.batch !== b.batch || ![...b.results.runs, ...b.results.superseded].every(r => r.head === null || heads.has(r.head))))
@@ -122,7 +124,7 @@ export function siteFiles({ block, batches }, { maxBytes = MAX_BYTES } = {}) {
       if (Buffer.byteLength(page) > maxBytes) refuse(`public/e1/${b.batch}/${runId}.html would be over the 25 MiB asset limit`);
       pages.set(`${b.batch}/${runId}.html`, page);
     }
-    seen.push({ ...b, manifest });
+    seen.push({ ...b, manifest, stamp });
   }
   pages.set('index.html', indexHtml(block, seen));
   return pages;

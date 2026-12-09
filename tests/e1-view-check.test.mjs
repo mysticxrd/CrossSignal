@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { newProof, sha256, writeOts } from '../db/ots.mjs';
 import { exportBatch } from '../e1/export.mjs';
-import { checkReplay, checkScript, checkSection, EXPLORER, stampState } from '../e1/view-check.mjs';
+import { checkReplay, checkScript, checkSection, EXPLORER, stampState, stampText } from '../e1/view-check.mjs';
 
 const fixtures = fileURLToPath(new URL('./fixtures/e1-runlogs/v1/', import.meta.url));
 const exported = exportBatch(fixtures), manifest = JSON.parse(exported.manifest);
@@ -31,7 +31,7 @@ async function pageShows(body, { status = 200, script = checkScript(`${entry.run
 test('the published log checks out in the browser, against the values fixed in the page', async () => {
   assert.deepEqual(await checkReplay(bytes(textOf(entry)), expect, crypto.subtle), { ok: true });
   const shown = await pageShows(textOf(entry));
-  assert.deepEqual(shown, { textContent: '✓ Your browser checked this file against the stamped manifest.', className: 'checked',
+  assert.deepEqual(shown, { textContent: '✓ Your browser checked this file against the manifest.', className: 'checked',
     asked: [`${entry.run_id}.jsonl`] });
 });
 
@@ -47,6 +47,9 @@ test('a changed byte, a dropped line and another run\'s whole log each fail, nam
     ['a byte-order mark', '\uFEFF' + textOf(entry), 1, /not JSON/],
     ['a torn last line', textOf(entry).slice(0, -1), lines.length - 1, /does not end with a whole line/],
   ];
+  // An empty file is named as empty, never blamed on a line it does not have.
+  assert.deepEqual(await checkReplay(bytes(''), expect, crypto.subtle), { ok: false, line: null, reason: 'the file is empty' });
+  assert.equal((await pageShows('')).textContent, '✗ This file does not match the manifest (the file is empty).');
   for (const [name, text, line, reason] of cases) {
     const result = await checkReplay(bytes(text), expect, crypto.subtle);
     assert.equal(result.ok, false, name);
@@ -54,7 +57,7 @@ test('a changed byte, a dropped line and another run\'s whole log each fail, nam
     assert.match(result.reason, reason, name);
     const shown = await pageShows(text);
     assert.equal(shown.className, 'broken', name);
-    assert.ok(shown.textContent.startsWith(`✗ This file does not match the stamped manifest: line ${line} (`), name);
+    assert.ok(shown.textContent.startsWith(`✗ This file does not match the manifest: line ${line} (`), name);
   }
   // A byte that is not UTF-8 is named as such, never repaired into a different line by the decoder.
   const broken = bytes(textOf(entry));
@@ -65,7 +68,7 @@ test('a changed byte, a dropped line and another run\'s whole log each fail, nam
   assert.deepEqual(await checkReplay(bytes(textOf(entry)), wrongSha, crypto.subtle),
     { ok: false, line: null, reason: 'the file is not the bytes the manifest names' });
   const shown = await pageShows(textOf(entry), { script: checkScript(`${entry.run_id}.jsonl`, wrongSha) });
-  assert.equal(shown.textContent, '✗ This file does not match the stamped manifest (the file is not the bytes the manifest names).');
+  assert.equal(shown.textContent, '✗ This file does not match the manifest (the file is not the bytes the manifest names).');
 });
 
 test('a fetch that fails says the browser could not check, never a check', async () => {
@@ -91,7 +94,9 @@ test('the stamp line reads the proof offline: a Bitcoin block, pending calendars
   const pending = { kind: 'pending', uri: 'https://alice.calendar.opentimestamps.org' };
   const mined = proofWith([pending, { kind: 'bitcoin', height: 927110 }, { kind: 'bitcoin', height: 927104 }]);
   assert.deepEqual(stampState(mined), { kind: 'bitcoin', height: 927104 });
-  assert.match(section(mined), new RegExp(`Stamped in <a href="${EXPLORER}927104">Bitcoin block 927104</a>`));
+  // The block is the proof's claim, read offline; the page says so and names the command that checks it.
+  assert.match(section(mined), new RegExp(`The proof names <a href="${EXPLORER}927104">Bitcoin block 927104</a>; <code>ots verify</code> checks that claim`));
+  assert.equal(stampText(stampState(mined)), 'Bitcoin block 927104, as the proof claims');
   assert.match(section(mined), /ots verify runlogs-fixture.json.ots/);
   assert.match(section(proofWith([pending])), /Stamp: sent to the calendars, Bitcoin pending\./);
   assert.deepEqual(stampState(null), { kind: 'none' });

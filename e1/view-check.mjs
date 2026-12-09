@@ -8,7 +8,9 @@ import { escapeHtml as h } from './view-html.mjs';
 
 export const EXPLORER = 'https://mempool.space/block/';
 
-// The proof's state, read offline: the lowest Bitcoin block that holds it, the calendars' promise, or nothing.
+// The proof's state, read offline: the lowest Bitcoin block it claims, the calendars' promise, or nothing. A claimed
+// block is not checked against Bitcoin here (that needs the network), so the pages call it the proof's claim and
+// point to `ots verify`, which checks it.
 export function stampState(proof) {
   if (!proof) return { kind: 'none' };
   const { digest, tree } = parseOts(proof), found = attestationsOf(digest, tree);
@@ -16,7 +18,7 @@ export function stampState(proof) {
   if (heights.length) return { kind: 'bitcoin', height: heights[0] };
   return { kind: found.some(a => a.kind === 'pending') ? 'pending' : 'none' };
 }
-export const stampText = s => (s.kind === 'bitcoin' ? `in Bitcoin block ${s.height}` : s.kind === 'pending' ? 'sent to the calendars, Bitcoin pending' : 'not stamped');
+export const stampText = s => (s.kind === 'bitcoin' ? `Bitcoin block ${s.height}, as the proof claims` : s.kind === 'pending' ? 'sent to the calendars, Bitcoin pending' : 'not stamped');
 
 // The check the page runs, as its own source: self-contained, no imports, so `checkReplay.toString()` is the script.
 // `bytes` is the fetched file (an ArrayBuffer or byte array); `expect` is { run_id, batch, sha256, head }. Returns
@@ -26,6 +28,7 @@ export async function checkReplay(bytes, expect, subtle) {
   // Strict UTF-8 with the BOM kept: a byte that is not text, or a BOM, is a fault on its own, not a silent repair.
   let text;
   try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { return { ok: false, line: null, reason: 'the file is not UTF-8 text' }; }
+  if (text === '') return { ok: false, line: null, reason: 'the file is empty' };
   const lines = text.split('\n');
   if (lines.at(-1) !== '') return { ok: false, line: lines.length, reason: 'the file does not end with a whole line' };
   let prev = '0'.repeat(64);
@@ -54,8 +57,8 @@ globalThis.e1Check = (async ({ file, expect }) => {
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const result = await checkReplay(await response.arrayBuffer(), expect, crypto.subtle);
     out.className = result.ok ? 'checked' : 'broken';
-    out.textContent = result.ok ? '✓ Your browser checked this file against the stamped manifest.'
-      : '✗ This file does not match the stamped manifest' + (result.line ? ': line ' + result.line : '') + ' (' + result.reason + ').';
+    out.textContent = result.ok ? '✓ Your browser checked this file against the manifest.'
+      : '✗ This file does not match the manifest' + (result.line ? ': line ' + result.line : '') + ' (' + result.reason + ').';
   } catch (error) {
     out.textContent = 'Your browser could not check this file: ' + error.message + '.';
   }
@@ -65,11 +68,12 @@ globalThis.e1Check = (async ({ file, expect }) => {
 
 // The "Check this file" section of a replay page: the live check, the stamp and the commands to check it by hand.
 // `entry` is the run's manifest entry; `proof` the manifest's .ots bytes or null; `manifestUrl` and `proofUrl` serve
-// their raw bytes, so a saved link is the file `ots verify` reads.
+// their raw bytes, so a saved link is the file `ots verify` reads. The stamp line is read from `proof` itself, so it
+// can never describe another proof than the one it links.
 export function checkSection({ batch, entry, proof, manifestUrl, proofUrl }) {
   const stamp = stampState(proof), file = `${entry.run_id}.jsonl`, manifest = `runlogs-${batch}.json`;
   const stampLine = stamp.kind === 'bitcoin'
-    ? `Stamped in <a href="${EXPLORER}${stamp.height}">Bitcoin block ${stamp.height}</a>; the block's page shows when it was mined.`
+    ? `The proof names <a href="${EXPLORER}${stamp.height}">Bitcoin block ${stamp.height}</a>; <code>ots verify</code> checks that claim, and the block's page shows when it was mined.`
     : `Stamp: ${stampText(stamp)}.`;
   return `<section><h2>Check this file</h2>
 <p id="e1-check">Your browser has not checked this file yet.</p>
