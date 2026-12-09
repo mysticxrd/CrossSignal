@@ -88,7 +88,7 @@ test('a live batch reserves and settles every send in the shared ledger, row for
   const settled = sends.reduce((sum, r) => sum + r.accounted, 0);
   assert.ok(printed.some(l => l.startsWith(runIdOf('L1', 'dev-01')) && l.endsWith(`$${(settled / 1e6).toFixed(6)} settled`)), 'the run prints its settled cost');
   assert.ok(printed.some(l => l.startsWith(`replay ${runIdOf('L1', 'dev-01')}.jsonl: reproduced `)), 'the closing check replays the log');
-  assert.ok(printed.includes(`reconciled ${lines.length} send attempts in 1 logs with ${sends.length} ledger rows: 0 mismatched, 0 held`));
+  assert.ok(printed.includes(`reconciled ${lines.length} send attempts in 1 logs with ${sends.length} ledger rows: 0 mismatched, 0 held, 0 corrected`));
   const after = await batchCommand(live('L1', 'dev-01', '6', '--estimate'), { ...options, env: {} });
   assert.deepEqual([after.closed, after.to_run, after.most_this_start_micros], [1, 0, 0], 'a closed run is not counted again');
   const moved = await batchCommand(live('L1', 'dev-01,dev-02', '6', '--estimate'), { ...options, env: {} });
@@ -166,8 +166,8 @@ test('a restart after a kill counts what the killed attempt still holds, reserve
     'the killed attempt\'s reservation is listed as held, not a mismatch');
   const restartSettled = rowsOf(at.ledgerPath).sends.filter(r => r.run === restartId(first)).reduce((sum, r) => sum + r.accounted, 0);
   assert.ok(restartSettled > 0);
-  assert.ok(lines.some(l => l.startsWith(first) && l.endsWith(`$${(restartSettled / 1e6).toFixed(6)} settled, $0.700000 held`)),
-    'the run line counts the restart\'s settled cost and the first attempt\'s held reservation');
+  assert.ok(lines.some(l => l.startsWith(first) && l.endsWith(`$${(restartSettled / 1e6).toFixed(6)} settled, $0.700000 unsettled`)),
+    'the run line counts the restart\'s settled cost and the first attempt\'s unsettled reservation');
   assert.ok(lines.includes(`no header ${first}: killed before its first line was whole; restarted from zeros`), 'the torn first log is reported');
   assert.match(lines.at(-1), /^batch cap \$1\.200000 this start/, 'the report reaches the ledger summary');
   assert.notEqual(admitted[0].status, 'not_admitted', '$0.70 + $0.50 fits $1.20');

@@ -105,14 +105,16 @@ export async function batchCommand(args, { dir = resolve(root, 'outputs/e1-runlo
     if (values.estimate) return estimate({ plan, budget, capMicros, card, log });
     await checkCatalog({ card, key, fetchImpl });
     mkdirSync(join(dir, values.batch), { recursive: true });
-    const runs = await runBatch({ ...plan, card, apiKey: key, budget, capMicros, lockPath: lockPath ?? sharedLockPath(), fetchFor });
-    const folder = join(dir, values.batch), ids = runs.flatMap(r => [r.run_id, restartId(r.run_id)]), rows = budget.sendsBy(ids);
-    report(runs, folder, log, id => spendOf(rows.filter(r => r.run === id || r.run === restartId(id))));
-    voids(folder, log);
-    const failures = [...await replayAll(folder, log), ...reconciled(folder, rows, log)];
-    log(`batch cap ${usd(capMicros)} this start; ledger: ${usd(budget.usedMicrosBy(ids))} held by this batch; ${usd(budget.usedMicros())} used of ${usd(budget.ceilingMicros)}`);
-    closingCheck(failures);
-    return runs;
+    const folder = join(dir, values.batch);
+    return await runBatch({ ...plan, card, apiKey: key, budget, capMicros, lockPath: lockPath ?? sharedLockPath(), fetchFor,
+      onFinished: async runs => {
+        const ids = runs.flatMap(r => [r.run_id, restartId(r.run_id)]), rows = budget.sendsBy(ids);
+        report(runs, folder, log, id => spendOf(rows.filter(r => r.run === id || r.run === restartId(id))));
+        voids(folder, log);
+        const failures = [...await replayAll(folder, log), ...reconciled(folder, rows, corrections(), log)];
+        log(`batch cap ${usd(capMicros)} this start; ledger: ${usd(budget.usedMicrosBy(ids))} held by this batch; ${usd(budget.usedMicros())} used of ${usd(budget.ceilingMicros)}`);
+        closingCheck(failures);
+      } });
   } finally {
     budget.close();
   }
@@ -123,13 +125,14 @@ async function codeBatch({ values, method, cases, repeats, dir, lockPath, log })
   mkdirSync(join(dir, values.batch), { recursive: true });
   const budget = new OrderBudget(join(dir, values.batch, 'ledger.sqlite'), 0);
   try {
-    const runs = await runBatch({ batch: values.batch, cases, repeats, card, apiKey: CODE_KEY, budget, runMicros: 0, dir,
-      system: batchSystem(method),
-      lockPath: lockPath ?? sharedLockPath(), fetchFor: ({ caseId }) => codeProvider(card, methods(byId.get(caseId).key)[method]).fetchImpl });
     const folder = join(dir, values.batch);
-    report(runs, folder, log);
-    closingCheck(await replayAll(folder, log));
-    return runs;
+    return await runBatch({ batch: values.batch, cases, repeats, card, apiKey: CODE_KEY, budget, runMicros: 0, dir,
+      system: batchSystem(method),
+      lockPath: lockPath ?? sharedLockPath(), fetchFor: ({ caseId }) => codeProvider(card, methods(byId.get(caseId).key)[method]).fetchImpl,
+      onFinished: async runs => {
+        report(runs, folder, log);
+        closingCheck(await replayAll(folder, log));
+      } });
   } finally {
     budget.close();
   }
@@ -157,15 +160,18 @@ function voids(folder, log) {
   }
 }
 
-// Settled spend, and any reservation still held (a kill before its settle), from the ledger rows of one run.
+// Settled spend, and what stays reserved and counted in full, from the ledger rows of one run. An attempt stays
+// unsettled when it got no answer to settle on: a retried 429 or 5xx, a timeout, a void send, a broken reservation
+// bound, or a kill before its settle.
 function spendOf(rows) {
   const settled = rows.reduce((sum, r) => sum + (r.accounted ?? 0), 0), held = rows.reduce((sum, r) => sum + (r.accounted === null ? r.reserved : 0), 0);
-  return `${usd(settled)} settled${held ? `, ${usd(held)} held` : ''}`;
+  return `${usd(settled)} settled${held ? `, ${usd(held)} unsettled` : ''}`;
 }
 
 // Every log replayed from its recorded answers with nothing sent (e1/replay.mjs, ticket 33c). A log with nothing
-// external to rebuild from (a void or crashed run, a retried send) prints `unreproducible` and is no failure; a log
-// that replays differently, or will not load, is. A log with no whole header is voids()' to list.
+// external to rebuild from (a void or crashed run, a retried send) returns `unreproducible`, printed and no failure.
+// A thrown error is one: this start just wrote the log under its own pin, so a log that replays differently, a pin
+// or world it does not match, or a reply it lacks means the log is wrong. A log with no whole header is voids()'.
 async function replayAll(folder, log) {
   const failures = [];
   for (const file of logFiles(folder)) {
@@ -183,16 +189,20 @@ async function replayAll(folder, log) {
   return failures;
 }
 
-// Each send_attempt line against its ledger row (e1/reconcile.mjs); the rows a kill left held are listed.
-function reconciled(folder, rows, log) {
-  const logs = logFiles(folder).map(file => {
-    const id = file.slice(0, -'.jsonl'.length);
-    return { id, events: readLog(folder, id).events ?? [] };
-  });
-  const { mismatches, held } = reconcile(logs, rows);
+// The ledger corrections the owner has settled (scripts/e1-settle-correction.mjs).
+const corrections = () => readFileSync(resolve(root, 'e1/ledger-corrections.jsonl'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
+
+// Each send_attempt line against its ledger row (e1/reconcile.mjs); held and corrected rows are listed. A broken log is
+// left out with its run's rows: replayAll already fails the check on it, and its rows would only read as mismatches.
+function reconciled(folder, rows, fixes, log) {
+  const found = logFiles(folder).map(file => ({ id: file.slice(0, -'.jsonl'.length), ...readLog(folder, file.slice(0, -'.jsonl'.length)) }));
+  const broken = new Set(found.filter(l => l.broken).map(l => l.id)), logs = found.filter(l => !l.broken);
+  const kept = rows.filter(r => !broken.has(r.run));
+  const { mismatches, held, corrected } = reconcile(logs, kept, fixes);
   for (const line of held) log(`held ${line}`);
+  for (const line of corrected) log(`corrected ${line}`);
   const lines = logs.reduce((sum, l) => sum + l.events.filter(e => e.type === 'send_attempt').length, 0);
-  log(`reconciled ${lines} send attempts in ${logs.length} logs with ${rows.length} ledger rows: ${mismatches.length} mismatched, ${held.length} held`);
+  log(`reconciled ${lines} send attempts in ${logs.length} logs with ${kept.length} ledger rows: ${mismatches.length} mismatched, ${held.length} held, ${corrected.length} corrected`);
   return mismatches.map(line => `ledger ${line}`);
 }
 

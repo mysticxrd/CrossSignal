@@ -82,6 +82,18 @@ test('the lock is freed when the batch ends, even by a throw', async t => {
   takeBatchLock(at.lockPath)();
 });
 
+test('onFinished sees every run closed and still holds the lock, so no other start writes during a closing check', async t => {
+  const at = place(t);
+  let seen = null;
+  const runs = await oracleBatch({ cases: CASES, repeats: 1, ...at, onFinished: async done => {
+    seen = done;
+    assert.throws(() => takeBatchLock(at.lockPath), { code: 'batch_locked' });
+    for (const r of done) assert.equal(lastEvent(at.dir, r.run_id).type, 'closed');
+  } });
+  assert.deepEqual(seen, runs);
+  takeBatchLock(at.lockPath)();
+});
+
 test('a second start after the first finishes skips every closed run and claims nothing', { timeout: 120_000 }, async t => {
   const at = place(t), plan = planned();
   const first = await oracleBatch({ cases: CASES, repeats: REPEATS, ...at });

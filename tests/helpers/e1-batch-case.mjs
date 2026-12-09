@@ -29,10 +29,10 @@ export function devCases(n, { acting = false } = {}) {
 }
 
 // Runs batch `batch` of `cases` under the oracle (its turns, on `card`, the oracle's unless a test names another) on a ledger at `ledger` (ceiling 0: a code run spends nothing).
-export async function oracleBatch({ batch = 'b1', cases, repeats = 2, dir, lockPath, ledger, system = SYSTEM, card: runCard = card, onLocked }) {
+export async function oracleBatch({ batch = 'b1', cases, repeats = 2, dir, lockPath, ledger, system = SYSTEM, card: runCard = card, onLocked, onFinished }) {
   const budget = new OrderBudget(ledger, 0), byId = new Map(cases.map(c => [c.id, c]));
   try {
-    return await runBatch({ batch, cases, repeats, card: runCard, system, apiKey: CODE_KEY, budget, runMicros: 0, dir, lockPath, onLocked,
+    return await runBatch({ batch, cases, repeats, card: runCard, system, apiKey: CODE_KEY, budget, runMicros: 0, dir, lockPath, onLocked, onFinished,
       fetchFor: ({ caseId }) => codeProvider(runCard, methods(byId.get(caseId).key).oracle).fetchImpl });
   } finally {
     budget.close();
