@@ -140,6 +140,23 @@ test('a log that no longer replays, its chain still whole, fails the closing che
   });
 });
 
+// Codex on PR 126: the log sorts a reply's keys, so a live reply in another key order, or with a field the loop
+// doesn't use, must not change the next request's bytes, or its replay fails at turn 2.
+test('a reply whose calls come in another key order, with an extra field, still replays reproduced', { timeout: 120_000 }, async t => {
+  const at = place(t), id = runIdOf('L7', 'dev-01'), code = codeProvider(card, methods(keys.get('dev-01')).checklist).fetchImpl;
+  const chat = async (...args) => {
+    const raw = await (await code(...args)).json(), message = raw.choices[0].message;
+    message.tool_calls = message.tool_calls.map(({ id, type, function: { name, arguments: a } }, index) =>
+      ({ type, index, id, function: { arguments: a, name } }));
+    return new Response(JSON.stringify(raw), { status: 200 });
+  };
+  const { options } = stubs(at, { chat }), printed = [];
+  await batchCommand(live('L7', 'dev-01', '6'), { ...options, log: line => printed.push(line) });
+  const turns = verifyChain(readFileSync(join(at.dir, 'L7', `${id}.jsonl`), 'utf8')).events.filter(e => e.type === 'send_intent');
+  assert.ok(turns.length > 1, 'the run went past turn 1');
+  assert.ok(printed.some(l => l.startsWith(`replay ${id}.jsonl: reproduced `)), printed.join('\n'));
+});
+
 // Like the ceiling rule, the cap counts a run in flight twice, by what it already holds and by its $0.50, so it fails
 // closed: the second run's first send reserves about $0.02 before the third asks, so $1.00 would admit one run, not two.
 test('a cap of $1.10 admits two runs at once and leaves the third not admitted', { timeout: 120_000 }, async t => {
