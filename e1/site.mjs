@@ -14,6 +14,8 @@ import { runView } from './view-run.mjs';
 import { runHtml } from './view-run-html.mjs';
 
 export const REPO = 'https://github.com/mysticxrd/CrossSignal/blob/main/';
+// The same files' raw bytes, for the replay page's by-hand check.
+export const RAW = 'https://raw.githubusercontent.com/mysticxrd/CrossSignal/main/';
 // Cloudflare's static-asset limit for one file.
 export const MAX_BYTES = 25 * 1024 * 1024;
 export const PLAIN = /^(?!\.+$)[A-Za-z0-9._-]+$/;
@@ -116,7 +118,7 @@ export function siteFiles({ block, batches }, { maxBytes = MAX_BYTES } = {}) {
       const page = runHtml(runView(events, { results: b.results }), {
         nav: `<p><a href="../">All runs</a> · <a href="${h(runId)}.jsonl">the masked log</a></p>`
           + checkSection({ batch: b.batch, entry: manifest.runs.find(r => r.run_id === runId), proof: b.proof,
-            manifestUrl: `${REPO}reports/e1/runlogs-${b.batch}.json`, proofUrl: `${REPO}reports/e1/runlogs-${b.batch}.json.ots` }) });
+            manifestUrl: `${RAW}reports/e1/runlogs-${b.batch}.json`, proofUrl: `${RAW}reports/e1/runlogs-${b.batch}.json.ots` }) });
       if (Buffer.byteLength(page) > maxBytes) refuse(`public/e1/${b.batch}/${runId}.html would be over the 25 MiB asset limit`);
       pages.set(`${b.batch}/${runId}.html`, page);
     }

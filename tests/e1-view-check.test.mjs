@@ -38,11 +38,13 @@ test('the published log checks out in the browser, against the values fixed in t
 test('a changed byte, a dropped line and another run\'s whole log each fail, naming the line', async () => {
   const last = lines.length - 2;
   const cases = [
-    ['a byte changed mid-file', edited(5, line => line.replace('"type":"', '"type":"x')), 6, /it was changed/],
-    ['a byte changed in the last line', edited(last, line => line.replace('"type":"', '"type":"x')), last + 1, /does not end at the head/],
+    ['a byte changed mid-file', edited(5, line => line.replace('"type":"', '"type":"x')), 6, /it or the line after it was changed/],
+    ['a byte changed in the last line', edited(last, line => line.replace('"type":"', '"type":"x')), last + 1, /it was changed, or the file stops after it/],
     ['a byte that breaks the JSON', edited(3, line => line.replace('{', '[')), 4, /not JSON/],
     ['a dropped line', lines.filter((_, k) => k !== 5).join('\n'), 6, /a line is missing or moved/],
     ['another run\'s whole log', textOf(other), 1, /another run's header/],
+    ['the closing line cut off', lines.slice(0, -2).join('\n') + '\n', last, /the file stops after it/],
+    ['a byte-order mark', '\uFEFF' + textOf(entry), 1, /not JSON/],
     ['a torn last line', textOf(entry).slice(0, -1), lines.length - 1, /does not end with a whole line/],
   ];
   for (const [name, text, line, reason] of cases) {
@@ -54,6 +56,10 @@ test('a changed byte, a dropped line and another run\'s whole log each fail, nam
     assert.equal(shown.className, 'broken', name);
     assert.ok(shown.textContent.startsWith(`✗ This file does not match the stamped manifest: line ${line} (`), name);
   }
+  // A byte that is not UTF-8 is named as such, never repaired into a different line by the decoder.
+  const broken = bytes(textOf(entry));
+  broken[200] = 0xff;
+  assert.deepEqual(await checkReplay(broken, expect, crypto.subtle), { ok: false, line: null, reason: 'the file is not UTF-8 text' });
   // The chain alone is not the claim: the file must also be the exact bytes the manifest lists.
   const wrongSha = { ...expect, sha256: '0'.repeat(64) };
   assert.deepEqual(await checkReplay(bytes(textOf(entry)), wrongSha, crypto.subtle),
@@ -92,9 +98,9 @@ test('the stamp line reads the proof offline: a Bitcoin block, pending calendars
   // A proof that holds only an attestation this reader does not know is not called a stamp.
   const unknown = proofWith([{ kind: 'unknown', tag: '0102030405060708', payload: Buffer.from([0]) }]);
   assert.deepEqual(stampState(unknown), { kind: 'none' });
-  assert.match(section(unknown), /Not stamped yet\./);
+  assert.match(section(unknown), /Stamp: not stamped\./);
   const unstamped = section(null);
-  assert.match(unstamped, /Not stamped yet\./);
+  assert.match(unstamped, /Stamp: not stamped\./);
   assert.doesNotMatch(unstamped, /ots verify|\.ots/);
   // The by-hand check names the file and the sha256 the manifest lists for it.
   assert.match(unstamped, new RegExp(`<pre>sha256sum ${entry.run_id}.jsonl\n# ${entry.masked.sha256}</pre>`));

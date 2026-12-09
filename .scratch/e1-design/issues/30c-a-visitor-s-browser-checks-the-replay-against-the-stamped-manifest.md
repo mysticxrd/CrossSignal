@@ -10,4 +10,5 @@
 
 - [x] The script, run in Node's WebCrypto on the fixture: a check on the file; a failure naming the line when one byte changes, when a line is dropped, and when the file is whole but another run's.
 - [x] The stamp line for a proof with a Bitcoin attestation, a pending one and none.
-- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass; `/walkthrough` before merge.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [ ] `/walkthrough` before merge.

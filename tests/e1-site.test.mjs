@@ -75,7 +75,7 @@ test('the index lists every run of the batch and links exactly the published one
   // 30c check against this batch's manifest entry and proof.
   const log = exported.files.find(f => f.name === `${first}.jsonl`).text;
   assert.equal(page(root, `fixture/${first}.jsonl`), log);
-  const replay = page(root, `fixture/${first}.html`), base = 'https://github.com/mysticxrd/CrossSignal/blob/main/reports/e1/runlogs-fixture.json';
+  const replay = page(root, `fixture/${first}.html`), base = 'https://raw.githubusercontent.com/mysticxrd/CrossSignal/main/reports/e1/runlogs-fixture.json';
   const check = checkSection({ batch: 'fixture', entry: JSON.parse(exported.manifest).runs[0],
     proof: readFileSync(join(root, 'reports/e1/runlogs-fixture.json.ots')), manifestUrl: base, proofUrl: `${base}.ots` });
   assert.equal(replay, runHtml(runView(verifyChain(log).events, { results: JSON.parse(results) }),

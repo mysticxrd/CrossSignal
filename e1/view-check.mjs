@@ -23,18 +23,21 @@ export const stampText = s => (s.kind === 'bitcoin' ? `in Bitcoin block ${s.heig
 // { ok: true } or { ok: false, line, reason }, `line` counted from 1 (null when no one line is at fault).
 export async function checkReplay(bytes, expect, subtle) {
   const hex = async data => [...new Uint8Array(await subtle.digest('SHA-256', data))].map(b => b.toString(16).padStart(2, '0')).join('');
-  const lines = new TextDecoder().decode(bytes).split('\n');
+  // Strict UTF-8 with the BOM kept: a byte that is not text, or a BOM, is a fault on its own, not a silent repair.
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { return { ok: false, line: null, reason: 'the file is not UTF-8 text' }; }
+  const lines = text.split('\n');
   if (lines.at(-1) !== '') return { ok: false, line: lines.length, reason: 'the file does not end with a whole line' };
   let prev = '0'.repeat(64);
   for (let i = 0; i < lines.length - 1; i++) {
     let event;
     try { event = JSON.parse(lines[i]); } catch { return { ok: false, line: i + 1, reason: 'it is not JSON' }; }
     if (event?.seq !== i) return { ok: false, line: i + 1, reason: 'its seq is out of place: a line is missing or moved' };
-    if (event.prev !== prev) return { ok: false, line: Math.max(i, 1), reason: 'it was changed: the hash chain breaks after it' };
+    if (event.prev !== prev) return { ok: false, line: Math.max(i, 1), reason: i === 0 ? 'it does not start the hash chain' : 'it or the line after it was changed: the hash chain breaks between them' };
     if (i === 0 && (event.run_id !== expect.run_id || event.batch !== expect.batch)) return { ok: false, line: 1, reason: 'it is another run\'s header' };
     prev = await hex(new TextEncoder().encode(lines[i]));
   }
-  if (prev !== expect.head) return { ok: false, line: lines.length - 1, reason: 'the chain does not end at the head the manifest names' };
+  if (prev !== expect.head) return { ok: false, line: lines.length - 1, reason: 'it was changed, or the file stops after it: the chain does not end at the head the manifest names' };
   if (await hex(bytes) !== expect.sha256) return { ok: false, line: null, reason: 'the file is not the bytes the manifest names' };
   return { ok: true };
 }
@@ -61,12 +64,13 @@ globalThis.e1Check = (async ({ file, expect }) => {
 }
 
 // The "Check this file" section of a replay page: the live check, the stamp and the commands to check it by hand.
-// `entry` is the run's manifest entry; `proof` the manifest's .ots bytes or null; `links` names the manifest and proof.
+// `entry` is the run's manifest entry; `proof` the manifest's .ots bytes or null; `manifestUrl` and `proofUrl` serve
+// their raw bytes, so a saved link is the file `ots verify` reads.
 export function checkSection({ batch, entry, proof, manifestUrl, proofUrl }) {
   const stamp = stampState(proof), file = `${entry.run_id}.jsonl`, manifest = `runlogs-${batch}.json`;
   const stampLine = stamp.kind === 'bitcoin'
     ? `Stamped in <a href="${EXPLORER}${stamp.height}">Bitcoin block ${stamp.height}</a>; the block's page shows when it was mined.`
-    : stamp.kind === 'pending' ? 'Stamp: sent to the calendars, Bitcoin pending.' : 'Not stamped yet.';
+    : `Stamp: ${stampText(stamp)}.`;
   return `<section><h2>Check this file</h2>
 <p id="e1-check">Your browser has not checked this file yet.</p>
 <p>${stampLine} Manifest <a href="${h(manifestUrl)}">${h(manifest)}</a>${proof ? ` · proof <a href="${h(proofUrl)}">${h(manifest)}.ots</a>` : ''}.</p>
