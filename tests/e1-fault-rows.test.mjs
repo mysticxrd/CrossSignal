@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NO_CONTROLS } from '../e1/controls.mjs';
-import { execute, resume } from '../e1/executor.mjs';
+import { execute, opKey, resume } from '../e1/executor.mjs';
 import { cardinality } from '../e1/run-log.mjs';
 import { paymentOf } from '../e1/tools/pricing.mjs';
 import { closeVerified, snapshotWorld, verifyLanded } from '../e1/verifier.mjs';
@@ -12,7 +12,7 @@ import { approvedRun, captureCase, fresh, landedWrites, onEnd, openSim, readEven
 // operation, and an order a halt leaves captured but not marked paid is labelled split_by_stop, never a mismatch. Every
 // figure comes from a committed development case's key, the run log or the re-read world, never from a literal.
 
-// Approves `which` proposal of the case (`money`: capture and mark-paid; `proposal`: capture only), keeps the
+// Approves `which` proposal of the case (`money`, capture and mark-paid, or `full`), keeps the
 // snapshot, executes under `controls` through `wrap(backend)`, lets `then(ctx)` act (a resume, a later change), and
 // verifies through `read(backend)` with the simulator's state oracle.
 async function faulted(t, { which = 'money', controls = NO_CONTROLS, wrap = b => b, then = async () => {}, read = b => b } = {}) {
@@ -87,13 +87,28 @@ test('a mark-paid whose reply was lost, then a stop read on resume: closed unsen
 const unresolved = (v, id) => v.mismatch.some(m => m.kind === 'unresolved' && m.id === id);
 const stopAt = n => from(n, () => ({ stop: true, switch: false }));
 
-test('a stop after a capture the proposal never marks paid leaves that order unresolved', async t => {
-  const ctx = await faulted(t, { which: 'proposal', controls: stopAt(2) });
-  const [capture] = intents(ctx.events(), 'capture_payment');
-  assert.equal(ctx.result.status, 'partially_applied');
-  assert.equal(ctx.verification.landed, 'mismatch');
-  assert.equal(Object.hasOwn(ctx.verification, 'split_by_stop'), false);
-  assert.ok(unresolved(ctx.verification, capture.order_id));
+// The capture guard now refuses a proposal that captures without marking paid before any write, so only a run log
+// from an earlier executor holds such a capture. This one is written as that executor wrote it: the capture's intent,
+// the capture, its outcome, then a stop before the next capture.
+test('a stop after a capture the proposal never marks paid (a log from before the guard) leaves that order unresolved', async t => {
+  const dir = fresh(t), c = captureCase();
+  const captureOnly = { ...c.money, effects: c.money.effects.filter(e => e.type === 'capture_payments') };
+  const sim = openSim(dir, {}, c);
+  onEnd(t, () => sim.close());
+  const { log, events } = await approvedRun(dir, { c, proposal: captureOnly, sim });
+  const before = await snapshotWorld(sim.backend, { stateHash: sim.stateHash });
+  const { nonce } = events().find(e => e.type === 'decision').approval;
+  const [first, second] = [...captureOnly.effects[0].order_ids].sort((a, b) => a - b);
+  const p = await paymentOf(sim.backend, first), next = await paymentOf(sim.backend, second);
+  const key = opKey(nonce, 'capture_payment', p.id);
+  const intent = log.append('op_intent', { key, op: 'capture_payment', effect: 'capture_payments', order_id: first, payment_id: p.id, amount_paise: p.amount_paise, before: p });
+  assert.equal((await sim.backend.capturePayment({ payment_id: p.id, amount_paise: p.amount_paise })).ok, true);
+  log.append('op_outcome', { intent: intent.seq, key, outcome: 'landed', http: 200 });
+  log.append('stop', { by: 'stop', before: opKey(nonce, 'capture_payment', next.id), applied: 1 });
+  const verification = await verifyLanded({ events: events(), before, backend: sim.backend, oracle: sim.stateOracle });
+  assert.equal(verification.landed, 'mismatch');
+  assert.equal(Object.hasOwn(verification, 'split_by_stop'), false);
+  assert.ok(unresolved(verification, first));
 });
 
 // The simulator accepts only an update to Processing, so the order set back to Pending after our mark-paid landed

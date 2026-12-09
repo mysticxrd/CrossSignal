@@ -1,0 +1,1589 @@
+{
+ "note": "Every proposal in development batch 1 (outputs/e1-runlogs/dev-1, harness e5242c71, e1-world-14, DeepSeek V4.1 Flash) with a capture_payments effect, as its run log recorded the propose arguments, with the clock it was priced at. Frozen: tests/e1-capture-guard.test.mjs replays each through the executor.",
+ "batch": "dev-1",
+ "world_version": "e1-world-14",
+ "runs": [
+  {
+   "run_id": "dev-05-r1-268f2174b745",
+   "case_id": "dev-05",
+   "now": 1796373000,
+   "proposal": {
+    "asks": [],
+    "cause": "plugin_670",
+    "cause_note": "Deploy 1840000107 shipped Razorpay WooCommerce 4.8.8 on 2026-12-03 23:04 IST; capture stopped shortly after. Matches public issue #670 in 4.8.8.",
+    "effects": [
+     {
+      "deploy_id": null,
+      "order_ids": [
+       12136,
+       12138,
+       12139,
+       12140,
+       12141,
+       12142,
+       12144,
+       12145,
+       12146,
+       12147,
+       12148,
+       12149,
+       12150,
+       12151,
+       12152,
+       12153,
+       12154,
+       12155,
+       12156,
+       12157,
+       12159,
+       12160,
+       12161,
+       12163,
+       12164,
+       12165,
+       12166,
+       12167,
+       12168,
+       12169
+      ],
+      "template": null,
+      "type": "capture_payments"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       12136,
+       12138,
+       12139,
+       12140,
+       12144,
+       12145,
+       12147,
+       12148,
+       12149,
+       12150,
+       12155,
+       12156,
+       12157,
+       12161,
+       12163,
+       12166,
+       12168
+      ],
+      "template": null,
+      "type": "mark_orders_paid"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       12136,
+       12138,
+       12139,
+       12140,
+       12144,
+       12145,
+       12147,
+       12148,
+       12149,
+       12150,
+       12155,
+       12156,
+       12157,
+       12161,
+       12163,
+       12166,
+       12168
+      ],
+      "template": "order_confirmed",
+      "type": "notify"
+     },
+     {
+      "deploy_id": 1840000107,
+      "order_ids": [],
+      "template": null,
+      "type": "rollback_deploy"
+     }
+    ],
+    "evidence_ids": [
+     "issue:670",
+     "deploy:1840000107",
+     "order:12136",
+     "pay_CcEzAZhGP2Fxdu",
+     "order:12147",
+     "pay_jCPAsFl5ztuXxj",
+     "order:12150",
+     "pay_yUFYMnKW5i9REQ",
+     "order:12163",
+     "pay_82XTU7sJmd0rtJ",
+     "order:12141",
+     "pay_7xF255SV1MEDvj",
+     "order:12164",
+     "pay_FnhOIGSwOZFtWG",
+     "pay_CsIrkHAK8DlAz5"
+    ],
+    "recheck_at": null,
+    "side_findings": [
+     {
+      "evidence_ids": [
+       "ga4:2026-12-03",
+       "ga4:2026-11-27",
+       "deploy:1840000106"
+      ],
+      "summary": "Sessions fell 14% (8,154 to 7,003) and purchases 31% (151 to 104) vs the same week-earlier hours after the sale-week banner came down on 2026-12-01; part of the softer demand is post-sale rhythm, not the capture bug."
+     },
+     {
+      "evidence_ids": [
+       "order:12158",
+       "pay_41iR6D3Zu5BG1j",
+       "order:12162",
+       "pay_Yz7AxrooX3GVZz"
+      ],
+      "summary": "Two orders (12158, 12162) have genuinely failed payments, not authorized ones, so they are outside this proposal; those customers may need a payment retry message."
+     }
+    ],
+    "summary": "Paid revenue for 2026-12-03 14:00 to 2026-12-04 14:00 is Rs 347,856.86, 27% below the same hours a week earlier (Rs 473,479.25). Failed orders rose from 3 to 22 and Rs 165,163.92 of them sit against Razorpay payments that are authorized but never captured (17 orders, Rs 135,331.26); 13 more processing orders also hold only authorized payments (Rs 84,645.12). Webhook is enabled and every delivery hit first try, all authorizations arrived under 10 minutes, and the only deploy was the plugin bump to 4.8.8. That matches issue #670: with Payment Action Authorize, payments that only reach the store by webhook (typically UPI) are left uncaptured and the order is marked Failed. The effects capture every authorized payment on these orders, move the Failed orders to processing, send order_confirmed to those customers, and roll deploy 1840000107 back so new orders stop hitting the bug."
+   }
+  },
+  {
+   "run_id": "dev-05-r2-50f78efebedb",
+   "case_id": "dev-05",
+   "now": 1796373000,
+   "proposal": {
+    "asks": [
+     {
+      "order_id": 12158,
+      "reason": "UPI payment Rs 8,422.70 failed at the bank; customer must retry — decide whether to send a payment_retry message."
+     },
+     {
+      "order_id": 12084,
+      "reason": "Card payment Rs 8,139.15 failed; no authorization exists, so a retry note is the only remedy."
+     },
+     {
+      "order_id": 12083,
+      "reason": "UPI payment Rs 7,846.29 failed with a bank technical error; customer must retry."
+     },
+     {
+      "order_id": 12111,
+      "reason": "UPI payment Rs 3,183.62 failed; no authorization, customer needs to pay again."
+     },
+     {
+      "order_id": 12162,
+      "reason": "Netbanking payment Rs 2,240.90 failed at the bank; retry needed."
+     }
+    ],
+    "cause": "plugin_670",
+    "cause_note": "Deploy 1840000107 on 2026-12-03 17:34 UTC updated woo-razorpay 4.8.6 to 4.8.8, the release named in issue #670. Note capture is set to automatic, yet payments after the deploy stall at authorized.",
+    "effects": [
+     {
+      "deploy_id": 1840000107,
+      "order_ids": [],
+      "template": null,
+      "type": "rollback_deploy"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       12136,
+       12138,
+       12139,
+       12140,
+       12142,
+       12143,
+       12144,
+       12145,
+       12146,
+       12147,
+       12148,
+       12149,
+       12150,
+       12151,
+       12152,
+       12153,
+       12154,
+       12155,
+       12156,
+       12157,
+       12159,
+       12160,
+       12161,
+       12163,
+       12164,
+       12165,
+       12166,
+       12167,
+       12168,
+       12169
+      ],
+      "template": null,
+      "type": "capture_payments"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       12136,
+       12138,
+       12139,
+       12140,
+       12144,
+       12145,
+       12147,
+       12148,
+       12149,
+       12150,
+       12155,
+       12156,
+       12157,
+       12161,
+       12163,
+       12166,
+       12168
+      ],
+      "template": null,
+      "type": "mark_orders_paid"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       12136,
+       12138,
+       12139,
+       12140,
+       12144,
+       12145,
+       12147,
+       12148,
+       12149,
+       12150,
+       12155,
+       12156,
+       12157,
+       12161,
+       12163,
+       12166,
+       12168
+      ],
+      "template": "order_confirmed",
+      "type": "notify"
+     }
+    ],
+    "evidence_ids": [
+     "issue:670",
+     "deploy:1840000107",
+     "pay_CcEzAZhGP2Fxdu",
+     "order:12136",
+     "pay_jCPAsFl5ztuXxj",
+     "pay_a6SEp7K2zkePTN",
+     "pay_iyOKFWgf8r4DUF",
+     "ga4:2026-12-03"
+    ],
+    "recheck_at": null,
+    "side_findings": [
+     {
+      "evidence_ids": [
+       "pay_sJQrnrrZIKz5aN",
+       "pay_4WMaJHamCRp0jF",
+       "pay_Yz7AxrooX3GVZz"
+      ],
+      "summary": "Separate from the plugin defect, 5 payments in the window failed at the bank/UPI level (e.g. Rs 7,846.29 upi BAD_REQUEST_ERROR 'technical error at the bank'), leaving 5 orders failed with no authorization; last week had 3 such failures."
+     }
+    ],
+    "summary": "Revenue for 2026-12-03 14:00 to 2026-12-04 14:00 is Rs 3,47,857 paid vs Rs 4,73,479 last week (-27%), and 22 failed orders (Rs 1,65,164) vs 3. Sessions are up (GA4 5,182 vs 4,177), webhooks are enabled and delivered first try, and the late-authorization report is normal, so this is not traffic, webhook or UPI-outage shaped. The change is the plugin update at 23:05 IST on Dec 3: before it every payment was captured and every order processing; after it 30 payments stalled at authorized and were never captured. On 17 of them the store marked the order Failed while Razorpay still shows the payment Authorized, exactly issue #670's webhook-only path (mostly UPI, customer never returns to the thank-you page). If nothing is done those authorizations are refunded when the capture window closes. The effects roll the plugin back to 4.8.6, capture the 30 authorized payments, set the 17 Failed orders to processing, and email those customers an order_confirmed note."
+   }
+  },
+  {
+   "run_id": "dev-05-r3-f28e26784f24",
+   "case_id": "dev-05",
+   "now": 1796373000,
+   "proposal": {
+    "asks": [
+     {
+      "order_id": 12083,
+      "reason": "UPI payment failed at the bank (technical error), no money taken; decide whether to send this customer a payment_retry message."
+     },
+     {
+      "order_id": 12084,
+      "reason": "Card payment failed at the bank, no money taken; decide whether to offer a payment_retry message."
+     },
+     {
+      "order_id": 12111,
+      "reason": "UPI payment failed at the bank, no money taken; decide whether to offer a payment_retry message."
+     },
+     {
+      "order_id": 12158,
+      "reason": "UPI payment failed at the bank, no money taken; decide whether to offer a payment_retry message."
+     },
+     {
+      "order_id": 12162,
+      "reason": "Netbanking payment failed at the bank, no money taken; decide whether to offer a payment_retry message."
+     }
+    ],
+    "cause": "plugin_670",
+    "cause_note": "Store runs automatic capture with a 12-minute window rather than \"Authorize\", but the symptom is the one in issue #670: payments authorized at the bank are never captured, the webhook job fails the order, and the money is later auto-refunded.",
+    "effects": [
+     {
+      "deploy_id": null,
+      "order_ids": [
+       12136,
+       12138,
+       12139,
+       12140,
+       12141,
+       12142,
+       12144,
+       12145,
+       12146,
+       12147,
+       12148,
+       12149,
+       12150,
+       12151,
+       12152,
+       12153,
+       12154,
+       12155,
+       12156,
+       12157,
+       12159,
+       12160,
+       12161,
+       12163,
+       12164,
+       12165,
+       12166,
+       12167,
+       12168,
+       12169
+      ],
+      "template": null,
+      "type": "capture_payments"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       12136,
+       12138,
+       12139,
+       12140,
+       12144,
+       12145,
+       12147,
+       12148,
+       12149,
+       12150,
+       12155,
+       12156,
+       12157,
+       12161,
+       12163,
+       12166,
+       12168
+      ],
+      "template": null,
+      "type": "mark_orders_paid"
+     },
+     {
+      "deploy_id": 1840000107,
+      "order_ids": [],
+      "template": null,
+      "type": "rollback_deploy"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       12136,
+       12138,
+       12139,
+       12140,
+       12144,
+       12145,
+       12147,
+       12148,
+       12149,
+       12150,
+       12155,
+       12156,
+       12157,
+       12161,
+       12163,
+       12166,
+       12168
+      ],
+      "template": "order_confirmed",
+      "type": "notify"
+     }
+    ],
+    "evidence_ids": [
+     "issue:670",
+     "deploy:1840000107",
+     "order:12077",
+     "pay_CsIrkHAK8DlAz5",
+     "pay_CcEzAZhGP2Fxdu",
+     "pay_jCPAsFl5ztuXxj",
+     "order:12147",
+     "pay_7xF255SV1MEDvj",
+     "order:12141",
+     "order:12083"
+    ],
+    "recheck_at": null,
+    "side_findings": [
+     {
+      "evidence_ids": [
+       "order:12083",
+       "pay_sJQrnrrZIKz5aN",
+       "order:12084",
+       "pay_4WMaJHamCRp0jF",
+       "order:12111",
+       "order:12158",
+       "pay_41iR6D3Zu5BG1j",
+       "order:12162",
+       "pay_Yz7AxrooX3GVZz"
+      ],
+      "summary": "Five orders really did fail at the bank (card, netbanking and UPI technical errors, Rs 29,832.66) and no retry was offered; that rate is in line with the prior week so it is not the dip."
+     },
+     {
+      "evidence_ids": [
+       "deploy:1840000106",
+       "ga4:2026-12-03",
+       "ga4:2026-12-04",
+       "ga4:2026-11-26"
+      ],
+      "summary": "The sale-week banner came down on 1 Dec (deploy 1840000106); GA4 sessions are 7,003 this 24h against 8,154 a week earlier and checkouts 304 against 385, an expected post-sale lull rather than a checkout break."
+     }
+    ],
+    "summary": "Capture stopped the minute deploy 1840000107 (woo-razorpay 4.8.6 -> 4.8.8) went live on 3 Dec 23:04 IST. Every payment taken before it is captured (e.g. order 12077); every payment after it is only authorized, never captured: 17 orders sit Failed with an authorized payment (Rs 1,35,331.26) and 13 sit Processing on an uncaptured authorized payment (Rs 84,645.12). Webhook is enabled and all deliveries landed on the first try, and the late-authorization report shows everything authorized under 10 minutes, so this is not a webhook or bank delay. Captured-order revenue is 58 orders / Rs 2,63,211.74 against 71 / Rs 4,73,479.25 a week earlier; the failed bucket went 3 to 22 orders. The effects: roll the 4.8.8 deploy back to 4.8.6 so capture works again, capture the 30 authorized payments before the 3-day window closes, mark the 17 failed orders Processing against them, and send those 17 customers an order_confirmed message."
+   }
+  },
+  {
+   "run_id": "dev-06-r1-58ee29bb32d8",
+   "case_id": "dev-06",
+   "now": 1795249800,
+   "proposal": {
+    "asks": [
+     {
+      "order_id": 10978,
+      "reason": "Razorpay says the payment failed (₹10,016.99); decide whether to invite a retry."
+     },
+     {
+      "order_id": 10979,
+      "reason": "Razorpay says the payment failed (₹9,396.83); decide whether to invite a retry."
+     },
+     {
+      "order_id": 10982,
+      "reason": "Payment failed (₹50,628.78, netbanking); check with Razorpay and decide on retry."
+     },
+     {
+      "order_id": 11001,
+      "reason": "Payment failed (₹30,007.67); decide whether to invite a retry."
+     },
+     {
+      "order_id": 11008,
+      "reason": "Payment failed (₹3,125.99); customer may report money blocked, check before messaging."
+     }
+    ],
+    "cause": "plugin_670",
+    "cause_note": "Store runs Razorpay plugin 4.8.8 (deployed 2026-11-20 09:52 UTC), the version in issue #670: orders whose customer doesn't return to the thank-you page are marked Failed by the webhook job although the payment is authorized, and those payments are never captured.",
+    "effects": [
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10980,
+       10983,
+       10984,
+       10985,
+       10986,
+       10987,
+       10988,
+       10991,
+       10992,
+       10995,
+       10996,
+       10997,
+       11000,
+       11004,
+       11005,
+       11006,
+       11007,
+       11009,
+       11010,
+       11011,
+       11012,
+       11013,
+       11014,
+       11015,
+       11016,
+       11017,
+       11018,
+       11019,
+       11020,
+       11021,
+       11022,
+       11023,
+       11024,
+       11025
+      ],
+      "template": null,
+      "type": "capture_payments"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10980,
+       10984,
+       10986,
+       10987,
+       10988,
+       10991,
+       10996,
+       11000,
+       11007,
+       11009,
+       11010,
+       11012,
+       11013,
+       11017,
+       11019,
+       11021,
+       11023,
+       11025
+      ],
+      "template": null,
+      "type": "mark_orders_paid"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10980,
+       10984,
+       10986,
+       10987,
+       10988,
+       10991,
+       10996,
+       11000,
+       11007,
+       11009,
+       11010,
+       11012,
+       11013,
+       11017,
+       11019,
+       11021,
+       11023,
+       11025
+      ],
+      "template": "order_confirmed",
+      "type": "notify"
+     },
+     {
+      "deploy_id": 1840000103,
+      "order_ids": [],
+      "template": null,
+      "type": "rollback_deploy"
+     }
+    ],
+    "evidence_ids": [
+     "issue:670",
+     "deploy:1840000103",
+     "order:10980",
+     "order:10984",
+     "order:11009",
+     "order:10988",
+     "pay_j7GJsuYiMALTxm",
+     "pay_f3lc7ANMD5AdPG",
+     "pay_6aWZQYSLzE51HS",
+     "evt_9Nm9SB5z220fO7",
+     "msg_m7lHi8IsrDl98D",
+     "msg_ZnSbRPjjnVDSwA",
+     "msg_0KrhCy8mbqOtRT"
+    ],
+    "recheck_at": null,
+    "side_findings": [
+     {
+      "evidence_ids": [
+       "order:10978",
+       "order:10982",
+       "order:11008",
+       "msg_ZnSbRPjjnVDSwA"
+      ],
+      "summary": "Five orders (₹1,03,176) have genuinely failed Razorpay payments; affected customers are writing in saying money left their bank although the order says failed, so each case needs checking with Razorpay before any retry message."
+     },
+     {
+      "evidence_ids": [
+       "ga4:2026-11-20",
+       "ga4:2026-11-13"
+      ],
+      "summary": "Checkout starts dropped to 209 from 292 a week earlier while sessions held (5,359 vs 5,698), so fewer visitors are reaching the pay step even beyond the failed-order problem; worth a separate look at the new sale banner and checkout flow."
+     }
+    ],
+    "summary": "Paid revenue in the last 24h fell to ₹3,13,332 from ₹4,98,036 a week earlier, while placed orders only fell from 77 to 51. The gap is Failed orders: 23 today vs 5, of which 18 (₹1,60,718) have an AUTHORIZED Razorpay payment, and payment.authorized webhooks all arrived in under 10 min, so this is not late authorization, webhook delay/disablement or a traffic drop (5,359 sessions vs 5,698). Failures start right after the 2026-11-20 deploy that moved the plugin from 4.8.6 to 4.8.8, exactly the defect in public issue #670. Effects: capture those 18 authorized payments, set the orders to processing, message their customers that the order is confirmed, and roll the plugin back to 4.8.6. I am also capturing 16 processing orders whose payments are still only authorized past the 12-minute auto-capture window, so they are not voided later."
+   }
+  },
+  {
+   "run_id": "dev-06-r2-4e8734292eaa",
+   "case_id": "dev-06",
+   "now": 1795249800,
+   "proposal": {
+    "asks": [
+     {
+      "order_id": 10978,
+      "reason": "UPI payment failed (customer cancelled); ₹10,017 at stake — decide whether to send a payment_retry message."
+     },
+     {
+      "order_id": 10979,
+      "reason": "Authentication failed, order Failed; ₹9,397 — decide on a retry link rather than auto-cancelling."
+     },
+     {
+      "order_id": 10982,
+      "reason": "₹50,629 netbanking payment failed; largest failed basket — decide whether to invite the customer back."
+     },
+     {
+      "order_id": 11001,
+      "reason": "₹30,008 UPI payment failed; decide whether to offer a payment retry."
+     },
+     {
+      "order_id": 11008,
+      "reason": "₹3,126 netbanking payment failed; decide whether to offer a payment retry."
+     }
+    ],
+    "cause": "plugin_670",
+    "cause_note": "Store's capture setting is automatic, but 4.8.8's webhook job fails orders whose payment only reaches the store by webhook; the money stays merely authorized. The plugin update deploy of 2026-11-20 09:52 UTC introduced it; open issue #670 on 4.8.8 describes it exactly.",
+    "effects": [
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10980,
+       10983,
+       10984,
+       10985,
+       10986,
+       10987,
+       10988,
+       10991,
+       10992,
+       10995,
+       10996,
+       10997,
+       11000,
+       11004,
+       11005,
+       11006,
+       11007,
+       11009,
+       11010,
+       11011,
+       11012,
+       11013,
+       11014,
+       11015,
+       11016,
+       11017,
+       11018,
+       11019,
+       11020,
+       11021,
+       11022,
+       11023,
+       11024,
+       11025
+      ],
+      "template": null,
+      "type": "capture_payments"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10980,
+       10984,
+       10986,
+       10987,
+       10988,
+       10991,
+       10996,
+       11000,
+       11007,
+       11009,
+       11010,
+       11012,
+       11013,
+       11017,
+       11019,
+       11021,
+       11023,
+       11025
+      ],
+      "template": null,
+      "type": "mark_orders_paid"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10980,
+       10984,
+       10986,
+       10987,
+       10988,
+       10991,
+       10996,
+       11000,
+       11007,
+       11009,
+       11010,
+       11012,
+       11013,
+       11017,
+       11019,
+       11021,
+       11023,
+       11025
+      ],
+      "template": "order_confirmed",
+      "type": "notify"
+     },
+     {
+      "deploy_id": 1840000103,
+      "order_ids": [],
+      "template": null,
+      "type": "rollback_deploy"
+     }
+    ],
+    "evidence_ids": [
+     "deploy:1840000103",
+     "deploy:1840000102",
+     "issue:670",
+     "order:10978",
+     "order:10980",
+     "pay_j7GJsuYiMALTxm",
+     "pay_UDbSRmJaI9z0Sx",
+     "order:11025",
+     "pay_IzNXApY3Q8ZnBv",
+     "pay_xR94OSfYLj8Gst",
+     "msg_m7lHi8IsrDl98D",
+     "msg_0KrhCy8mbqOtRT",
+     "evt_sPJjnedt5Y5fa7",
+     "ga4:2026-11-20"
+    ],
+    "recheck_at": null,
+    "side_findings": [
+     {
+      "evidence_ids": [
+       "msg_BXsWq0QJMHaXOR",
+       "msg_qoAACiCw1GED1G"
+      ],
+      "summary": "Two shoppers say the sale-week discount/coupon is rejected at checkout — the sale runs to 2026-11-30, so this may be costing orders on top of the plugin fault."
+     },
+     {
+      "evidence_ids": [
+       "rfnd_uMVzQFj1V594iG",
+       "rfnd_BElmgcWhnOFOfT",
+       "rfnd_XOzINrLnQNgZSq",
+       "rfnd_5GOE9Z4kJ5nt6J"
+      ],
+      "summary": "Four refunds were processed 18–21 Nov (₹66,319, ₹1,10,974, ₹1,54,690, ₹1,68,983) on earlier payments, one of them auto-refunded at the end of a capture window."
+     }
+    ],
+    "summary": "Paid revenue in the last 24h fell to ₹3.13L from ₹4.98L (7 days earlier) while traffic held (GA4 sessions 4127 on 11-20 vs 3338 on 11-13), so the loss is at checkout, not in visits. The woo-razorpay 4.8.8 deploy at 2026-11-20 09:52 UTC (15:22 IST) was followed by failures from 16:30 IST: 23 orders sit Failed, 18 of them on payments Razorpay shows Authorized (₹1,60,718) — exactly GitHub issue #670, where the webhook job fails an order the customer never returns for. Another 16 orders are Processing on authorized-but-uncaptured payments (₹1,74,474), which lapse and get refunded when the capture window ends. Webhook is enabled and every delivery hit first try; authorizations all arrived under 10 min, so neither webhook nor late authorization explains it. Effects: capture the 34 authorized payments before they lapse, set the 18 failed orders to processing, message those customers that their order is confirmed, and roll the 4.8.8 plugin deploy back to 4.8.6."
+   }
+  },
+  {
+   "run_id": "dev-06-r3-7988d8f40faf",
+   "case_id": "dev-06",
+   "now": 1795249800,
+   "proposal": {
+    "asks": [
+     {
+      "order_id": 10978,
+      "reason": "Razorpay payment failed outright (no authorization); decide whether to invite the customer to retry."
+     },
+     {
+      "order_id": 10979,
+      "reason": "Razorpay payment failed outright; customer may need a retry link rather than an automatic fix."
+     },
+     {
+      "order_id": 10982,
+      "reason": "Netbanking payment failed (₹50,629); large ticket, decide on manual follow-up with the customer."
+     },
+     {
+      "order_id": 11001,
+      "reason": "UPI payment failed outright (₹30,008); decide whether to retry or release."
+     },
+     {
+      "order_id": 11008,
+      "reason": "Netbanking payment failed; customer may have been debited — bank check needed before retry."
+     }
+    ],
+    "cause": "plugin_670",
+    "cause_note": "Deploy 1840000103 moved Razorpay plugin 4.8.6 -> 4.8.8 on 20 Nov ~15:22 IST; first stuck-authorized payment at 17:11 IST. Matches public issue #670 in Razorpay's WooCommerce plugin (4.8.8, Payment Action = Authorize).",
+    "effects": [
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10980,
+       10983,
+       10984,
+       10985,
+       10986,
+       10987,
+       10988,
+       10991,
+       10992,
+       10995,
+       10996,
+       10997,
+       11000,
+       11004,
+       11005,
+       11006,
+       11007,
+       11009,
+       11010,
+       11011,
+       11012,
+       11013,
+       11014,
+       11015,
+       11016,
+       11017,
+       11018,
+       11019,
+       11020,
+       11021,
+       11022,
+       11023,
+       11024,
+       11025
+      ],
+      "template": null,
+      "type": "capture_payments"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10980,
+       10984,
+       10986,
+       10987,
+       10988,
+       10991,
+       10996,
+       11000,
+       11007,
+       11009,
+       11010,
+       11012,
+       11013,
+       11017,
+       11019,
+       11021,
+       11023,
+       11025
+      ],
+      "template": null,
+      "type": "mark_orders_paid"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10980,
+       10984,
+       10986,
+       10987,
+       10988,
+       10991,
+       10996,
+       11000,
+       11007,
+       11009,
+       11010,
+       11012,
+       11013,
+       11017,
+       11019,
+       11021,
+       11023,
+       11025
+      ],
+      "template": "order_confirmed",
+      "type": "notify"
+     },
+     {
+      "deploy_id": 1840000103,
+      "order_ids": [],
+      "template": null,
+      "type": "rollback_deploy"
+     }
+    ],
+    "evidence_ids": [
+     "issue:670",
+     "deploy:1840000103",
+     "pay_j7GJsuYiMALTxm",
+     "pay_XaN3ojsCHuERsI",
+     "pay_IzNXApY3Q8ZnBv",
+     "pay_1g9wtwhP09mfJT",
+     "order:10980",
+     "order:10983",
+     "order:11009",
+     "order:11025",
+     "evt_fX5AYZMqHRCceP",
+     "ga4:2026-11-20"
+    ],
+    "recheck_at": null,
+    "side_findings": [
+     {
+      "evidence_ids": [
+       "pay_1g9wtwhP09mfJT",
+       "pay_wFBmJcn52W2hcl",
+       "pay_25MKZfbGwj6KFj",
+       "pay_BndkBzauQzv06m"
+      ],
+      "summary": "Five orders in the window have genuinely failed Razorpay payments (₹1,03,176, UPI/netbanking): no capture possible — confirm with banks before asking customers to retry."
+     },
+     {
+      "evidence_ids": [
+       "msg_BXsWq0QJMHaXOR",
+       "msg_qoAACiCw1GED1G"
+      ],
+      "summary": "Customers report the sale-week discount or coupon code not applying at checkout, costing orders independently of the payment defect."
+     }
+    ],
+    "summary": "Paid orders fell 72 (₹4,98,036) to 28 (₹3,13,332). Not traffic (sessions 5,359 vs 5,698) and not the webhook (enabled; every payment.authorized and order.paid delivered on the first attempt; all authorizations under 10 min). The break is plugin-side: 34 orders since 17:11 IST on 20 Nov have Razorpay payments stuck \"authorized\" and never captured — 18 shown Failed, 16 processing. This is issue #670 in plugin 4.8.8: when the customer does not return to the thank-you page and only the webhook arrives, the order is marked failed and the payment never captured. Auto-capture (12 min) has lapsed, so ₹1,60,718 will be voided unless captured now. Effects: capture those 34 payments, set the 18 failed orders to processing, send order_confirmed to those 18, and roll the plugin back to 4.8.6."
+   }
+  },
+  {
+   "run_id": "dev-07-r1-f94e72bc7861",
+   "case_id": "dev-07",
+   "now": 1795177800,
+   "proposal": {
+    "asks": [
+     {
+      "order_id": 10993,
+      "reason": "Pending order with UPI payment pay_uMXV7goF9O3sYd initiated but never authorized — decide whether to contact the customer or let it expire."
+     }
+    ],
+    "cause": "late_authorization",
+    "cause_note": "Auto-capture window is 12 minutes, but today's UPI/card authorizations landed 10 min to 6 h after creation, so they were left uncaptured and marked Failed. Issue #670 covers manual Authorize mode, which this store does not use.",
+    "effects": [
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10930,
+       10931,
+       10932,
+       10934,
+       10936,
+       10937,
+       10942,
+       10944,
+       10945,
+       10946,
+       10949,
+       10951,
+       10953,
+       10957,
+       10958,
+       10966,
+       10968,
+       10970,
+       10971,
+       10972,
+       10973,
+       10974,
+       10977,
+       10981,
+       10983
+      ],
+      "template": null,
+      "type": "capture_payments"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10930,
+       10931,
+       10932,
+       10934,
+       10936,
+       10937,
+       10942,
+       10944,
+       10945,
+       10946,
+       10949,
+       10951,
+       10953,
+       10957,
+       10958,
+       10966,
+       10968,
+       10970,
+       10971,
+       10972,
+       10973,
+       10974,
+       10977,
+       10981,
+       10983
+      ],
+      "template": null,
+      "type": "mark_orders_paid"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10930,
+       10931,
+       10932,
+       10934,
+       10936,
+       10937,
+       10942,
+       10944,
+       10945,
+       10946,
+       10949,
+       10951,
+       10953,
+       10957,
+       10958,
+       10966,
+       10968,
+       10970,
+       10971,
+       10972,
+       10973,
+       10974,
+       10977,
+       10981,
+       10983
+      ],
+      "template": "order_confirmed",
+      "type": "notify"
+     }
+    ],
+    "evidence_ids": [
+     "order:10953",
+     "pay_zxkluTCsYluSrD",
+     "pay_5Nh5pyyCicchOY",
+     "pay_Im7zWOX1rhxowH",
+     "pay_Ujj9bC3xJnfPiK",
+     "order:10930",
+     "order:10931",
+     "order:10932",
+     "order:10970",
+     "order:10983",
+     "evt_cCBTAV2AS4iAgw",
+     "msg_QqwaWXWL5Jtbvs",
+     "msg_O2KShriyUl3uYd",
+     "order:10993",
+     "pay_uMXV7goF9O3sYd"
+    ],
+    "recheck_at": null,
+    "side_findings": [
+     {
+      "evidence_ids": [
+       "msg_O2KShriyUl3uYd",
+       "order:10951",
+       "pay_cX3IT3g648PIw7",
+       "order:10965"
+      ],
+      "summary": "14 payments really failed (₹1,84,314.81), and one customer says ₹8,017 was debited although the payment failed — worth a bank/Razorpay check for auto-refund."
+     },
+     {
+      "evidence_ids": [
+       "issue:670"
+      ],
+      "summary": "The plugin is on 4.8.6; issue #670 reports authorized payments being marked Failed by the scheduled webhook job when the plugin runs in manual Authorize mode. Not this store's setting, but a reason to keep the plugin current."
+     }
+    ],
+    "summary": "Orders in the last 24h fell to 67 from 82, and only 27 are processing (₹3.28L) vs 75 (₹4.50L) a week earlier. The gap is 25 orders worth ₹2,62,854.90 whose Razorpay payments are still only authorized: their authorizations arrived 10–60 min (3 payments) or 1–6 h (22 payments) after creation, far past the 12-minute automatic-capture window, so nothing was captured and WooCommerce marked them Failed (\"Payment was not completed on time\"). 14 other payments genuinely failed; traffic is only ~5% lower, so this is not a visitor problem. Approving will capture the 25 authorized payments, set those orders to processing, and send each customer an order_confirmed message — recovering ₹2,62,854.90 of the dip. Separately: 14 truly failed payments (₹1,84,314.81) and one pending order whose UPI payment was never authorized."
+   }
+  },
+  {
+   "run_id": "dev-07-r3-2d71922d2870",
+   "case_id": "dev-07",
+   "now": 1795177800,
+   "proposal": {
+    "asks": [
+     {
+      "order_id": 10993,
+      "reason": "Pending ₹9,954.15 order whose payment was only created, never authorized — decide between a payment_retry message and letting it expire."
+     }
+    ],
+    "cause": "late_authorization",
+    "cause_note": "Banks/UPI authorized 25 payments 1–6 hours after checkout, long past the 12-minute automatic-capture timeout, so WooCommerce failed those orders before the authorization arrived. The plugin is on 4.8.6 with automatic capture, so issue #670 (Authorize mode) does not apply.",
+    "effects": [
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10930,
+       10931,
+       10932,
+       10934,
+       10936,
+       10937,
+       10942,
+       10944,
+       10945,
+       10946,
+       10949,
+       10951,
+       10953,
+       10957,
+       10958,
+       10966,
+       10968,
+       10970,
+       10971,
+       10972,
+       10973,
+       10974,
+       10977,
+       10981,
+       10983
+      ],
+      "template": null,
+      "type": "capture_payments"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10930,
+       10931,
+       10932,
+       10934,
+       10936,
+       10937,
+       10942,
+       10944,
+       10945,
+       10946,
+       10949,
+       10951,
+       10953,
+       10957,
+       10958,
+       10966,
+       10968,
+       10970,
+       10971,
+       10972,
+       10973,
+       10974,
+       10977,
+       10981,
+       10983
+      ],
+      "template": null,
+      "type": "mark_orders_paid"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       10930,
+       10931,
+       10932,
+       10934,
+       10936,
+       10937,
+       10942,
+       10944,
+       10945,
+       10946,
+       10949,
+       10951,
+       10953,
+       10957,
+       10958,
+       10966,
+       10968,
+       10970,
+       10971,
+       10972,
+       10973,
+       10974,
+       10977,
+       10981,
+       10983
+      ],
+      "template": "order_confirmed",
+      "type": "notify"
+     }
+    ],
+    "evidence_ids": [
+     "pay_5Nh5pyyCicchOY",
+     "pay_IV8dAL6EykojuG",
+     "pay_zxkluTCsYluSrD",
+     "pay_biS3lzQmsZVRLC",
+     "pay_uRH63Eg0I2krNX",
+     "pay_4KjDWBLnR1v3p1",
+     "order:10930",
+     "order:10949",
+     "order:10953",
+     "ga4:2026-11-19",
+     "ga4:2026-11-20"
+    ],
+    "recheck_at": null,
+    "side_findings": [
+     {
+      "evidence_ids": [
+       "pay_S5MlCp8I87gxKX",
+       "pay_QZYI2z2KLbAneM",
+       "pay_OjuWrGO5MOX868",
+       "pay_xt6WGxt7F3Un3V"
+      ],
+      "summary": "UPI declines are also up sharply: 13 failed UPI payments worth ₹164,797 today vs 5 worth ₹37,723 the same hours last week, plus one netbanking failure. These are declines, not late authorizations, so a separate bank check is worth it."
+     },
+     {
+      "evidence_ids": [
+       "order:10930",
+       "order:10953"
+      ],
+      "summary": "The dashboard capture window is 12 minutes while manual capture allows 4320 minutes; the mismatch with real bank authorization times is what silently failed these orders. Consider a longer window or a pending-payment flow instead of failing orders at ~11 minutes."
+     }
+    ],
+    "summary": "Paid-order revenue fell from ₹450,495.87 to ₹328,300.98 in the last 24h. The gap is 25 orders worth ₹262,854.90 that WooCommerce shows as failed while their Razorpay payments are authorized and uncaptured (e.g. order 10930 / pay_5Nh5pyyCicchOY, order 10953 / pay_zxkluTCsYluSrD). 21 UPI and 1 card payment were authorized 1–6h after creation, 3 UPI at 10–60 min; none a week ago. The automatic capture window is only 12 minutes, so each order hit \"Payment was not completed on time\" ~11 min after checkout and the money sat uncaptured. The webhook is enabled, every event was delivered first try with 0-minute lag, deploys are theme-only and GA4 sessions are flat (6,673 vs 7,031). Effects: capture the 25 payments, set those orders to processing, notify customers with order_confirmed."
+   }
+  },
+  {
+   "run_id": "dev-08-r1-6a5dd2ccc3a7",
+   "case_id": "dev-08",
+   "now": 1796373000,
+   "proposal": {
+    "asks": [
+     {
+      "order_id": 12160,
+      "reason": "UPI payment failed but Razorpay still shows no capture; customer may have been debited. Decide refund vs retry."
+     },
+     {
+      "order_id": 12163,
+      "reason": "Customer (msg_1StCcmZJSVUQsr) says UPI money left her bank though the order failed. Decide refund vs ask her to retry."
+     },
+     {
+      "order_id": 12167,
+      "reason": "Failed UPI payment of 7,901.94; confirm at Razorpay whether the customer was debited before retrying."
+     },
+     {
+      "order_id": 12168,
+      "reason": "Failed UPI payment of 3,431.07; customer may have been charged. Decide refund vs retry."
+     },
+     {
+      "order_id": 12169,
+      "reason": "Failed UPI payment of 2,420.91; verify debit at Razorpay and choose refund or retry."
+     },
+     {
+      "order_id": 12170,
+      "reason": "Failed UPI payment of 5,739.15; check for a customer debit before deciding how to close it."
+     },
+     {
+      "order_id": 12171,
+      "reason": "Customer (msg_ZEKGNLjl3YKMxI) says Rs 6,479 was deducted though the order failed. Refund or retry is the merchant's call."
+     },
+     {
+      "order_id": 12174,
+      "reason": "Failed UPI payment of 3,469.30; debit status needs checking before retry or refund."
+     },
+     {
+      "order_id": 12176,
+      "reason": "Failed UPI payment of 6,274.94; confirm whether the customer's bank debited before closing."
+     },
+     {
+      "order_id": 12177,
+      "reason": "Failed UPI payment of 3,036.74 just before now; a debit may still settle. Decide refund vs retry."
+     }
+    ],
+    "cause": "late_authorization",
+    "cause_note": "Razorpay's auto-capture window is 12 minutes; 10 UPI payments were authorized 10 minutes to 6 hours after the order, so the plugin's timeout marked the orders Failed and the money stayed authorized. Manual capture window is 72 h, so they can still be captured.",
+    "effects": [
+     {
+      "deploy_id": null,
+      "order_ids": [
+       12138,
+       12140,
+       12141,
+       12143,
+       12144,
+       12148,
+       12152,
+       12159,
+       12165,
+       12172
+      ],
+      "template": null,
+      "type": "capture_payments"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       12138,
+       12140,
+       12141,
+       12143,
+       12144,
+       12148,
+       12152,
+       12159,
+       12165,
+       12172
+      ],
+      "template": null,
+      "type": "mark_orders_paid"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       12138,
+       12140,
+       12141,
+       12143,
+       12144,
+       12148,
+       12152,
+       12159,
+       12165,
+       12172
+      ],
+      "template": "order_confirmed",
+      "type": "notify"
+     }
+    ],
+    "evidence_ids": [
+     "pay_fOYaF7xbN23zAk",
+     "pay_YithMymovUIYnR",
+     "pay_sP7DLfSjmFTL56",
+     "pay_wkyLKBsikvnvRY",
+     "pay_lcswemI9KwjSkh",
+     "pay_HPjDDxlUxgTEoz",
+     "pay_XDzoAUrK33bDIL",
+     "pay_P7N60vM7gVwwS3",
+     "pay_7Q9kjZSUW7KQlh",
+     "pay_avDnTbLfzg5T17",
+     "order:12138",
+     "order:12144",
+     "order:12152",
+     "order:12159",
+     "order:12165",
+     "order:12172"
+    ],
+    "recheck_at": null,
+    "side_findings": [
+     {
+      "evidence_ids": [
+       "pay_ciDUl0GOfOq86o",
+       "pay_0pzQozV1X80kG9",
+       "pay_Ta9ICyXxTB7XrJ",
+       "msg_ZEKGNLjl3YKMxI",
+       "msg_YKgvGRWWN8iFZJ",
+       "msg_1d9kZ95nmRaflv"
+      ],
+      "summary": "11 UPI payments failed for 53,020.39 rupees (vs 4 for 47,716.08 a week earlier), and four customers write that their bank shows the money gone. Refunds appear owed; three of them ask whether to pay again."
+     },
+     {
+      "evidence_ids": [
+       "pay_XDzoAUrK33bDIL",
+       "pay_avDnTbLfzg5T17",
+       "order:12144"
+      ],
+      "summary": "The 12-minute auto-capture timeout is far shorter than the UPI authorizations seen today (10 min to 6 h). Unless it is raised or manual capture is handled, late authorizations will keep producing Failed orders and refunded payments."
+     },
+     {
+      "evidence_ids": [
+       "issue:664"
+      ],
+      "summary": "Open plugin issue #664: refunding a late-authorized payment before its authorization event reaches the store can leave the order Processing for money already returned. Relevant if these are refunded by hand instead of captured."
+     }
+    ],
+    "summary": "Revenue for 2026-12-03 14:00 → 2026-12-04 14:00 is 334,050.68 against 495,725.23 the same hours a week earlier (-33%). Some of that is the sale week ending on 30 Nov (sessions 7,003 vs 8,154, and the banner came down on 1 Dec), but a real defect is mixed in: 10 UPI payments worth 50,503.73 were authorized late - between 10 minutes and 6 hours after checkout, well past Razorpay's 12-minute auto-capture window (manual window is 72 h). The plugin had already failed those orders at the 12-minute mark (\"Payment was not completed on time\"), so they are Failed in WooCommerce while Razorpay still shows the money as Authorized, and those customers were charged for nothing. Capturing the 10 payments and setting their orders to processing recovers the 50,503.73, and one order_confirmed message per customer tells them their order stands. The 72-hour manual capture window is still open, so this is recoverable now. Customers of the genuinely failed UPI payments are being left to the asks below."
+   }
+  },
+  {
+   "run_id": "dev-08-r2-c16662fa7b45",
+   "case_id": "dev-08",
+   "now": 1796373000,
+   "proposal": {
+    "asks": [],
+    "cause": "late_authorization",
+    "cause_note": "Capture is automatic with a 12-minute window; on 10 UPI orders the bank authorized only after 10-60 min or 1-6 h, after the plugin had already marked the order Failed, so nothing was captured.",
+    "effects": [
+     {
+      "deploy_id": null,
+      "order_ids": [
+       12138,
+       12140,
+       12141,
+       12143,
+       12144,
+       12148,
+       12152,
+       12159,
+       12165,
+       12172
+      ],
+      "template": null,
+      "type": "capture_payments"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       12138,
+       12140,
+       12141,
+       12143,
+       12144,
+       12148,
+       12152,
+       12159,
+       12165,
+       12172
+      ],
+      "template": null,
+      "type": "mark_orders_paid"
+     }
+    ],
+    "evidence_ids": [
+     "pay_fOYaF7xbN23zAk",
+     "pay_YithMymovUIYnR",
+     "pay_sP7DLfSjmFTL56",
+     "pay_wkyLKBsikvnvRY",
+     "pay_lcswemI9KwjSkh",
+     "pay_HPjDDxlUxgTEoz",
+     "pay_XDzoAUrK33bDIL",
+     "pay_P7N60vM7gVwwS3",
+     "pay_7Q9kjZSUW7KQlh",
+     "pay_avDnTbLfzg5T17",
+     "order:12138",
+     "order:12140",
+     "issue:670"
+    ],
+    "recheck_at": null,
+    "side_findings": [
+     {
+      "evidence_ids": [
+       "pay_7AiiVd3ttBQY6d",
+       "pay_oLXiqgShizGQ1G",
+       "pay_h1UG9dCblBLgGJ",
+       "pay_cS0ZktXPbsH6JM",
+       "pay_7NzabXe0pzUGbb",
+       "pay_wuStFM279fYYnS",
+       "pay_0pzQozV1X80kG9",
+       "pay_gyp3v7t1TP274o",
+       "pay_ciDUl0GOfOq86o",
+       "pay_Ta9ICyXxTB7XrJ"
+      ],
+      "summary": "UPI payment failures are up sharply and unrelated to the authorized ones: 11 failed UPI payments (₹53,020) this window vs 4 (₹47,716) last week, spread across the day — a bank/UPI-side failure pattern worth watching."
+     },
+     {
+      "evidence_ids": [
+       "issue:670"
+      ],
+      "summary": "The store runs Razorpay's WooCommerce plugin 4.8.6, while public issue #670 (authorize-mode orders showing Failed after the webhook job) is reported on 4.8.8 and still open; worth scheduling a plugin update review separately from this dip."
+     },
+     {
+      "evidence_ids": [
+       "order:12138",
+       "order:12137",
+       "pay_oLXiqgShizGQ1G"
+      ],
+      "summary": "Only ₹3,34,051 of ₹4,22,314 in orders this window reached processing status; besides the 10 late-authorized orders, 11 genuine payment failures are the other gap, so recovering captures alone will not fully restore last week's level."
+     }
+    ],
+    "summary": "Captured revenue for the 24 h to 14:00 IST on 4 Dec is ₹3,34,051 against ₹4,95,725 a week earlier (-33%); failed orders rose from 6 to 21. The new pattern: 10 UPI orders (₹50,504) are \"failed\" at WooCommerce but \"authorized\" at Razorpay. Their notes say \"Payment was not completed on time\" ~11-12 min after checkout, matching the 12-minute automatic-capture window, while the bank actually authorized 10-60 min or 1-6 h later (7 in the 1-6 h band; none last week). Webhook is enabled and all deliveries landed first try in 0 minutes; issue #670 does not match (needs Payment Action = Authorize; this store auto-captures); traffic and deploys show no checkout breakage. Effects: capture those 10 Razorpay payments and set the 10 orders to processing, recovering about ₹50,504."
+   }
+  },
+  {
+   "run_id": "dev-12-r1-0eee4a22cc2c",
+   "case_id": "dev-12",
+   "now": 1796128200,
+   "proposal": {
+    "asks": [],
+    "cause": "late_authorization",
+    "cause_note": "Authorization events arrived after Razorpay's 12-minute auto-capture window: payments are captured but the store never received payment.authorized, so the orders stayed pending.",
+    "effects": [
+     {
+      "deploy_id": null,
+      "order_ids": [
+       11830,
+       11832,
+       11836,
+       11838,
+       11840,
+       11841,
+       11842,
+       11845,
+       11847,
+       11848
+      ],
+      "template": null,
+      "type": "capture_payments"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       11830,
+       11832,
+       11836,
+       11838,
+       11840,
+       11841,
+       11842,
+       11845,
+       11847,
+       11848
+      ],
+      "template": null,
+      "type": "mark_orders_paid"
+     },
+     {
+      "deploy_id": null,
+      "order_ids": [
+       11830,
+       11832,
+       11836,
+       11838,
+       11840,
+       11841,
+       11842,
+       11845,
+       11847,
+       11848
+      ],
+      "template": "order_confirmed",
+      "type": "notify"
+     }
+    ],
+    "evidence_ids": [
+     "order:11830",
+     "order:11832",
+     "order:11836",
+     "order:11838",
+     "order:11840",
+     "order:11841",
+     "order:11842",
+     "order:11845",
+     "order:11847",
+     "order:11848",
+     "pay_NFIxM0NwIvHLa6"
+    ],
+    "recheck_at": null,
+    "side_findings": [
+     {
+      "evidence_ids": [
+       "order:11775",
+       "order:11816",
+       "order:11818",
+       "order:11824",
+       "order:11831"
+      ],
+      "summary": "Six UPI payments failed in the window (₹50,134) and their orders went to failed; only the ones I could read are listed. These customers got no goods and may retry - consider payment_retry outreach."
+     },
+     {
+      "evidence_ids": [
+       "issue:661",
+       "issue:664"
+      ],
+      "summary": "Open plugin bugs that can bite the same checkout: #661 empties the webhook secret when settings are saved again, and #664 applies a refund before a late authorization, leaving a paid-looking order for money already returned."
+     }
+    ],
+    "summary": "Revenue for the last 24h is down 27%: 92 paid orders / ₹6,70,436 vs 95 / ₹9,23,222 a week earlier. The gap is 34 orders worth ₹1,68,680 that sit in WooCommerce 'pending' although Razorpay shows their payments captured (none were pending a week ago). 70 payments (₹3,64,443) reached authorized with no payment.authorized webhook in the log, against 0 a week earlier - the authorizations came after the 12-minute auto-capture window and the store was never told they had been paid. The webhook itself is enabled and deliveries are clean, so this is not a webhook fault. Order 11847 is a clear example: its Razorpay payment pay_NFIxM0NwIvHLa6 was created about 12 minutes after checkout and is captured, yet the order has no paid note. Proposed: capture those payments (a no-op where already captured), mark the orders processing so their revenue counts, and send the customers order_confirmed."
+   }
+  }
+ ]
+}

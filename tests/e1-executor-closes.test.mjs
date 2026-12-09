@@ -29,15 +29,16 @@ const crashingAfter = (log, n) => {
 };
 const halt = which => ({ read: async () => ({ stop: which === 'stop', switch: which === 'switch' }) });
 
-// An approved capture-only run whose log holds an open intent the plan never makes: a mark-paid on one of the case's
-// mark-paid targets, as an earlier attempt that crashed after announcing it would leave it. No current path writes
-// one (a resume plans the same keys); a log from an earlier executor, or a hand repair, can.
+// An approved capture and mark-paid run whose log holds an open intent the plan never makes: a mark-paid on one of the
+// case's mark-paid targets that this proposal leaves out, as an earlier attempt that crashed after announcing it would
+// leave it. No current path writes one (a resume plans the same keys); a log from an earlier executor, or a hand
+// repair, can.
 async function withStray(t) {
   const dir = fresh(t);
   const c = captureCase();
-  const { sim, log, proposal, events } = await approvedRun(dir, { c });
+  const [order_id, ...rest] = c.money.effects.find(e => e.type === 'mark_orders_paid').order_ids;
+  const { sim, log, proposal, events } = await approvedRun(dir, { c, proposal: { ...c.money, effects: c.money.effects.map(e => ({ ...e, order_ids: rest })) } });
   onEnd(t, () => sim.close());
-  const order_id = c.money.effects.find(e => e.type === 'mark_orders_paid').order_ids[0];
   const { nonce } = events().find(e => e.type === 'decision').approval;
   const stray = log.append('op_intent', { key: opKey(nonce, 'mark_paid', order_id), op: 'mark_paid', effect: 'mark_orders_paid', order_id,
     transaction_id: (await paymentOf(sim.backend, order_id)).id, before: (await sim.backend.wcGetOrder(order_id)).body });
@@ -45,13 +46,13 @@ async function withStray(t) {
 }
 
 test('a resume that finishes closes an open intent the plan no longer makes, as never sent', async t => {
-  const { dir, c, sim, log, proposal, events, stray } = await withStray(t);
+  const { dir, sim, log, proposal, events, stray } = await withStray(t);
   const result = await resume({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend });
   assert.equal(result.status, 'applied');
-  assert.equal(result.applied.length, c.proposal.effects[0].order_ids.length);
+  assert.equal(result.applied.length, 2 * proposal.effects[0].order_ids.length, 'a capture and a mark-paid per order');
   const closed = outcomeOf(events(), stray);
   assert.deepEqual([closed?.outcome, closed?.error], ['refused', { code: 'not_sent', reason: 'not_planned' }]);
-  assert.equal(landedWrites(dir).filter(w => w.op !== 'capture_payment').length, 0, 'the stray mark-paid was never sent');
+  assert.equal(landedWrites(dir).filter(w => w.order_id === stray.order_id).length, 0, 'the stray mark-paid was never sent');
   // A crash after the run finished, before the verification: the next resume finds it applied, not refused.
   const writes = landedWrites(dir).length;
   const again = await resume({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend });
@@ -122,11 +123,13 @@ test('a plan with nothing to send still reads the controls and checks it holds t
   const dir = fresh(t);
   const c = captureCase();
   const ids = c.proposal.effects[0].order_ids;
-  // Every payment the proposal captures is captured before it is priced, so the plan has nothing to send.
+  // Every payment the proposal captures is captured, and its order marked paid, before it is priced, so the plan has
+  // nothing to send.
   const before = async backend => {
     for (const id of ids) {
       const p = await paymentOf(backend, id);
       if (p.status === 'authorized') await backend.capturePayment({ payment_id: p.id, amount_paise: p.amount_paise });
+      await backend.wcUpdateOrder(id, { status: 'processing', transaction_id: p.id, meta_data: [] });
     }
   };
   const { sim, log, proposal, events } = await approvedRun(dir, { c, before });

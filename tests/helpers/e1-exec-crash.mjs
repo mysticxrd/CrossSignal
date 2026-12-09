@@ -1,4 +1,4 @@
-// Approves the `capture` proposal (or `money`, capture and mark-paid, or `full`, the whole oracle) in `dir`, then executes it and stops dead at
+// Approves the `capture` proposal (capture and mark-paid, as `money` is, or `full`, the whole oracle) in `dir`, then executes it and stops dead at
 // the `nth` write (1-based): with `after`, once the simulator has journalled it and before it replies (a lost
 // acknowledgement); with `before`, after its op_intent is on disk and before the backend is called. The world
 // snapshot is kept beside the run log, and anchored in it, before execution starts, as every execution keeps it. It says
