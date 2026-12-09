@@ -6,9 +6,9 @@
 
 **Blocked by:** None - can start immediately
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The leak scanner finds nothing in the prompt, and it names no build, eval, symptom or frequency word.
-- [ ] Every cause name, effect and template appears; the prompt is the same text for every development case.
-- [ ] The first send of a run, prompt and 21 tools and trigger, stays far under the 300 kB send cap; its reservation is shown in the PR.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] The leak scanner finds nothing in the prompt, and it names no build, eval, symptom or frequency word.
+- [x] Every cause name, effect and template appears; the prompt is the same text for every development case.
+- [x] The first send of a run, prompt and 21 tools and trigger, stays far under the 300 kB send cap; its reservation is shown in the PR.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

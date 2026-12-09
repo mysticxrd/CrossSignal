@@ -21,11 +21,14 @@ const lines = AGENT_PROMPT.split('\n');
 
 test('the leak scanner finds nothing, and no word names the build, judging, a symptom or how often', () => {
   for (const { key } of keys) assert.deepEqual(scanForLeaks({ system: AGENT_PROMPT }, { now: key.now }), [], key.case_id);
-  const banned = /lookalike|decoy|simulat|\beval|grad(e|er|ing)\b|scor(e|ed|ing)|benchmark|answer|\btests?\b|\bcases?\b|seed|held.?out|fixture|often|usually|typical|rarely|common|likely|symptom|sign of|look for|check (the|whether)|before (you )?propos|enough evidence|when (you are )?(sure|ready)/i;
+  const banned = /lookalike|decoy|simulat|\beval|grad(e|ed|er|es|ing)\b|judg|oracle|verif|scor(e|ed|ing)|benchmark|answer|expected|\btests?\b|\bcases?\b|seed|held.?out|fixture|often|frequen|usually|typical|rarely|common|likely|symptom|sign of|look for|check (the|whether)|before (you )?propos|enough evidence|when (you are )?(sure|ready)/i;
   assert.equal(AGENT_PROMPT.match(banned), null);
 });
 
-test('every cause name, effect and template is listed once, and no line maps a cause to an effect', () => {
+// The effect names themselves pair with some causes (enable_webhook, update_plugin, rollback_deploy); the propose
+// schema the model reads already lists both enums. What this checks is narrower: no cause line names an effect and no
+// effect line names a cause, so the prompt adds no pairing of its own.
+test('every cause name, effect and template is listed once, and no cause line names an effect or effect line a cause', () => {
   for (const name of CAUSE_NAMES) assert.equal(lines.filter(l => l.startsWith(`- ${name}: `)).length, 1, name);
   assert.equal(lines.filter(l => l.startsWith('- other: ')).length, 1);
   for (const type of EFFECT_TYPES) assert.equal(lines.filter(l => l.startsWith(`- ${type}: `)).length, 1, type);
@@ -36,11 +39,14 @@ test('every cause name, effect and template is listed once, and no line maps a c
   for (const line of Object.values(EFFECT_LINES)) for (const name of CAUSE_NAMES) assert.ok(!line.includes(name), `${name} in an effect line`);
 });
 
-test('the prompt holds no case: no case id, frozen now or world hash of any development case', () => {
+test('the prompt holds no case, and its world facts and limits come from the world version and the loop', () => {
   for (const { key } of keys) {
     for (const value of [key.case_id, String(key.now), ist(key.now), key.world_hash]) assert.ok(!AGENT_PROMPT.includes(value), `${key.case_id}: ${value}`);
   }
   assert.ok(AGENT_PROMPT.includes('Sale week ran from 2026-11-23 to 2026-11-30'));
+  assert.ok(AGENT_PROMPT.includes('India Standard Time (UTC+05:30)'));
+  assert.ok(AGENT_PROMPT.includes('fell at least 25% below the same 24 hours 7 days earlier'));
+  assert.ok(AGENT_PROMPT.includes('You have 30 calls') && AGENT_PROMPT.includes('up to 5 read calls') && AGENT_PROMPT.includes('after 2 refused proposes'));
 });
 
 test('the prompt version is its hash and moves the harness version off every code policy\'s', () => {
