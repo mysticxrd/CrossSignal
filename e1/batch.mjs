@@ -147,12 +147,14 @@ export function surveyBatch({ batch, cases, repeats, system, caps = LOOP_CAPS, d
 // on refuses (`batch_switch_on`). A run that throws stops the
 // batch: no further run starts, the runs in flight finish (the lock is never freed under a live writer; decision
 // `drain`), and the first error is thrown; the next start settles what it left. `onLocked` and `onJournaled` (handed
-// to every simulator) are for tests. `capMicros` (decision `batch-cap`) caps what this batch's runs, restarts
+// to every simulator) are for tests; `onFinished(runs)` runs once every run is closed, still under the lock (the batch
+// command's closing check). `capMicros` (decision `batch-cap`) caps what this batch's runs, restarts
 // included, may hold in the ledger, in admission; null leaves the ceiling the only limit.
 // Returns each planned run's id, case, repeat, whether this start ran it, and its status (its case's outcome when the
 // case was not admitted or not scored).
 export async function runBatch({ batch, cases, repeats, card, system, fetchFor, apiKey, budget, runMicros = LOOP_CAPS.run_micros,
-  dir, lockPath, caps = LOOP_CAPS, concurrency = CONCURRENCY_LIMIT, capMicros = null, onLocked = async () => {}, onJournaled }) {
+  dir, lockPath, caps = LOOP_CAPS, concurrency = CONCURRENCY_LIMIT, capMicros = null, onLocked = async () => {}, onFinished = async () => {},
+  onJournaled }) {
   requireThat(Number.isInteger(concurrency) && concurrency >= 1 && concurrency <= CONCURRENCY_LIMIT,
     `batch: concurrency must be 1..${CONCURRENCY_LIMIT}, not ${concurrency}`);
   const release = takeBatchLock(lockPath);
@@ -200,6 +202,8 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
     };
     await Promise.all(Array.from({ length: Math.min(concurrency, todo.length) }, worker));
     if (failure) throw failure.error;
+    // Still under the lock, so no other start writes a log or a ledger row while the caller's closing check reads them.
+    await onFinished(done);
     return done;
   } finally {
     release();

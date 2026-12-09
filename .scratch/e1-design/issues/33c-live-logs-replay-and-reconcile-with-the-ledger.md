@@ -6,8 +6,8 @@
 
 **Blocked by:** 33b: `--live` runs a capped batch on the shared ledger
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A stub-DeepSeek batch's logs replay `reproduced`, byte for byte, with nothing sent.
-- [ ] A ledger row changed after the batch makes the reconciliation exit 1 naming the row.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] A stub-DeepSeek batch's logs replay `reproduced`, byte for byte, with nothing sent.
+- [x] A ledger row changed after the batch makes the reconciliation exit 1 naming the row.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

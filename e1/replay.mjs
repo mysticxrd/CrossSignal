@@ -24,14 +24,9 @@ export function readRecording(path) {
   return { bytes, events: chain.events };
 }
 
-// Both offline providers construct calls in this wire order. Canonical JSONL preserved the arguments string
-// but sorted the surrounding keys. The next send_intent checks the wire bytes recovered here.
-function replyOf(outcome) {
-  const raw = structuredClone(outcome.response), message = raw.choices[0].message;
-  if (message.tool_calls) message.tool_calls = message.tool_calls.map(({ id, type, function: fn }) =>
-    ({ id, type, function: { name: fn.name, arguments: fn.arguments } }));
-  return new Response(JSON.stringify(raw));
-}
+// The recorded reply goes back as logged, its keys sorted: the loop echoes each call through wireCall, so the next
+// request's bytes never depend on the reply's key order. The next send_intent checks them.
+const replyOf = outcome => new Response(JSON.stringify(outcome.response));
 
 function describe(value) {
   const text = canonicalJson(value) ?? '(missing)';
@@ -53,7 +48,8 @@ export async function replayRecording({ events, bytes }, { world, key, rebuild, 
   try {
     const clock = openCaseClock({ world, now: key.now });
     sim = openSimulator({ world, clock: clock.now, journal: join(dir, 'replay.sim.jsonl'), rebuild });
-    budget = new OrderBudget(':memory:', 0);
+    // A replay sends nothing, so its own ledger takes any amount: a priced card's reservations are rebuilt, not spent.
+    budget = new OrderBudget(':memory:', Number.MAX_SAFE_INTEGER);
     budget.claim(header.run_id, card.provider);
     writer = createRunLog(path, header);
     let turn = 0;

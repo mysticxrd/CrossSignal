@@ -18,6 +18,12 @@
 // reads the ledger read-only, and it says so instead when the start it describes would be refused.
 // After a live batch, each void or crashed run is printed with the provider's errors as the run log holds them,
 // key already hidden (e1/provider.mjs).
+//
+// Ticket 33c: the closing check. Each planned run prints its status and what it spent in the ledger, settled and still
+// held. Every log is replayed from its recorded answers with nothing sent (e1:replay --check does one), and every
+// send_attempt line is matched with its ledger row (e1/reconcile.mjs). A log that replays differently or a row that
+// disagrees exits 1 once everything is printed, and writes nothing (decision `reconcile-exit`). A code batch closes
+// with the same replay.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -31,6 +37,7 @@ import { buildCase } from '../e1/case.mjs';
 import { CODE_KEY, codeCard, codeProvider } from '../e1/code-provider.mjs';
 import { LOOP_CAPS } from '../e1/loop.mjs';
 import { loadPriceCard } from '../e1/price-card.mjs';
+import { reconcile } from '../e1/reconcile.mjs';
 import { AGENT_PROMPT, PROMPT_VERSION } from '../e1/prompt.mjs';
 import { checkCatalog, validKey } from '../e1/provider.mjs';
 import { restartId } from '../e1/run.mjs';
@@ -38,13 +45,13 @@ import { VOID_STATUSES } from '../e1/run-log.mjs';
 import { OrderBudget, spendCeilingMicros } from '../order-recovery/budget.mjs';
 import { keysPath } from './run-e1-world-report.mjs';
 import { methods } from './verify-e1.mjs';
-import { batchSystem, checkLog, logFiles } from './e1-replay.mjs';
+import { LIVE_CARD, batchSystem, checkLog, logFiles } from './e1-replay.mjs';
+
+export { LIVE_CARD };
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const PREREGISTERED = JSON.parse(readFileSync(new URL('../e1/preregistration.json', import.meta.url), 'utf8'));
 const METHODS = Object.keys(methods({}));
-// The agent's price card (section 9 decision 1).
-export const LIVE_CARD = 'deepseek-v4.1-flash-1017';
 const usd = micros => `$${(micros / 1e6).toFixed(6)}`;
 
 const commonDir = () => execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: root, encoding: 'utf8' }).trim();
@@ -98,11 +105,16 @@ export async function batchCommand(args, { dir = resolve(root, 'outputs/e1-runlo
     if (values.estimate) return estimate({ plan, budget, capMicros, card, log });
     await checkCatalog({ card, key, fetchImpl });
     mkdirSync(join(dir, values.batch), { recursive: true });
-    const runs = await runBatch({ ...plan, card, apiKey: key, budget, capMicros, lockPath: lockPath ?? sharedLockPath(), fetchFor });
-    report(runs, join(dir, values.batch), log);
-    voids(join(dir, values.batch), log);
-    log(`batch cap ${usd(capMicros)} this start; ledger: ${usd(budget.usedMicrosBy(runIds(plan, budget)))} held by this batch; ${usd(budget.usedMicros())} used of ${usd(budget.ceilingMicros)}`);
-    return runs;
+    const folder = join(dir, values.batch);
+    return await runBatch({ ...plan, card, apiKey: key, budget, capMicros, lockPath: lockPath ?? sharedLockPath(), fetchFor,
+      onFinished: async runs => {
+        const ids = runs.flatMap(r => [r.run_id, restartId(r.run_id)]), rows = budget.sendsBy(ids);
+        report(runs, folder, log, id => spendOf(rows.filter(r => r.run === id || r.run === restartId(id))));
+        voids(folder, log);
+        const failures = [...await replayAll(folder, log), ...reconciled(folder, rows, corrections(), log)];
+        log(`batch cap ${usd(capMicros)} this start; ledger: ${usd(budget.usedMicrosBy(ids))} held by this batch; ${usd(budget.usedMicros())} used of ${usd(budget.ceilingMicros)}`);
+        closingCheck(failures);
+      } });
   } finally {
     budget.close();
   }
@@ -113,23 +125,22 @@ async function codeBatch({ values, method, cases, repeats, dir, lockPath, log })
   mkdirSync(join(dir, values.batch), { recursive: true });
   const budget = new OrderBudget(join(dir, values.batch, 'ledger.sqlite'), 0);
   try {
-    const runs = await runBatch({ batch: values.batch, cases, repeats, card, apiKey: CODE_KEY, budget, runMicros: 0, dir,
-      system: batchSystem(method),
-      lockPath: lockPath ?? sharedLockPath(), fetchFor: ({ caseId }) => codeProvider(card, methods(byId.get(caseId).key)[method]).fetchImpl });
     const folder = join(dir, values.batch);
-    report(runs, folder, log);
-    for (const file of logFiles(folder)) {
-      const result = await checkLog(join(folder, file));
-      log(`replay ${file}: ${result.status} ${result.detail ?? result.head}`);
-    }
-    return runs;
+    return await runBatch({ batch: values.batch, cases, repeats, card, apiKey: CODE_KEY, budget, runMicros: 0, dir,
+      system: batchSystem(method),
+      lockPath: lockPath ?? sharedLockPath(), fetchFor: ({ caseId }) => codeProvider(card, methods(byId.get(caseId).key)[method]).fetchImpl,
+      onFinished: async runs => {
+        report(runs, folder, log);
+        closingCheck(await replayAll(folder, log));
+      } });
   } finally {
     budget.close();
   }
 }
 
-function report(runs, folder, log) {
-  for (const r of runs) log(`${r.run_id.padEnd(32)} ${r.ran ? 'ran    ' : 'skipped'} ${r.status}`);
+// One line per planned run; a live batch adds what its attempts spent in the ledger, first attempt and restart together.
+function report(runs, folder, log, spend = () => '') {
+  for (const r of runs) log(`${r.run_id.padEnd(32)} ${r.ran ? 'ran    ' : 'skipped'} ${r.status.padEnd(22)} ${spend(r.run_id)}`.trimEnd());
   log(`${runs.filter(r => r.ran).length} ran, ${runs.filter(r => !r.ran).length} already closed; logs in ${folder}`);
 }
 
@@ -149,7 +160,57 @@ function voids(folder, log) {
   }
 }
 
-const runIds = (plan, budget) => surveyBatch({ ...plan, budget }).flatMap(r => [r.run_id, restartId(r.run_id)]);
+// Settled spend, and what stays reserved and counted in full, from the ledger rows of one run. An attempt stays
+// unsettled when it got no answer to settle on: a retried 429 or 5xx, a timeout, a void send, a broken reservation
+// bound, or a kill before its settle.
+function spendOf(rows) {
+  const settled = rows.reduce((sum, r) => sum + (r.accounted ?? 0), 0), held = rows.reduce((sum, r) => sum + (r.accounted === null ? r.reserved : 0), 0);
+  return `${usd(settled)} settled${held ? `, ${usd(held)} unsettled` : ''}`;
+}
+
+// Every log replayed from its recorded answers with nothing sent (e1/replay.mjs, ticket 33c). A log with nothing
+// external to rebuild from (a void or crashed run, a retried send) returns `unreproducible`, printed and no failure.
+// A thrown error is one: this start just wrote the log under its own pin, so a log that replays differently, a pin
+// or world it does not match, or a reply it lacks means the log is wrong. A log with no whole header is voids()'.
+async function replayAll(folder, log) {
+  const failures = [];
+  for (const file of logFiles(folder)) {
+    const found = readLog(folder, file.slice(0, -'.jsonl'.length));
+    if (found.broken) { failures.push(`replay ${file}: broken at seq ${found.broken.seq}, ${found.broken.reason}`); continue; }
+    if (found.events.length === 0) continue;
+    try {
+      const result = await checkLog(join(folder, file));
+      log(`replay ${file}: ${result.status} ${result.detail ?? result.head}`);
+      if (result.status === 'harness_changed') failures.push(`replay ${file}: harness_changed ${result.detail ?? ''}`.trimEnd());
+    } catch (error) {
+      failures.push(`replay ${file}: ${error.message}`);
+    }
+  }
+  return failures;
+}
+
+// The ledger corrections the owner has settled (scripts/e1-settle-correction.mjs).
+const corrections = () => readFileSync(resolve(root, 'e1/ledger-corrections.jsonl'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
+
+// Each send_attempt line against its ledger row (e1/reconcile.mjs); held and corrected rows are listed. A broken log is
+// left out with its run's rows: replayAll already fails the check on it, and its rows would only read as mismatches.
+function reconciled(folder, rows, fixes, log) {
+  const found = logFiles(folder).map(file => ({ id: file.slice(0, -'.jsonl'.length), ...readLog(folder, file.slice(0, -'.jsonl'.length)) }));
+  const broken = new Set(found.filter(l => l.broken).map(l => l.id)), logs = found.filter(l => !l.broken);
+  const kept = rows.filter(r => !broken.has(r.run));
+  const { mismatches, held, corrected } = reconcile(logs, kept, fixes);
+  for (const line of held) log(`held ${line}`);
+  for (const line of corrected) log(`corrected ${line}`);
+  const lines = logs.reduce((sum, l) => sum + l.events.filter(e => e.type === 'send_attempt').length, 0);
+  log(`reconciled ${lines} send attempts in ${logs.length} logs with ${kept.length} ledger rows: ${mismatches.length} mismatched, ${held.length} held, ${corrected.length} corrected`);
+  return mismatches.map(line => `ledger ${line}`);
+}
+
+// A failed closing check exits 1 (decision `reconcile-exit`) after everything is printed; it writes nothing.
+function closingCheck(failures) {
+  if (failures.length === 0) return;
+  throw Object.assign(new Error(`closing_check_failed: ${failures.length} found`), { detail: failures.join('\n') });
+}
 
 // The worst case of a start, before anything is sent. A run still to run may spend the run cap on its first attempt
 // and, if that is void, again on its restart; a first attempt already closed void spends it once more. Admission

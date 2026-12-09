@@ -42,6 +42,12 @@ const fill = (key, slots = {}) => LOOP_NOTES[key].replace(/\{(\w+)\}/g, (_, slot
 const refusal = (key, slots) => ({ error: { code: 'BAD_REQUEST_ERROR', description: 'The call was not run' }, note: fill(key, slots) });
 // Nebius's tool shape for each toolset definition, in the toolset's order.
 const asNebius = ({ name, description, schema }) => ({ type: 'function', function: { name, description, strict: true, parameters: schema } });
+// A call goes back to the model in one fixed shape, whatever key order or extra fields the reply carried. The run
+// log keeps replies as canonical JSON, which sorts keys, so a replay can rebuild the next request's bytes only if
+// they never depended on the reply's own order.
+export const wireCall = call => call && typeof call === 'object' ? { id: call.id, type: call.type,
+  function: call.function && typeof call.function === 'object'
+    ? { name: call.function.name, arguments: call.function.arguments } : call.function } : call;
 
 // Section 7 decision 17: every call but propose counts, run or refused by the toolset or for not being alone; a call
 // the loop cut for a cap (the 6th read of a turn, or one past the 30th) was never made, so it is not counted.
@@ -157,7 +163,7 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
     // Reasoning stays in the run log only (ticket 02, finding 4): the assistant turn goes back without it. A turn
     // with no calls goes back with text, never null, since an OpenAI-style API may refuse an empty assistant turn.
     history.push({ role: 'assistant', content: message.content ?? (asked.length > 0 ? null : ''),
-      ...(asked.length > 0 && { tool_calls: asked }) });
+      ...(asked.length > 0 && { tool_calls: asked.map(wireCall) }) });
 
     // A reply that calls nothing, or a forced reply that does not call propose, gets one nudge a run, then fails.
     // `finish_reason` is logged with the nudge: `length` means the reply hit the output cap before it called a tool.
