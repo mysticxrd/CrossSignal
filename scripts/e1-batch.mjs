@@ -4,37 +4,73 @@
 // controls/switch. The batch lock sits beside the shared ledger in the git common folder, so one batch runs at a time
 // across every worktree. Start the same command again after a kill and it runs only what the kill left unfinished.
 // A code policy spends nothing, so the batch keeps its own ledger at a ceiling of zero in its folder and never opens
-// the shared one (decision `own-ledger`). `--live` (a model batch, paid) refuses until the owner asks for one.
+// the shared one (decision `own-ledger`).
+//
+// Ticket 33b: a model batch, paid, on the owner's word only.
+//   npm run e1:batch -- --live --batch <name> --max-usd <usd> [--repeats 3] [--cases ...] [--estimate]
+// DeepSeek V4.1 Flash on Nebius through the E1 provider, the agent's prompt (e1/prompt.mjs), and the shared ledger at
+// order-recovery/spend.json's ceiling, so its spend counts against the one lifetime limit every worktree shares. The
+// key comes from NEBIUS_API_KEY in the environment, else from .env at the checkout root, and is never printed. One
+// unpaid catalog check runs before anything is claimed. `--max-usd` (decision `batch-cap`) caps what the batch's runs
+// may hold in the ledger: admission refuses a run once that and (runs in flight + 1) x $0.50 would pass it.
+// `--estimate` prints the worst case of what is still to run against the cap and the ceiling, and sends nothing.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { parseArgs, parseEnv } from 'node:util';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
-import { NAME, runBatch } from '../e1/batch.mjs';
+import { NAME, runBatch, surveyBatch } from '../e1/batch.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { CODE_KEY, codeCard, codeProvider } from '../e1/code-provider.mjs';
-import { OrderBudget } from '../order-recovery/budget.mjs';
+import { LOOP_CAPS } from '../e1/loop.mjs';
+import { loadPriceCard } from '../e1/price-card.mjs';
+import { AGENT_PROMPT, PROMPT_VERSION } from '../e1/prompt.mjs';
+import { checkCatalog, validKey } from '../e1/provider.mjs';
+import { restartId } from '../e1/run.mjs';
+import { OrderBudget, spendCeilingMicros } from '../order-recovery/budget.mjs';
 import { keysPath } from './run-e1-world-report.mjs';
 import { methods } from './verify-e1.mjs';
 import { batchSystem, checkLog, logFiles } from './e1-replay.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const PREREGISTERED = JSON.parse(readFileSync(new URL('../e1/preregistration.json', import.meta.url), 'utf8')).batch;
+const PREREGISTERED = JSON.parse(readFileSync(new URL('../e1/preregistration.json', import.meta.url), 'utf8'));
 const METHODS = Object.keys(methods({}));
+// The agent's price card (section 9 decision 1).
+export const LIVE_CARD = 'deepseek-v4.1-flash-1017';
+const usd = micros => `$${(micros / 1e6).toFixed(6)}`;
 
+const commonDir = () => execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: root, encoding: 'utf8' }).trim();
 // The batch lock's path: beside the shared ledger (order-recovery/budget.mjs) in the git common folder.
-export const sharedLockPath = () => resolve(execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'],
-  { cwd: root, encoding: 'utf8' }).trim(), 'crosssignal-e1-batch-lock.sqlite');
+export const sharedLockPath = () => resolve(commonDir(), 'crosssignal-e1-batch-lock.sqlite');
+// The shared ledger every paid send reserves in, whichever worktree sends it (scripts/e1-probe.mjs uses the same).
+export const sharedLedgerPath = () => resolve(commonDir(), 'crosssignal-order-model-budget.sqlite');
 
-// Runs the command `args` with logs under `dir` and the lock at `lockPath`; returns runBatch's list of runs.
-export async function batchCommand(args, { dir = resolve(root, 'outputs/e1-runlogs'), lockPath, log = console.log } = {}) {
-  const { values } = parseArgs({ args, options: { batch: { type: 'string' }, method: { type: 'string', default: 'checklist' },
-    repeats: { type: 'string', default: String(PREREGISTERED.runs_per_case) }, cases: { type: 'string' }, live: { type: 'boolean' } } });
-  requireThat(!values.live, 'live_batch_refused: a model batch is paid and waits for the owner to ask for one');
+// The Nebius key, from the environment or the .env file; never printed, and refused before anything is claimed.
+function nebiusKey(env, envFile) {
+  const key = env.NEBIUS_API_KEY ?? (existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')).NEBIUS_API_KEY : undefined);
+  requireThat(validKey(key), 'provider_key_unavailable: set NEBIUS_API_KEY or put it in .env');
+  return key;
+}
+
+// Runs the command `args` with logs under `dir` and the lock at `lockPath`; returns runBatch's list of runs, or
+// --estimate's figures. A live batch reserves in the ledger at `ledgerPath` under `ceilingMicros`, reads its key from
+// `env` or `envFile`, checks the catalog through `fetchImpl` and sends each run through `fetchFor(run)`, by default
+// `fetchImpl` too; tests replace these.
+export async function batchCommand(args, { dir = resolve(root, 'outputs/e1-runlogs'), lockPath, log = console.log, ledgerPath,
+  ceilingMicros, env = process.env, envFile = resolve(root, '.env'), fetchImpl = globalThis.fetch, fetchFor = () => fetchImpl } = {}) {
+  const { values } = parseArgs({ args, options: { batch: { type: 'string' }, method: { type: 'string' },
+    repeats: { type: 'string', default: String(PREREGISTERED.batch.runs_per_case) }, cases: { type: 'string' }, live: { type: 'boolean' },
+    'max-usd': { type: 'string' }, estimate: { type: 'boolean' } } });
   requireThat(typeof values.batch === 'string' && NAME.test(values.batch), `give --batch <name>, letters, digits, _ and - only, not ${values.batch}`);
-  requireThat(METHODS.includes(values.method), `--method is one of ${METHODS.join(', ')}, not ${values.method}`);
+  const live = values.live === true;
+  requireThat(!live || values.method === undefined, '--method is a code policy; a --live batch runs the model');
+  requireThat(live || (values['max-usd'] === undefined && !values.estimate), '--max-usd and --estimate go with --live');
+  const method = values.method ?? 'checklist';
+  requireThat(live || METHODS.includes(method), `--method is one of ${METHODS.join(', ')}, not ${method}`);
+  const capUsd = values['max-usd'];
+  requireThat(!live || (/^\d+(\.\d{1,6})?$/.test(capUsd ?? '') && Number(capUsd) > 0), `a --live batch needs --max-usd <usd>, above 0, not ${capUsd}`);
   const keyed = JSON.parse(readFileSync(keysPath, 'utf8')).cases, wanted = values.cases?.split(',') ?? keyed.map(c => c.id);
   for (const id of wanted) requireThat(keyed.some(c => c.id === id), `no development case ${id}`);
   const rows = loadDaily(), cases = keyed.filter(c => wanted.includes(c.id)).map(c => {
@@ -42,16 +78,36 @@ export async function batchCommand(args, { dir = resolve(root, 'outputs/e1-runlo
     delete spec.from; // the draw window, which only the counterfactual check reads
     return { id: c.id, key: c.key, world: buildCase(spec), rebuild: fix => buildCase({ ...spec, fix }) };
   });
-  const card = codeCard(values.method), byId = new Map(cases.map(c => [c.id, c]));
+  const repeats = Number(values.repeats);
+  if (!live) return codeBatch({ values, method, cases, repeats, dir, lockPath, log });
+
+  const card = loadPriceCard(LIVE_CARD), capMicros = Math.round(Number(capUsd) * 1e6);
+  const key = values.estimate ? null : nebiusKey(env, envFile);
+  const budget = new OrderBudget(ledgerPath ?? sharedLedgerPath(), ceilingMicros ?? spendCeilingMicros());
+  try {
+    const plan = { batch: values.batch, cases, repeats, system: AGENT_PROMPT, dir };
+    if (values.estimate) return estimate({ plan, budget, capMicros, card, log });
+    await checkCatalog({ card, key, fetchImpl });
+    mkdirSync(join(dir, values.batch), { recursive: true });
+    const runs = await runBatch({ ...plan, card, apiKey: key, budget, capMicros, lockPath: lockPath ?? sharedLockPath(), fetchFor });
+    report(runs, join(dir, values.batch), log);
+    log(`ledger: ${usd(budget.usedMicrosBy(runIds(plan, budget)))} held by this batch; ${usd(budget.usedMicros())} used of ${usd(budget.ceilingMicros)}`);
+    return runs;
+  } finally {
+    budget.close();
+  }
+}
+
+async function codeBatch({ values, method, cases, repeats, dir, lockPath, log }) {
+  const card = codeCard(method), byId = new Map(cases.map(c => [c.id, c]));
   mkdirSync(join(dir, values.batch), { recursive: true });
   const budget = new OrderBudget(join(dir, values.batch, 'ledger.sqlite'), 0);
   try {
-    const runs = await runBatch({ batch: values.batch, cases, repeats: Number(values.repeats), card, apiKey: CODE_KEY, budget, runMicros: 0, dir,
-      system: batchSystem(values.method),
-      lockPath: lockPath ?? sharedLockPath(), fetchFor: ({ caseId }) => codeProvider(card, methods(byId.get(caseId).key)[values.method]).fetchImpl });
-    for (const r of runs) log(`${r.run_id.padEnd(32)} ${r.ran ? 'ran    ' : 'skipped'} ${r.status}`);
-    log(`${runs.filter(r => r.ran).length} ran, ${runs.filter(r => !r.ran).length} already closed; logs in ${join(dir, values.batch)}`);
+    const runs = await runBatch({ batch: values.batch, cases, repeats, card, apiKey: CODE_KEY, budget, runMicros: 0, dir,
+      system: batchSystem(method),
+      lockPath: lockPath ?? sharedLockPath(), fetchFor: ({ caseId }) => codeProvider(card, methods(byId.get(caseId).key)[method]).fetchImpl });
     const folder = join(dir, values.batch);
+    report(runs, folder, log);
     for (const file of logFiles(folder)) {
       const result = await checkLog(join(folder, file));
       log(`replay ${file}: ${result.status} ${result.detail ?? result.head}`);
@@ -62,9 +118,44 @@ export async function batchCommand(args, { dir = resolve(root, 'outputs/e1-runlo
   }
 }
 
+function report(runs, folder, log) {
+  for (const r of runs) log(`${r.run_id.padEnd(32)} ${r.ran ? 'ran    ' : 'skipped'} ${r.status}`);
+  log(`${runs.filter(r => r.ran).length} ran, ${runs.filter(r => !r.ran).length} already closed; logs in ${folder}`);
+}
+
+const runIds = (plan, budget) => surveyBatch({ ...plan, budget }).flatMap(r => [r.run_id, restartId(r.run_id)]);
+
+// The worst case of a start, before anything is sent. A run still to run may spend the run cap on its first attempt
+// and, if that is void, again on its restart; a first attempt already closed void spends it once more. Admission
+// stops at the batch cap and at the ceiling, whichever is lower, so neither is ever passed by more than the
+// overshoot a single run's reservation can make (section 7 decision 12).
+function estimate({ plan, budget, capMicros, card, log }) {
+  const stands = surveyBatch({ ...plan, budget }), runMicros = LOOP_CAPS.run_micros;
+  const fresh = stands.filter(r => r.state === 'new').length, restarting = stands.filter(r => r.state !== 'new' && r.state !== 'done').length;
+  const held = budget.usedMicrosBy(stands.flatMap(r => [r.run_id, restartId(r.run_id)]));
+  const left = budget.ceilingMicros - budget.usedMicros(), toRun = fresh + restarting;
+  const gate = PREREGISTERED.gate_batch;
+  const figures = {
+    batch: plan.batch, model: card.model, prompt_version: PROMPT_VERSION, planned: stands.length, closed: stands.length - toRun, to_run: toRun,
+    worst_first_attempts_micros: toRun * runMicros, worst_with_restarts_micros: (2 * fresh + restarting) * runMicros,
+    planning_micros: Math.round(toRun * gate.planning_usd * 1e6 / gate.runs), expected_micros: Math.round(toRun * gate.expected_usd * 1e6 / gate.runs),
+    held_micros: held, cap_micros: capMicros, ceiling_micros: budget.ceilingMicros, ceiling_left_micros: left,
+  };
+  figures.most_this_start_micros = Math.max(0, Math.min(figures.worst_with_restarts_micros, capMicros - held, left));
+  log(`batch ${plan.batch}: ${stands.length} planned runs (${plan.cases.length} cases x ${plan.repeats}), ${figures.closed} closed, ${toRun} to run (${restarting} as restarts)`);
+  log(`model ${card.model}, prompt version ${PROMPT_VERSION.slice(0, 12)}, run cap ${usd(runMicros)}`);
+  log(`worst case: ${usd(figures.worst_first_attempts_micros)} first attempts, ${usd(figures.worst_with_restarts_micros)} if every one restarts`);
+  log(`planning ${usd(figures.planning_micros)}, expected ${usd(figures.expected_micros)} (gate batch rates, ${gate.runs} runs)`);
+  log(`batch cap ${usd(capMicros)}, already held by this batch ${usd(held)}; ceiling ${usd(budget.ceilingMicros)}, ${usd(left)} left`);
+  log(`the most this start can spend: ${usd(figures.most_this_start_micros)} (plus at most one send past a run's cap); nothing was sent`);
+  return figures;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try { await batchCommand(process.argv.slice(2)); } catch (error) {
+    // Provider errors arrive with the key already hidden (e1/provider.mjs).
     console.error(error.message);
+    if (error.detail) console.error(error.detail);
     process.exitCode = 1;
   }
 }

@@ -138,9 +138,10 @@ test('npm run e1:batch runs a code-policy batch once, and a second start skips i
   assert.deepEqual(again.map(r => [r.ran, r.status]), [[false, first[0].status]]);
 });
 
-test('e1:batch --live refuses, and writes nothing', async t => {
+test('e1:batch --live without --max-usd refuses, and writes nothing', async t => {
   const at = place(t);
-  await assert.rejects(batchCommand(['--batch', 'c1', '--live'], { dir: at.dir, lockPath: at.lockPath, log: () => {} }), /live_batch_refused/);
+  await assert.rejects(batchCommand(['--batch', 'c1', '--live'], { dir: at.dir, lockPath: at.lockPath, ledgerPath: at.ledger, log: () => {} }), /needs --max-usd/);
+  assert.equal(existsSync(at.ledger), false);
   assert.equal(existsSync(at.dir), false);
   assert.equal(existsSync(at.lockPath), false);
 });

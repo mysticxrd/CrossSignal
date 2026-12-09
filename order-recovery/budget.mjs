@@ -43,6 +43,11 @@ export class OrderBudget {
   }
   claimed(runId) { return Boolean(this.db.prepare('SELECT 1 FROM runs WHERE id=?').get(runId)); }
   usedMicros() { return this.db.prepare('SELECT COALESCE(SUM(COALESCE(accounted,reserved)),0) AS used FROM sends').get().used; }
+  // The same count over the listed runs only (E1's batch cap, e1/run.mjs Admission).
+  usedMicrosBy(runIds) {
+    const used = this.db.prepare('SELECT COALESCE(SUM(COALESCE(accounted,reserved)),0) AS used FROM sends WHERE run IN (SELECT value FROM json_each(?))');
+    return used.get(JSON.stringify(runIds)).used;
+  }
   // `admit` runs inside the same write transaction, so a caller's own cap (the E1 probe's) is checked atomically with
   // the insert: no other process can reserve between its read and this one's write.
   reserve(runId, attempt, micros, admit = () => {}) {

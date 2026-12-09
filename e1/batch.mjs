@@ -125,6 +125,14 @@ function standing(folder, runId, claimed) {
   return first || claimed(runId) ? { state: 'restart', restart: { run_id: runId, head: ZERO } } : { state: 'new' };
 }
 
+// Where each planned run stands, read from the logs in `dir/<batch>/` and the ledger's claims, without the lock and
+// without writing: what `--estimate` counts before a paid start (ticket 33b).
+export function surveyBatch({ batch, cases, repeats, system, caps = LOOP_CAPS, dir, budget }) {
+  const plan = planBatch({ batch, cases, repeats, harness: harnessVersion({ system, caps }) });
+  return plan.map(run => ({ run_id: run.run_id, case_id: run.case.id, repeat: run.repeat,
+    ...standing(join(dir, batch), run.run_id, id => budget.claimed(id)) }));
+}
+
 // Runs a batch: `cases` are { id, world, key, rebuild } (a development case, built), each run `repeats` times. A run's
 // turns come from `fetchFor({ caseId, repeat, runId, attempt })`, the provider's fetch for that attempt, at `apiKey`.
 // Logs and simulator journals go to `dir/<batch>/`. `budget` is the ledger every send reserves in, and `runMicros`
@@ -139,11 +147,12 @@ function standing(folder, runId, claimed) {
 // on refuses (`batch_switch_on`). A run that throws stops the
 // batch: no further run starts, the runs in flight finish (the lock is never freed under a live writer; decision
 // `drain`), and the first error is thrown; the next start settles what it left. `onLocked` and `onJournaled` (handed
-// to every simulator) are for tests.
+// to every simulator) are for tests. `capMicros` (decision `batch-cap`) caps what this batch's runs, restarts
+// included, may hold in the ledger, in admission; null leaves the ceiling the only limit.
 // Returns each planned run's id, case, repeat, whether this start ran it, and its status (its case's outcome when the
 // case was not admitted or not scored).
 export async function runBatch({ batch, cases, repeats, card, system, fetchFor, apiKey, budget, runMicros = LOOP_CAPS.run_micros,
-  dir, lockPath, caps = LOOP_CAPS, concurrency = CONCURRENCY_LIMIT, onLocked = async () => {}, onJournaled }) {
+  dir, lockPath, caps = LOOP_CAPS, concurrency = CONCURRENCY_LIMIT, capMicros = null, onLocked = async () => {}, onJournaled }) {
   requireThat(Number.isInteger(concurrency) && concurrency >= 1 && concurrency <= CONCURRENCY_LIMIT,
     `batch: concurrency must be 1..${CONCURRENCY_LIMIT}, not ${concurrency}`);
   const release = takeBatchLock(lockPath);
@@ -175,7 +184,8 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
     const unsettled = stands.filter(r => r.state === 'open' || r.state === 'broken').map(r => r.run_id);
     if (unsettled.length) throw refuse('batch_unsettled', `${unsettled.join(', ')} still open after closing`);
 
-    const admission = new Admission(budget, { runMicros, provider: card.provider });
+    const admission = new Admission(budget, { runMicros, provider: card.provider, capMicros,
+      capRuns: plan.flatMap(run => [run.run_id, restartId(run.run_id)]) });
     const report = (run, ran, status) => ({ run_id: run.run_id, case_id: run.case.id, repeat: run.repeat, ran, status });
     const done = stands.map(run => (run.state === 'done' ? report(run, false, run.status) : null));
     const todo = stands.flatMap((run, i) => (run.state === 'done' ? [] : [i]));
