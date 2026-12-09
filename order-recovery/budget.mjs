@@ -15,10 +15,12 @@ export function spendCeilingMicros(file = spendFile) {
 // One ledger in the git common folder counts every worktree's sends. Spend is lifetime: a reservation counts in full
 // until it is settled to the provider's reported cost, so a send with an unknown outcome keeps its worst case.
 export class OrderBudget {
-  constructor(path, ceilingMicros) {
+  // `readOnly` opens an existing ledger to read only (E1's --estimate): no table is made or dropped, and any write throws.
+  constructor(path, ceilingMicros, { readOnly = false } = {}) {
     check(Number.isSafeInteger(ceilingMicros) && ceilingMicros >= 0, 'invalid_spend_ceiling');
     this.ceilingMicros = ceilingMicros;
-    this.db = new DatabaseSync(path);
+    this.db = new DatabaseSync(path, { readOnly });
+    if (readOnly) return;
     // Ledgers made before spend.json kept a fixed $25 cap in a `policy` table. Used spend lives only in `sends`,
     // so dropping that table keeps the used total and leaves spend.json the one ceiling.
     this.db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;

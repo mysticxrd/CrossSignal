@@ -12,8 +12,12 @@
 // order-recovery/spend.json's ceiling, so its spend counts against the one lifetime limit every worktree shares. The
 // key comes from NEBIUS_API_KEY in the environment, else from .env at the checkout root, and is never printed. One
 // unpaid catalog check runs before anything is claimed. `--max-usd` (decision `batch-cap`) caps what the batch's runs
-// may hold in the ledger: admission refuses a run once that and (runs in flight + 1) x $0.50 would pass it.
-// `--estimate` prints the worst case of what is still to run against the cap and the ceiling, and sends nothing.
+// may hold in the ledger: admission refuses a run once that and (runs in flight + 1) x $0.50 would pass it. Each start
+// sets its own cap and prints it, so the owner can raise it without renaming the batch; it is not pinned.
+// `--estimate` prints the worst case of what is still to run against the cap and the ceiling. It sends nothing and
+// reads the ledger read-only, and it says so instead when the start it describes would be refused.
+// After a live batch, each void or crashed run is printed with the provider's errors as the run log holds them,
+// key already hidden (e1/provider.mjs).
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -21,7 +25,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
-import { NAME, runBatch, surveyBatch } from '../e1/batch.mjs';
+import { NAME, harnessVersion, runBatch, surveyBatch } from '../e1/batch.mjs';
+import { canonicalJson } from '../e1/canonical.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { CODE_KEY, codeCard, codeProvider } from '../e1/code-provider.mjs';
 import { LOOP_CAPS } from '../e1/loop.mjs';
@@ -29,6 +34,7 @@ import { loadPriceCard } from '../e1/price-card.mjs';
 import { AGENT_PROMPT, PROMPT_VERSION } from '../e1/prompt.mjs';
 import { checkCatalog, validKey } from '../e1/provider.mjs';
 import { restartId } from '../e1/run.mjs';
+import { VOID_STATUSES, verifyChain } from '../e1/run-log.mjs';
 import { OrderBudget, spendCeilingMicros } from '../order-recovery/budget.mjs';
 import { keysPath } from './run-e1-world-report.mjs';
 import { methods } from './verify-e1.mjs';
@@ -49,7 +55,7 @@ export const sharedLedgerPath = () => resolve(commonDir(), 'crosssignal-order-mo
 
 // The Nebius key, from the environment or the .env file; never printed, and refused before anything is claimed.
 function nebiusKey(env, envFile) {
-  const key = env.NEBIUS_API_KEY ?? (existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')).NEBIUS_API_KEY : undefined);
+  const key = env.NEBIUS_API_KEY || (existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')).NEBIUS_API_KEY : undefined);
   requireThat(validKey(key), 'provider_key_unavailable: set NEBIUS_API_KEY or put it in .env');
   return key;
 }
@@ -83,7 +89,10 @@ export async function batchCommand(args, { dir = resolve(root, 'outputs/e1-runlo
 
   const card = loadPriceCard(LIVE_CARD), capMicros = Math.round(Number(capUsd) * 1e6);
   const key = values.estimate ? null : nebiusKey(env, envFile);
-  const budget = new OrderBudget(ledgerPath ?? sharedLedgerPath(), ceilingMicros ?? spendCeilingMicros());
+  const path = ledgerPath ?? sharedLedgerPath(), ceiling = ceilingMicros ?? spendCeilingMicros();
+  // --estimate never writes the ledger: read-only, or an empty one in memory when none exists yet.
+  const budget = !values.estimate ? new OrderBudget(path, ceiling)
+    : existsSync(path) ? new OrderBudget(path, ceiling, { readOnly: true }) : new OrderBudget(':memory:', ceiling);
   try {
     const plan = { batch: values.batch, cases, repeats, system: AGENT_PROMPT, dir };
     if (values.estimate) return estimate({ plan, budget, capMicros, card, log });
@@ -91,7 +100,8 @@ export async function batchCommand(args, { dir = resolve(root, 'outputs/e1-runlo
     mkdirSync(join(dir, values.batch), { recursive: true });
     const runs = await runBatch({ ...plan, card, apiKey: key, budget, capMicros, lockPath: lockPath ?? sharedLockPath(), fetchFor });
     report(runs, join(dir, values.batch), log);
-    log(`ledger: ${usd(budget.usedMicrosBy(runIds(plan, budget)))} held by this batch; ${usd(budget.usedMicros())} used of ${usd(budget.ceilingMicros)}`);
+    voids(join(dir, values.batch), log);
+    log(`batch cap ${usd(capMicros)} this start; ledger: ${usd(budget.usedMicrosBy(runIds(plan, budget)))} held by this batch; ${usd(budget.usedMicros())} used of ${usd(budget.ceilingMicros)}`);
     return runs;
   } finally {
     budget.close();
@@ -123,15 +133,44 @@ function report(runs, folder, log) {
   log(`${runs.filter(r => r.ran).length} ran, ${runs.filter(r => !r.ran).length} already closed; logs in ${folder}`);
 }
 
+// Each void or crashed run log, with the error the loop closed it on and every send attempt that carries one.
+function voids(folder, log) {
+  for (const file of logFiles(folder)) {
+    const events = verifyChain(readFileSync(join(folder, file), 'utf8')).events, last = events.at(-1);
+    if (!VOID_STATUSES.has(last.status) && last.status !== 'crashed') continue;
+    log(`${last.status} ${events[0].run_id}: ${last.error ?? 'no error recorded'}${last.send ? ` (send intent at seq ${last.send})` : ''}`);
+    for (const a of events.filter(e => e.type === 'send_attempt' && e.error)) log(`  attempt ${a.attempt}, HTTP ${a.http_status}: ${a.error}`);
+  }
+}
+
 const runIds = (plan, budget) => surveyBatch({ ...plan, budget }).flatMap(r => [r.run_id, restartId(r.run_id)]);
 
 // The worst case of a start, before anything is sent. A run still to run may spend the run cap on its first attempt
 // and, if that is void, again on its restart; a first attempt already closed void spends it once more. Admission
 // stops at the batch cap and at the ceiling, whichever is lower, so neither is ever passed by more than the
 // overshoot a single run's reservation can make (section 7 decision 12).
+// What runBatch would refuse before running anything (e1/batch.mjs pin and switch), read without the lock.
+function startRefusal(plan, card) {
+  const folder = join(plan.dir, plan.batch), pinned = join(folder, 'batch.json');
+  if (existsSync(join(folder, 'controls', 'switch'))) return 'batch_switch_on: remove controls/switch to run the batch';
+  if (!existsSync(pinned)) return null;
+  const want = { batch: plan.batch, harness_version: harnessVersion({ system: plan.system }), world_version: plan.cases[0].key.world_version,
+    card, cases: plan.cases.map(c => c.id), repeats: plan.repeats };
+  let have = null;
+  try { have = JSON.parse(readFileSync(pinned, 'utf8')); } catch { /* an unreadable pin refuses too */ }
+  return canonicalJson(have) === canonicalJson(want) ? null : `batch_pin_changed: ${pinned} holds another harness, world, card, case list or repeat count`;
+}
+
 function estimate({ plan, budget, capMicros, card, log }) {
+  const refusal = startRefusal(plan, card);
+  if (refusal) {
+    log(`batch ${plan.batch}: a start would be refused, ${refusal}; nothing was sent`);
+    return { batch: plan.batch, refused: refusal };
+  }
   const stands = surveyBatch({ ...plan, budget }), runMicros = LOOP_CAPS.run_micros;
-  const fresh = stands.filter(r => r.state === 'new').length, restarting = stands.filter(r => r.state !== 'new' && r.state !== 'done').length;
+  // A second attempt left open is closed crashed by the next start and never run again; an open first attempt restarts.
+  const closed = r => r.state === 'done' || (r.state === 'open' && r.path.endsWith(`${restartId(r.run_id)}.jsonl`));
+  const fresh = stands.filter(r => r.state === 'new').length, restarting = stands.filter(r => r.state !== 'new' && !closed(r)).length;
   const held = budget.usedMicrosBy(stands.flatMap(r => [r.run_id, restartId(r.run_id)]));
   const left = budget.ceilingMicros - budget.usedMicros(), toRun = fresh + restarting;
   const gate = PREREGISTERED.gate_batch;
@@ -155,6 +194,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try { await batchCommand(process.argv.slice(2)); } catch (error) {
     // Provider errors arrive with the key already hidden (e1/provider.mjs).
     console.error(error.message);
+    for (const a of error.attempts ?? []) if (a.error) console.error(`  HTTP ${a.httpStatus}: ${a.error}`);
     if (error.detail) console.error(error.detail);
     process.exitCode = 1;
   }

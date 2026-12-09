@@ -2,7 +2,7 @@
 // the process: the catalog and every send are answered by stubs, the sends in DeepSeek's shape with the checklist's
 // turns (e1/code-provider.mjs given the DeepSeek card), so the ledger is charged at the real price card.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -36,7 +36,7 @@ const catalog = (price = '0.0000003') => ({ data: [{ id: card.model, context_len
 
 // Options for batchCommand: the catalog stub, and per run the checklist's turns in DeepSeek's shape. `sent` counts
 // every request, catalog or send.
-function stubs(at, { price } = {}) {
+function stubs(at, { price, chat } = {}) {
   const sent = { catalog: 0, chat: 0 };
   const fetchImpl = async url => {
     assert.ok(String(url).endsWith('/models?verbose=true'), `only the catalog goes through fetchImpl, not ${url}`);
@@ -44,7 +44,7 @@ function stubs(at, { price } = {}) {
     return new Response(JSON.stringify(catalog(price)), { status: 200 });
   };
   const fetchFor = ({ caseId }) => {
-    const { fetchImpl: provider } = codeProvider(card, methods(keys.get(caseId)).checklist);
+    const provider = chat ?? codeProvider(card, methods(keys.get(caseId)).checklist).fetchImpl;
     return async (...args) => { sent.chat += 1; return provider(...args); };
   };
   return { sent, options: { dir: at.dir, lockPath: at.lockPath, ledgerPath: at.ledgerPath, ceilingMicros: CEILING, log: () => {},
@@ -83,6 +83,10 @@ test('a live batch reserves and settles every send in the shared ledger, row for
   assert.deepEqual(sends, lines.sort((a, b) => a.attempt - b.attempt));
   assert.ok(sends.every(r => r.reserved > 0 && r.accounted > 0), 'priced at the real card, not at zero');
   assert.ok(readFileSync(join(at.dir, 'L1', `${runIdOf('L1', 'dev-01')}.jsonl`), 'utf8').indexOf(KEY) === -1, 'the key is never logged');
+  const after = await batchCommand(live('L1', 'dev-01', '6', '--estimate'), { ...options, env: {} });
+  assert.deepEqual([after.closed, after.to_run, after.most_this_start_micros], [1, 0, 0], 'a closed run is not counted again');
+  const moved = await batchCommand(live('L1', 'dev-01,dev-02', '6', '--estimate'), { ...options, env: {} });
+  assert.match(moved.refused, /^batch_pin_changed/, '--estimate says a start with another case list would be refused');
 });
 
 // Like the ceiling rule, the cap counts a run in flight twice, by what it already holds and by its $0.50, so it fails
@@ -117,6 +121,26 @@ test('a missing key refuses before anything is opened, claimed or sent', async t
   assert.equal(existsSync(at.dir), false);
 });
 
+test('an empty NEBIUS_API_KEY falls back to .env', async t => {
+  const at = place(t), { sent, options } = stubs(at, { price: '0.0000004' }), envFile = join(at.root, '.env');
+  writeFileSync(envFile, `NEBIUS_API_KEY=${KEY}\n`);
+  // The catalog check comes after the key, so reaching it shows the key was read.
+  await assert.rejects(batchCommand(live('L8', 'dev-01', '6'), { ...options, env: { NEBIUS_API_KEY: '' }, envFile }), /nebius_catalog_or_price_changed/);
+  assert.equal(sent.catalog, 1);
+});
+
+test('a void run is printed with the provider\'s error, and the key stays hidden', { timeout: 120_000 }, async t => {
+  const at = place(t), lines = [];
+  const chat = async () => new Response(JSON.stringify({ error: { message: `bad request for key ${KEY}` } }), { status: 400 });
+  const { options } = stubs(at, { chat });
+  const runs = await batchCommand(live('L9', 'dev-01', '6'), { ...options, log: l => lines.push(l) });
+  assert.deepEqual(runs.map(r => r.status), ['not_scored'], 'a void first attempt restarts once, and the restart is void too');
+  const printed = lines.join('\n');
+  for (const id of [runIdOf('L9', 'dev-01'), restartId(runIdOf('L9', 'dev-01'))]) assert.match(printed, new RegExp(`provider_unavailable ${id}: provider_http_failure`));
+  assert.match(printed, /attempt 1, HTTP 400: .*bad request for key \[REDACTED_API_KEY\]/);
+  assert.ok(!printed.includes(KEY));
+});
+
 test('a catalog that no longer matches the price card refuses with nothing claimed or sent', async t => {
   const at = place(t), { sent, options } = stubs(at, { price: '0.0000004' });
   await assert.rejects(batchCommand(live('L5', 'dev-01', '6'), options), /nebius_catalog_or_price_changed/);
@@ -129,7 +153,7 @@ test('--estimate needs no key, sends nothing, claims nothing, and states the wor
   const at = place(t), { sent, options } = stubs(at), lines = [];
   const figures = await batchCommand(live('L6', 'dev-01,dev-02,dev-03', '6', '--estimate'), { ...options, env: {}, log: l => lines.push(l) });
   assert.deepEqual(sent, { catalog: 0, chat: 0 });
-  assert.deepEqual(rowsOf(at.ledgerPath), { runs: [], sends: [] });
+  assert.equal(existsSync(at.ledgerPath), false, 'no ledger is made');
   assert.equal(existsSync(at.dir), false);
   assert.deepEqual([figures.planned, figures.to_run, figures.worst_first_attempts_micros, figures.worst_with_restarts_micros],
     [3, 3, 1_500_000, 3_000_000]);
