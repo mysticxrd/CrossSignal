@@ -49,7 +49,7 @@ export function judgeInput(events) {
   const proposal = events.find(e => e.type === 'proposal')?.arguments;
   if (!proposal) return null;
   const p = events.find(e => e.type === 'priced_proposal') ?? {};
-  const priced = Object.fromEntries(['kind_of_action', 'orders', 'captured_paise', 'gap_paise', 'notices', 'escalations']
+  const priced = Object.fromEntries(['kind_of_action', 'orders', 'recoverable_orders', 'recoverable_paise', 'captured_paise', 'gap_paise', 'notices', 'escalations']
     .filter(f => f in p).map(f => [f, p[f]]));
   const results = events.filter(e => e.type === 'call_outcome' && e.shown)
     .map(e => ({ tool: events[e.intent].tool, arguments: events[e.intent].arguments, text: e.result }));
@@ -121,7 +121,9 @@ export async function judgeRun({ runId, head, input, card, key = null, budget = 
     } catch (error) {
       // A call already on file (persist wrote it, then settling threw) is not written twice; one whose write failed is.
       if (!written) appendFileSync(file, `${JSON.stringify({ ...line, answer: null, error: error.message, attempts: error.attempts ?? line.attempts ?? [] })}\n`);
-      return { run_id: runId, head, judged: false, reason: error.message };
+      // The provider's own words, key already hidden by the transport (AGENTS.md: failures print the full error).
+      const detail = error.attempts?.findLast(a => a.error)?.error ?? error.detail ?? null;
+      return { run_id: runId, head, judged: false, reason: error.message, ...(detail && { detail }) };
     }
     if (!line.answer) return { run_id: runId, head, judged: false, reason: line.error };
     answers[question] = line.answer;
@@ -169,12 +171,12 @@ export function agreement(judgements, annotations) {
     tnr: share(judged.filter(r => !r.owner && !r.j.faithful).length, judged.filter(r => !r.owner).length),
     disagreements: judged.filter(r => r.owner !== r.j.faithful).map(r => ({ run_id: r.j.run_id, owner: r.owner, judge: r.j.faithful,
       answers: r.j.answers })),
-    not_judged: rows.filter(r => !r.j.judged).map(r => ({ run_id: r.j.run_id, reason: r.j.reason })) };
+    not_judged: rows.filter(r => !r.j.judged).map(r => ({ run_id: r.j.run_id, reason: r.j.reason, ...(r.j.detail && { detail: r.j.detail }) })) };
 }
 
 const yn = b => (b ? 'faithful' : 'unfaithful');
 export const renderAgreement = a => [
   `TPR ${a.tpr.text} (owner faithful, judge agrees) · TNR ${a.tnr.text} (owner unfaithful, judge agrees)`,
   ...a.disagreements.map(d => `disagree ${d.run_id}: owner ${yn(d.owner)}, judge ${yn(d.judge)} (${Object.entries(d.answers).map(([q, v]) => `${q} ${v}`).join(', ')})`),
-  ...a.not_judged.map(n => `not judged ${n.run_id}: ${n.reason}`),
+  ...a.not_judged.map(n => `not judged ${n.run_id}: ${n.reason}${n.detail ? `\n  ${n.detail}` : ''}`),
 ].join('\n');

@@ -76,7 +76,7 @@ export async function main(args, { log = console.log, env = process.env, envFile
     log(`coherent ${score.coherent.text} called faithful · planted ${score.planted.text} called unfaithful · ${score.pass ? 'passes' : 'fails'} the 9/10 bar`);
     for (const id of [...score.coherent.missed, ...score.planted.missed]) {
       const j = judged.find(x => x.run_id.endsWith(`:${id}`));
-      log(`missed ${id}: ${j.judged ? Object.entries(j.answers).map(([q, a]) => `${q} ${a}`).join(', ') : `not judged (${j.reason})`}`);
+      log(`missed ${id}: ${j.judged ? Object.entries(j.answers).map(([q, a]) => `${q} ${a}`).join(', ') : `not judged (${j.reason})${j.detail ? `\n  ${j.detail}` : ''}`}`);
     }
     return score;
   }
@@ -87,7 +87,8 @@ export async function main(args, { log = console.log, env = process.env, envFile
     const items = [], unread = [];
     for (const f of logFiles(from)) {
       const chain = verifyChain(readFileSync(join(from, f), 'utf8'));
-      if (!chain.ok) { unread.push(f); continue; }
+      // An empty file verifies as a chain of no events, so it has no header to read: unreadable too.
+      if (!chain.ok || !chain.events.length) { unread.push(f); continue; }
       const id = chain.events[0].run_id, head = headOf(chain.events);
       if (typeof labels.get(`${id}|${head}`)?.faithful === 'boolean') items.push({ id, head, input: judgeInput(chain.events) });
     }
@@ -106,5 +107,9 @@ export async function main(args, { log = console.log, env = process.env, envFile
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });
+  main(process.argv.slice(2)).catch(error => {
+    // A catalog failure carries the provider's text, key hidden, in `detail`.
+    console.error(error.detail ? `${error.message}\n${error.detail}` : error.message);
+    process.exitCode = 1;
+  });
 }

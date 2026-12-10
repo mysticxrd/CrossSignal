@@ -2,7 +2,7 @@
 // id and leaves a run not judged when the ceiling refuses; the controls score against the 9/10 bar, and agreement
 // with the owner's labels shows TPR and TNR with counts and every disagreement by run id. Stub provider only.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -59,6 +59,10 @@ test('the input is built from the run log alone: proposal, priced figures and ev
   const changed = log.map(e => (['header', 'verification', 'stamp', 'closed', 'watch_window', 'decision'].includes(e.type)
     ? { ...e, case_id: 'other', status: 'other', realised: 'other', approved: false } : e));
   assert.equal(renderInput(judgeInput(changed)), renderInput(input));
+  // The recoverable figures code priced are shown, so a summary quoting them is checked against the price.
+  const priced = judgeInput([{ type: 'proposal', arguments: { evidence_ids: [] } },
+    { type: 'priced_proposal', kind_of_action: 'mark_paid', recoverable_orders: [10410], recoverable_paise: 221000, captured_paise: 0, proposal: {} }]).priced;
+  assert.deepEqual(priced, { kind_of_action: 'mark_paid', recoverable_orders: [10410], recoverable_paise: 221000, captured_paise: 0 });
   // A run that proposed nothing has nothing to judge.
   assert.equal(judgeInput(events('no-action')), null);
 });
@@ -122,6 +126,8 @@ test('retries cover 429/500/503/504/529 only; another status leaves the run not 
   // Another file, so the answers on file for the same input don't answer from the cache.
   const out = await judgeRun({ runId: 'r-400', head, input, card, key, budget, file: `${file}.400`, fetchImpl: refused.fetchImpl, wait: noWait });
   assert.deepEqual([out.judged, out.reason, refused.calls.length], [false, 'provider_http_failure', 1]);
+  // The provider's own text comes back with the reason, so the operator sees why.
+  assert.equal(out.detail, '{"error":"status 400"}');
   // The key never reaches the judge file.
   assert.doesNotMatch(readFileSync(file, 'utf8') + readFileSync(`${file}.400`, 'utf8'), new RegExp(key));
 });
@@ -179,11 +185,16 @@ test('labelled reads the owner labels by run id and head; a run with no answer o
   writeFileSync(notes, `${JSON.stringify({ run_id: run, head, step: 'none', mode: null, faithful: true, note: null })}
 ${JSON.stringify({ run_id: 'dev-09-r1-gone', head: 'e'.repeat(64), step: 'none', mode: null, faithful: false, note: null })}
 `);
-  const a = await main(['labelled', 'fixture', '--from', fixtures, '--annotations', notes], { log: l => lines.push(l), outRoot: dir });
+  // An empty log file in the batch is unreadable, not a crash: the report still comes out.
+  const batch = join(dir, 'batch');
+  mkdirSync(batch);
+  for (const f of readdirSync(fixtures)) copyFileSync(join(fixtures, f), join(batch, f));
+  writeFileSync(join(batch, 'dev-09-r2-empty.jsonl'), '');
+  const a = await main(['labelled', 'fixture', '--from', batch, '--annotations', notes], { log: l => lines.push(l), outRoot: dir });
   assert.deepEqual(a.not_judged, [{ run_id: run, reason: 'not_sent' }, { run_id: 'dev-09-r1-gone', reason: 'log_missing' }]);
   assert.match(lines.join('\n'), /2 labelled runs, 1 read from/);
   // The judge file goes under the output folder named by the batch, never into the batch folder.
-  assert.deepEqual(readdirSync(fixtures).filter(f => f.startsWith('judge-')), []);
+  assert.deepEqual(readdirSync(batch).filter(f => f.startsWith('judge-')), []);
 });
 
 test('a damaged judge file is refused by name and line, not read as answers', t => {
