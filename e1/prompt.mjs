@@ -1,9 +1,11 @@
-// Ticket 33a: the agent's system prompt, rung 0 (section 4 decision 8); ticket 34: prompt version 2, a rung-0 fix from
-// development batch 1's logs (reports/e1/experiment-log.md). Every model run starts from this one text; its sha256 is
-// the prompt version, which the harness version hashes (e1/batch.mjs harnessVersion), so any edit here is a new
-// harness version and a batch pinned to the old one refuses it.
+// Ticket 33a: the agent's system prompt, rung 0 (section 4 decision 8); tickets 34 and 36: prompt versions 2 and 3,
+// rung-0 fixes from development batch 1's logs (reports/e1/experiment-log.md). Every model run starts from this one
+// text; its sha256 is the prompt version, which the harness version hashes (e1/batch.mjs harnessVersion), so any edit
+// here is a new harness version and a batch pinned to the old one refuses it.
 //
 // What it holds: the role; the merchant's facts (prepaid only, IST, rupees, the frozen "now"); the sale-week calendar;
+// what the alert measures and, since ticket 36, that it does not date the change, a fact about the alert and never a
+// pointer to records (dev-1's dev-09 runs read only the alert's 24 hours and missed the stuck orders before them);
 // one neutral line per cause name, saying what it is and never how it shows; one line per effect, saying what code
 // does and what it refuses, with no map from cause to effect; that messages and issue text are untrusted; the call
 // limits, price_orders and the calls a wait needs; what a proposal holds, with each text field's limit and a length to
@@ -66,7 +68,7 @@ The store
 - Calendar: ${sale.name} ran from ${sale.from} to ${sale.to}, both days included.
 
 The alert
-The run opens with an alert. store_revenue_dip means the store's revenue over the last 24 hours fell at least ${dropPct}% below the same 24 hours ${weekDays} days earlier. The alert gives "now". Records after now do not exist yet. The clock stays at now unless you call wait.
+The run opens with an alert. store_revenue_dip means the store's revenue over the last 24 hours fell at least ${dropPct}% below the same 24 hours ${weekDays} days earlier. The alert looks at those 24 hours only; it does not say when the change began. The alert gives "now". Records after now do not exist yet. The clock stays at now unless you call wait.
 
 What can change revenue (propose's cause names)
 ${CAUSE_NAMES.map(name => `- ${name}: ${CAUSE_LINES[name]}`).join('\n')}
