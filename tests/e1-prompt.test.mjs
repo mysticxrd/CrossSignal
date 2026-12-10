@@ -1,4 +1,4 @@
-// Ticket 33a: the agent's prompt, rung 0; ticket 34: prompt version 2.
+// Ticket 33a: the agent's prompt, rung 0; ticket 34: prompt version 2; ticket 36: prompt version 3.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -104,6 +104,14 @@ test('the prompt keeps calls for a wait, none for propose, and states the execut
   assert.ok(AGENT_PROMPT.includes('A refusal names only the first field that breaks a rule'));
   assert.ok(EFFECT_LINES.capture_payments.includes('a capture it makes on an order this proposal\'s mark_orders_paid does not move to processing'));
   assert.ok(EFFECT_LINES.mark_orders_paid.includes('leaves an order already processing as it is; an order it moves needs its payment captured'));
+});
+
+// Ticket 36. The alert's window is a fact about the alert; the line names no record, tool or time to read.
+test('the alert paragraph says the alert does not date the change', () => {
+  const heading = lines.indexOf('The alert');
+  assert.ok(heading >= 0, 'no "The alert" heading');
+  assert.ok(lines[heading + 1].includes('The alert looks at those 24 hours only; it does not say when the change began.'));
+  assert.equal(AGENT_PROMPT.split('does not say when the change began').length, 2);
 });
 
 test('a replay finds the prompt its batch pinned: version 1 for dev-1, the current one otherwise', () => {

@@ -31,3 +31,35 @@ a rise elsewhere reads as noise or the wait line. Calls per run under 24 would m
 less, not from the limits.
 
 **Result:** dev-2 not yet run (runs on the owner's word).
+
+## Fix 2: prompt version 3 (ticket 36)
+
+**Seen in dev-1** (the same batch as fix 1):
+- dev-09 (`webhook_disabled`) was `rupees_off` in 3 of 3 runs. The webhook went off 43.8 h before the alert. Every run
+  listed WooCommerce orders only for the alert's 24 hours, found the 22 stuck orders there and marked them all paid
+  rightly, and never saw the 21 older ones (10505-10565).
+- The prompt says what the alert measures, not that a change can begin before the 24 hours it measures.
+
+**Change:** prompt only (`e1/prompt.mjs`, version `e8122c5756d8`, harness `ba4df546d7e6`). One line in "The alert":
+"The alert looks at those 24 hours only; it does not say when the change began." It is a fact about the alert, never
+a pointer to which records to read. Toolset, loop settings, world, grader and policy versions unchanged. Version 2
+never ran on the model, so it has no frozen copy; dev-1's logs still replay under version 1.
+
+**Decision rule** (dev-2, set before it runs). The fix is kept if all hold:
+- on dev-09, the case the line is for, the mark-paid targets cover at least 90% of the key's recoverable orders in at
+  least 2 of 3 runs (dev-1: 0 of 3, 22 of 43 each);
+- in each of those dev-09 runs, the earliest order read is older than the cause's start;
+- on dev-10, the control, coverage does not fall: at least 2 of 3 runs at 90% or more (dev-1: 2 of 3, its third run
+  `malformed_proposal`).
+
+dev-10's cause began 15.5 h before its alert, inside the 24 hours, so the line should cost it nothing. It guards
+against harm and never counts toward dev-09's bar: pooled, the two would pass the line on 1 of 3 dev-09 runs.
+
+Coverage can also rise by chance (a run that happens to list wider). The count of order reads whose window spans over
+24 hours tells the two apart: a rise the line caused comes with wider reads, one that came by chance does not.
+
+**Measured together:** dev-2 now runs under this prompt (`e8122c5756d8`), not fix 1's `caa8f913955f`, so it measures
+fixes 1 and 2 at once. Fix 1's rules and this one read different numbers, but a change in pass^3 or passes cannot be
+split between them; a rise on dev-09 or dev-10 reads as this fix, not as fix 1's noise.
+
+**Result:** dev-2 not yet run (runs on the owner's word).
