@@ -4,15 +4,14 @@
 // replay's own sections, unmasked: this page stays local). Annotations are lines appended to
 // reports/e1/annotations-<batch>.jsonl, keyed by (run_id, head), so a label always names the bytes it was given on; a
 // later line for the same key wins. The filters answer "which runs" from the same rows. No clock, no randomness.
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { buildCase } from './case.mjs';
 import { grade } from './grader/grade.mjs';
 import { inr } from './notices.mjs';
-import { readRecording } from './replay.mjs';
 import { checkRecordedWorld } from './replay-world.mjs';
-import { VOID_STATUSES, verifyChain } from './run-log.mjs';
+import { VOID_STATUSES, cardinality, verifyChain } from './run-log.mjs';
 import { CSS, escapeHtml as h } from './view-html.mjs';
 import { RUN_CSS, runSections } from './view-run-html.mjs';
 import { runView } from './view-run.mjs';
@@ -27,17 +26,18 @@ const keyOf = (run_id, head) => `${run_id} ${head}`;
 const rank = r => (r.verdict?.scored ? (r.verdict.pass ? 3 : 0) : r.excluded ? 1 : 2);
 const byReading = (a, b) => rank(a) - rank(b) || (a.run_id < b.run_id ? -1 : Number(a.run_id !== b.run_id));
 
-// One run of a batch folder: its log as read, its head, and either its verdict or why it has none.
+// One run of a batch folder: its log as read, its head, and either its verdict or why it has none. Only a broken hash
+// chain makes a log unreadable; one that breaks cardinality is read and graded, as the grader's harness_error fail.
 function readRun(folder, file) {
-  try {
-    const { bytes, events } = readRecording(join(folder, file)), header = events[0];
-    return { file, run_id: header.run_id, case_id: header.case_id, head: verifyChain(bytes.toString('utf8')).head,
-      status: events.at(-1).status, events, tools: [...new Set(events.filter(e => e.type === 'call_intent').map(e => e.tool))],
-      verdict: null, expected_cause: null, excluded: null };
-  } catch (error) {
-    return { file, run_id: file.slice(0, -'.jsonl'.length), case_id: null, head: null, status: 'unreadable', events: null,
-      tools: [], verdict: null, expected_cause: null, excluded: error.message };
-  }
+  const unreadable = reason => ({ file, run_id: file.slice(0, -'.jsonl'.length), case_id: null, head: null, status: 'unreadable',
+    events: null, tools: [], verdict: null, expected_cause: null, excluded: reason });
+  let chain;
+  try { chain = verifyChain(readFileSync(join(folder, file), 'utf8')); } catch (error) { return unreadable(error.message); }
+  if (!chain.ok) return unreadable(`breaks its hash chain at seq ${chain.error.seq}: ${chain.error.reason}`);
+  const { events, head } = chain, header = events[0];
+  return { file, run_id: header.run_id, case_id: header.case_id, head, status: events.at(-1).status, events,
+    tools: [...new Set(events.filter(e => e.type === 'call_intent').map(e => e.tool))], verdict: null, expected_cause: null,
+    excluded: null, broken: cardinality(events).length > 0 };
 }
 
 // Every run log in `folder` (simulator journals skipped), graded against `keys` (the development keys file), in
@@ -58,13 +58,16 @@ export async function readBatch(folder, { keys, rows }) {
     if (!run.events || run.status === 'crashed' || VOID_STATUSES.has(run.status)) continue;
     const c = keys.cases.find(k => k.id === run.case_id);
     if (!c) { run.excluded = `names no development case (${run.case_id})`; continue; }
-    try { await checkRecordedWorld(run.events, worldOf(c), c.key); } catch (error) {
-      if (!['replay_mismatch', 'unreproducible'].includes(error.code)) throw error;
-      run.excluded = error.message;
-      continue;
+    if (!run.broken) {
+      try { await checkRecordedWorld(run.events, worldOf(c), c.key); } catch (error) {
+        if (!['replay_mismatch', 'unreproducible'].includes(error.code)) throw error;
+        run.excluded = `does not replay against this checkout's ${c.key.world_version}, so read it at its batch's commit (${error.message})`;
+        continue;
+      }
     }
     run.verdict = await grade({ events: run.events, key: c.key, world: worldOf(c) });
     run.expected_cause = c.key.cause;
+    if (run.broken) run.status = run.verdict.status;
   }
   return runs.sort(byReading);
 }
@@ -123,7 +126,12 @@ function gradeBlock(r) {
 function runBlock(r, annotations) {
   const a = annotationOf(annotations, r);
   const command = `node scripts/e1-runlogs.mjs annotate ${r.run_id} --step <${STEPS.join('|')}> --mode <label> --faithful <yes|no> --note "<text>"`;
-  const record = r.events ? runSections(runView(r.events), { withGrade: false }) : '<p class="broken">The log could not be read.</p>';
+  let record = '<p class="broken">The log could not be read.</p>';
+  if (r.events) {
+    try { record = runSections(runView(r.events), { withGrade: false }); } catch (error) {
+      record = `<p class="broken">The record cannot be drawn: ${h(error.message)}</p>`;
+    }
+  }
   return `<article id="${h(r.run_id)}"><h2 class="run">${h(r.run_id)}</h2>${gradeBlock(r)}
 <p class="annot"><strong>Annotation:</strong> ${h(annotationText(a))}${a?.note ? ` · ${h(a.note)}` : ''}</p><pre class="cmd">${h(command)}</pre>
 ${record}<p><a href="#index">Back to the index</a></p></article>`;

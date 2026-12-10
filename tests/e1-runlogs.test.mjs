@@ -2,7 +2,7 @@
 // (run_id, head) with the later line winning, and the filters pick runs by status, failing part, mode, tool and case.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -79,4 +79,24 @@ test('the CLI annotates a run and the query reads the annotation back', () => {
   assert.match(queried.stdout, new RegExp(`^${failing.run_id} .*step read_signals · mode stops-early · faithful yes\\n1 of 2 logs`, 'm'));
   assert.equal(cli('annotate', failing.run_id, '--step', 'nowhere').status, 1);
   assert.equal(readFileSync(file, 'utf8').trim().split('\n').length, 1, 'a refused annotation writes nothing');
+});
+
+test('a log that breaks cardinality is graded as a harness_error fail and read first', async () => {
+  const cut = join(dir, 'cut');
+  mkdirSync(cut);
+  copyFileSync(join(folder, 'batch.json'), join(cut, 'batch.json'));
+  copyFileSync(join(folder, 'no-action.jsonl'), join(cut, 'no-action.jsonl'));
+  // The proposed run without its closing line: its chain still holds, its cardinality does not.
+  const lines = readFileSync(join(folder, 'proposed.jsonl'), 'utf8').trimEnd().split('\n');
+  writeFileSync(join(cut, 'proposed.jsonl'), `${lines.slice(0, -1).join('\n')}\n`);
+  const read = await readBatch(cut, { keys: JSON.parse(readFileSync(keysPath, 'utf8')), rows: loadDaily() });
+  assert.deepEqual(read.map(r => [r.run_id, r.status, r.verdict.pass]),
+    [[passing.run_id, 'harness_error', false], [failing.run_id, 'no_action', false]]);
+  assert.match(readPage('fixture', read), /fail: harness_error/);
+});
+
+test('the CLI refuses an option of the other form', () => {
+  const run = spawnSync(process.execPath, [script, 'fixture', '--dir', folder, '--step', 'price'], { encoding: 'utf8' });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /--step is not an option of a batch query/);
 });

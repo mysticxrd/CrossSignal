@@ -20,12 +20,21 @@ const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const runlogs = join(root, 'outputs/e1-runlogs');
 const annotationsPath = (batch, given) => given ? resolve(given) : join(root, 'reports/e1', `annotations-${batch}.jsonl`);
 const loadAnnotations = path => existsSync(path) ? parseAnnotations(readFileSync(path, 'utf8')) : new Map();
-const batchOf = folder => JSON.parse(readFileSync(join(folder, 'batch.json'), 'utf8')).batch;
+function batchOf(folder) {
+  const { batch } = JSON.parse(readFileSync(join(folder, 'batch.json'), 'utf8'));
+  requireThat(typeof batch === 'string' && NAME.test(batch), `${folder}: batch.json names no batch of letters, digits, _ and -`);
+  return batch;
+}
+// The first line of a log, its header, or null when it is not JSON.
+const headerOf = path => { try { return JSON.parse(readFileSync(path, 'utf8').split('\n', 1)[0]); } catch { return null; } };
 
 // The folder holding run `runId`: --dir, the --batch folder, or the one batch folder whose logs include it.
 function folderOf(runId, { dir, batch }) {
   if (dir) return resolve(dir);
-  if (batch) return join(runlogs, batch);
+  if (batch) {
+    requireThat(NAME.test(batch), `--batch is letters, digits, _ and - only, not ${batch}`);
+    return join(runlogs, batch);
+  }
   const found = existsSync(runlogs) ? readdirSync(runlogs).filter(b => existsSync(join(runlogs, b, `${runId}.jsonl`))) : [];
   requireThat(found.length === 1, found.length ? `annotate: ${runId} is in batches ${found.join(', ')}; name one with --batch`
     : `annotate: no batch in ${runlogs} holds ${runId}.jsonl; name its folder with --dir`);
@@ -38,7 +47,7 @@ function annotate(runId, values) {
   // A batch names each log by its run id; a folder named otherwise (the fixtures, by role) is searched by header.
   const named = join(folder, `${runId}.jsonl`);
   const file = existsSync(named) ? named : readdirSync(folder).filter(f => f.endsWith('.jsonl') && !f.endsWith('.sim.jsonl'))
-    .map(f => join(folder, f)).find(f => JSON.parse(readFileSync(f, 'utf8').split('\n', 1)[0]).run_id === runId);
+    .map(f => join(folder, f)).find(f => headerOf(f)?.run_id === runId);
   requireThat(file, `annotate: ${folder} holds no log of run ${runId}`);
   const { bytes, events } = readRecording(file);
   requireThat(events[0].run_id === runId && events[0].batch === batch, `annotate: ${runId}.jsonl is not batch ${batch}'s run ${runId}`);
@@ -70,13 +79,19 @@ async function batchCommand(batch, values) {
   console.log(`${picked.length} of ${runs.length} logs`);
 }
 
+const ANNOTATE_OPTIONS = ['dir', 'batch', 'annotations', 'step', 'mode', 'faithful', 'note'];
+const BATCH_OPTIONS = ['dir', 'annotations', 'read', 'out', 'status', 'part', 'mode', 'tool', 'case'];
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const { values, positionals } = parseArgs({ allowPositionals: true, options: Object.fromEntries(
       ['dir', 'batch', 'annotations', 'out', 'status', 'part', 'mode', 'tool', 'case', 'step', 'faithful', 'note']
         .map(k => [k, { type: 'string' }]).concat([['read', { type: 'boolean' }]])) });
-    if (positionals[0] === 'annotate' && positionals.length === 2) annotate(positionals[1], values);
-    else if (positionals.length === 1 && positionals[0] !== 'annotate') await batchCommand(positionals[0], values);
+    const annotating = positionals[0] === 'annotate', given = Object.keys(values);
+    const stray = given.filter(k => !(annotating ? ANNOTATE_OPTIONS : BATCH_OPTIONS).includes(k));
+    requireThat(stray.length === 0, `--${stray[0]} is not an option of ${annotating ? 'annotate' : 'a batch query'}`);
+    if (annotating && positionals.length === 2) annotate(positionals[1], values);
+    else if (positionals.length === 1 && !annotating) await batchCommand(positionals[0], values);
     else throw new Error('usage: e1-runlogs.mjs <batch> [--read | filters] | annotate <run_id> --step <step> [...]');
   } catch (error) {
     console.error(error.message);
