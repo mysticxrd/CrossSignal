@@ -61,22 +61,39 @@ export function parseIssueQuery(q, repo) {
 }
 const searchInvalid = { ok: false, http: 422, error: { message: 'Validation Failed', errors: [{ resource: 'Search', field: 'q', code: 'invalid' }] } };
 
+const isRollback = d => Number(d.description.startsWith('Roll back: '));
+
 // `orders` are the simulator's own; `version`, `seed` and `injection` the world's.
 export function openStore({ version, seed, orders, injection = null }) {
   const { store, catalog } = version;
   // An injected update is placed after a version's own update at the same second, so it wins the tie.
   const plugins = store.plugins.map(p => ({ ...p, updates: [...p.updates, ...injectedUpdates(injection, p.plugin)].sort((a, b) => a.at - b.at) }));
+  const updateText = (p, i) => `Update ${p.plugin.split('/')[0]} from ${i === 0 ? p.version : p.updates[i - 1].version} to ${p.updates[i].version}`;
+  // The deploy the case's cause made at its start: a bad deploy's own, or the plugin update #670's installs. A fix
+  // that rolls it back is a deploy of its own, "Roll back: " and its text, when it lands; rolling back a plugin
+  // update installs the version before it again, logged only as that rollback (ticket 37).
+  const cause = injection?.cause, fix = injection?.fix;
+  let causeText = cause?.deploy ?? null;
+  for (const p of plugins.filter(p => cause && INSTALLS[cause.kind] === p.plugin)) {
+    const i = p.updates.findLastIndex(u => u.at === cause.starts_at && u.version === cause.plugin_version);
+    if (i < 0) throw new Error(`store: ${cause.kind}'s update of ${p.plugin} is not in its timeline`);
+    causeText = updateText(p, i);
+    if (fix?.effect !== 'rollback_deploy') continue;
+    // Rolling back one update must not undo a later one unlogged, so none may land between the two.
+    if (p.updates.some(u => u.at > cause.starts_at && u.at <= fix.at)) throw new Error(`store: ${p.plugin} updated again before the rollback`);
+    p.updates.push({ at: fix.at, version: i === 0 ? p.version : p.updates[i - 1].version, rollback: `Roll back: ${causeText}` });
+    p.updates.sort((a, b) => a.at - b.at);
+  }
   // The deploy log: the baseline's code deploys, and one deploy per plugin update from the same `plugins` that
   // system status reads, so the two cannot disagree. Ids are given in time order after the merge, so an injected
   // deploy takes its place in the sequence instead of standing out at the end (section 3 item 10).
-  const pluginDeploys = plugins.flatMap(p => p.updates.map((u, i) => ({ at: u.at,
-    description: `Update ${p.plugin.split('/')[0]} from ${i === 0 ? p.version : p.updates[i - 1].version} to ${u.version}` })));
-  // A cause that is a code deploy (a bad deploy's) adds its own, at its start.
-  const causeDeploys = [injection?.cause, injection?.decoy].filter(i => i?.deploy !== undefined).map(i => ({ at: i.starts_at, description: i.deploy }));
-  // A fix that rolls the bad deploy back is a deploy of its own, when it lands.
-  if (injection?.fix?.effect === 'rollback_deploy') causeDeploys.push({ at: injection.fix.at, description: `Roll back: ${injection.cause.deploy}` });
+  const pluginDeploys = plugins.flatMap(p => p.updates.map((u, i) => ({ at: u.at, description: u.rollback ?? updateText(p, i) })));
+  // A cause that is a code deploy (a bad deploy's) adds its own, at its start, and its rollback when that lands.
+  const causeDeploys = [cause, injection?.decoy].filter(i => i?.deploy !== undefined).map(i => ({ at: i.starts_at, description: i.deploy }));
+  if (fix?.effect === 'rollback_deploy' && cause.deploy !== undefined) causeDeploys.push({ at: fix.at, description: `Roll back: ${cause.deploy}` });
   const deploys = [...store.deploys.map(d => ({ at: fromStoreTime(d.at, version.utc_offset_s), description: d.description })), ...pluginDeploys, ...causeDeploys]
-    .sort((a, b) => a.at - b.at || (a.description < b.description ? -1 : a.description > b.description ? 1 : 0))
+    // A rollback in the same second as the deploy it undoes still comes after it.
+    .sort((a, b) => a.at - b.at || isRollback(a) - isRollback(b) || (a.description < b.description ? -1 : a.description > b.description ? 1 : 0))
     .map((d, i) => ({ id: store.first_deploy_id + i, ...d,
       sha: createHash('sha256').update(`${version.id}|${seed}|deploy|${d.at}|${d.description}`).digest('hex').slice(0, 40) }));
   // WooCommerce numbers line items and notes as they are written, so both follow time order across the store.
@@ -144,6 +161,8 @@ export function openStore({ version, seed, orders, injection = null }) {
     },
     // One deploy by id as of now, or null: what a rollback names.
     deploy: (id, now) => deploys.find(d => d.id === id && d.at <= now) ?? null,
+    // The deploy the case's cause made, whose rollback is a fix (case.mjs FIXES), or null.
+    causeDeploy: () => deploys.find(d => causeText !== null && d.at === cause.starts_at && d.description === causeText) ?? null,
     // GET /search/issues for the plugin's repository with per_page and an offset in place of page: issues opened by
     // now, each as of now (its state, comment count and last change), oldest first in place of best match (section 3
     // item 10). total_count counts only what exists as of now.

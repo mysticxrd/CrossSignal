@@ -16,7 +16,7 @@ const rows = loadDaily();
 const cases = JSON.parse(readFileSync(keysPath, 'utf8')).cases;
 const caseOf = ({ seed, cause, decoy }, fix = null) => buildCase({ seed, cause, decoy, fix, rows });
 // The executor names the fix's parameters from the proposal; the update installs a later Razorpay plugin.
-const fixFor = (kind, at) => ({ effect: FIXES[kind], at, ...(kind === 'plugin_670' ? { version: '4.8.10' } : {}) });
+const fixFor = (kind, at) => ({ effect: FIXES[kind][0], at, ...(kind === 'plugin_670' ? { version: '4.8.10' } : {}) });
 const journal = () => join(mkdtempSync(join(tmpdir(), 'e1-fix-')), 'r_fix.sim.jsonl');
 
 test('a fix leaves each payment from its time as the baseline has it, and each one before as the unfixed case has it', () => {
@@ -70,8 +70,8 @@ test('a fix on a cause it does not stop, on no cause, before the cause or naming
   const spec = kind => cases.find(c => c.key.cause === kind).spec;
   for (const kind of CAUSE_KINDS) {
     const { cause } = spec(kind), at = cause.starts_at + 3600;
-    for (const effect of new Set(Object.values(FIXES))) {
-      if (FIXES[kind] === effect) continue;
+    for (const effect of new Set(Object.values(FIXES).flat())) {
+      if (FIXES[kind]?.includes(effect)) continue;
       assert.throws(() => caseOf(spec(kind), { effect, at, version: '4.8.10' }), new RegExp(`${effect} does not stop ${kind}`));
     }
   }

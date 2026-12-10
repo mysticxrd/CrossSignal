@@ -129,6 +129,8 @@ function disagreement(snap, wooId) {
 const disagreements = snap => new Map(Object.keys(snap.orders).map(Number).map(id => [id, disagreement(snap, id)]).filter(([, d]) => d));
 
 const razorpayVersion = plugins => plugins.find(p => p.plugin === RAZORPAY_PLUGIN)?.version ?? null;
+// The deploy a Razorpay plugin update logs (e1/store.mjs), with the version it replaced.
+const PLUGIN_UPDATE = new RegExp(`^Update ${RAZORPAY_PLUGIN.split('/')[0]} from (\\S+) to `);
 const keysOn = order => (order?.meta_data ?? []).filter(m => m.key === META_KEY).map(m => m.value);
 // The fields a capture and a mark-paid write, which may change on their target; every other field must not. A
 // capture drops an empty `refunds` list, so that field may go too; the landed check still requires no refund. A
@@ -155,7 +157,12 @@ const LANDED = {
   },
   enable_webhook: after => (after.webhook.active === true ? null : 'not_active'),
   update_plugin: (after, op) => (razorpayVersion(after.plugins) !== razorpayVersion(op.before) ? null : 'version_unchanged'),
-  rollback_deploy: (after, op) => (after.deploys.at(-1)?.description === `Roll back: ${op.description}` ? null : 'not_latest_deploy'),
+  // Rolling back a plugin update installs again the version it replaced (ticket 37).
+  rollback_deploy: (after, op) => {
+    if (after.deploys.at(-1)?.description !== `Roll back: ${op.description}`) return 'not_latest_deploy';
+    const replaced = op.description.match(PLUGIN_UPDATE)?.[1];
+    return replaced !== undefined && razorpayVersion(after.plugins) !== replaced ? 'version_unchanged' : null;
+  },
   notify: (after, op, notice) => (!notice ? 'not_sent' : notice.order_id !== op.order_id || notice.template !== op.template ? 'other_notice'
     : notice.email !== after.orders[op.order_id]?.customer.email ? 'other_recipient' : null),
 };
@@ -217,7 +224,9 @@ export async function verifyLanded({ events, before, backend, oracle = null }) {
   }
   const has = name => landed.some(op => op.op === name);
   if (!isDeepStrictEqual(before.webhook, has('enable_webhook') ? { ...after.webhook, active: before.webhook.active } : after.webhook)) changed('webhook', 'webhook');
-  const unversioned = plugins => plugins.map(p => (p.plugin === RAZORPAY_PLUGIN && has('update_plugin') ? { ...p, version: null } : p));
+  // The Razorpay version may move by a plugin update, or by rolling back the deploy a plugin update logged (ticket 37).
+  const rollsBackPlugin = landed.some(op => op.op === 'rollback_deploy' && PLUGIN_UPDATE.test(op.description));
+  const unversioned = plugins => plugins.map(p => (p.plugin === RAZORPAY_PLUGIN && (has('update_plugin') || rollsBackPlugin) ? { ...p, version: null } : p));
   if (!isDeepStrictEqual(unversioned(before.plugins), unversioned(after.plugins))) changed('plugins', RAZORPAY_PLUGIN);
   // A rollback is a deploy of its own, and a plugin update is logged as one: the log may grow by those, no more.
   const grown = landed.filter(op => op.op === 'rollback_deploy' || op.op === 'update_plugin').length;

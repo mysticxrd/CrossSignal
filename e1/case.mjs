@@ -243,22 +243,25 @@ function inject(world, registry, spec, role, context = {}) {
   return { ...spec, ...injector(world, spec, rng, context) };
 }
 
-// The fix that stops each fixable cause (spec fix F7). Late authorization, the outage and the traffic drop are the
+// The fixes that stop each fixable cause (spec fix F7). Late authorization, the outage and the traffic drop are the
 // bank's, the network's or the visitors' doing, and the delayed webhook heals by itself: no write of the merchant's
-// stops them, so they run their course whatever is fixed.
-export const FIXES = Object.freeze({ plugin_670: 'update_plugin', webhook_disabled: 'enable_webhook', bad_deploy: 'rollback_deploy' });
+// stops them, so they run their course whatever is fixed. #670 is a defect of the plugin version its update
+// installed, so updating past it or rolling that update's deploy back stops it alike (ticket 37, owner 2026-12-10);
+// a rollback stops a cause only as the rollback of the deploy the cause made (e1/store.mjs causeDeploy).
+export const FIXES = Object.freeze({ plugin_670: Object.freeze(['update_plugin', 'rollback_deploy']),
+  webhook_disabled: Object.freeze(['enable_webhook']), bad_deploy: Object.freeze(['rollback_deploy']) });
 
 // From the fix's time each order whose payment step comes then or later is the baseline's again: the cause never
 // reached it. One the decoy took keeps the decoy's records, since the fix does not stop the decoy. Orders before
 // the fix keep what the cause did, even where the cause acts on them after it (#670's cron, say): the payment's time
 // is the cut, one rule for every cause. The cause's list stays as injected, and the fix record names the orders on
-// it the fix reached. update_plugin names the version it installs. enable_webhook may land before Razorpay has
+// it the fix reached, whichever of the cause's fixes it is. update_plugin names the version it installs. enable_webhook may land before Razorpay has
 // disabled the webhook: a trigger can fire while it is still failing, and the fix stands for making its deliveries
 // land again, whatever the webhook's state.
 function applyFix(world, cause, fix, rows) {
   const { effect, at } = fix;
   requireThat(cause !== null, `case: ${effect} has no cause to stop`);
-  requireThat(Object.hasOwn(FIXES, cause.kind) && FIXES[cause.kind] === effect, `case: ${effect} does not stop ${cause.kind}`);
+  requireThat(Object.hasOwn(FIXES, cause.kind) && FIXES[cause.kind].includes(effect), `case: ${effect} does not stop ${cause.kind}`);
   requireThat(Number.isInteger(at) && at >= cause.starts_at, `case: a fix lands at a whole second, from the cause's start`);
   requireThat(effect !== 'update_plugin' || (typeof fix.version === 'string' && fix.version !== cause.plugin_version),
     'case: update_plugin names a version other than the one the cause installed');
