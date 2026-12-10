@@ -51,7 +51,7 @@ test('the fixtures export twice to the committed manifest, with every email and 
   assert.equal(before.filter(h => h.kind === 'email').length, 17);
   assert.equal(before.filter(h => h.kind === 'phone').length, 17);
 
-  const masked = first.files.find(f => f.name === 'dev-05-r1-3f5b60851258.jsonl').text;
+  const masked = first.files.find(f => f.name === 'dev-05-r1-fd4dffc37f31.jsonl').text;
   assert.deepEqual(leaks(masked, { known }), []);
   assert.match(masked, /"email":"t•••••@example\.com"/);
   assert.match(masked, /"phone":"71•••••643"/);
@@ -151,7 +151,7 @@ test('logs that cannot be masked safely are refused: a broken chain, no simulate
     [e => { e[0].world = 'real'; }, /world: "simulated"/],
     [e => { e[0].case_id = 'held-01'; }, /not a development case/],
     [e => { e[0].batch = 'other'; }, /its batch differs from the first log/],
-    [e => { e[0].run_id = 'dev-05-r2-fc795570e890'; }, /run id is not a unique plain name/],
+    [e => { e[0].run_id = 'dev-05-r2-7466d5df9fe7'; }, /run id is not a unique plain name/],
     [e => { e[0].batch = '..'; }, /batch is not a plain name/],
   ]) assert.throws(() => exportBatch(batchWith(t, change), { username: USER }), reason);
 });
@@ -184,7 +184,7 @@ test('a batch holding a run and its -a2 restart writes once and is unchanged the
   events[0].run_id = `${proposed()[0].run_id}-a2`;
   writeFileSync(join(dir, 'no-action.jsonl'), chained(events));
   const result = exportBatch(dir, { username: USER }), paths = { out: join(out, 'masked'), manifestPath: join(out, 'm.json') };
-  assert.deepEqual(result.files.map(f => f.name), ['dev-05-r1-3f5b60851258.jsonl', 'dev-05-r1-3f5b60851258-a2.jsonl']);
+  assert.deepEqual(result.files.map(f => f.name), ['dev-05-r1-fd4dffc37f31.jsonl', 'dev-05-r1-fd4dffc37f31-a2.jsonl']);
   writeExport(result, paths);
   assert.deepEqual(writeExport(result, paths), [`${paths.out}: unchanged`, `${paths.manifestPath}: unchanged`]);
 });

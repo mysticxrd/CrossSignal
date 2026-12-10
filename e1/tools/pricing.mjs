@@ -20,6 +20,8 @@ export const KINDS = Object.freeze({
   no_change: [],
   recover_payments: ['capture_payments', 'mark_orders_paid'],
   update_plugin_and_recover: ['capture_payments', 'mark_orders_paid', 'update_plugin'],
+  // #670's other right fix (ticket 38, ADR 0011): undo the deploy that installed the broken plugin version.
+  roll_back_and_recover: ['capture_payments', 'mark_orders_paid', 'rollback_deploy'],
   restore_webhook: ['enable_webhook', 'mark_orders_paid'],
   roll_back_deploy: ['rollback_deploy'],
   notify_customers: ['notify'],

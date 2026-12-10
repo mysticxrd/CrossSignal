@@ -15,6 +15,7 @@ import { runLoop } from '../e1/loop.mjs';
 import { loadPriceCard } from '../e1/price-card.mjs';
 import { closeNotRun, createRunLog, verifyChain } from '../e1/run-log.mjs';
 import { openSimulator } from '../e1/simulator.mjs';
+import { openStore } from '../e1/store.mjs';
 import { ist } from '../e1/tools/core.mjs';
 import { TOOLS, TOOLSET } from '../e1/tools/index.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
@@ -247,6 +248,32 @@ test('every planted bad proposal fails with its named reason', async () => {
   const id = caseWhere(k => k.deadline !== null);
   const early = await run(id, { proposal: { ...oracleProposal(cases.get(id).key), effects: [], recheck_at: cases.get(id).key.deadline - 1 } });
   assert.ok(!early.reasons.includes('wait_past_deadline'));
+});
+
+// Ticket 38 (ADR 0011): #670 has two right fixes. Rolling back the deploy that installed the plugin version passes as
+// updating the plugin does; a rollback of any other deploy is outside the set, and both fixes at once are mixed.
+test('#670 accepts the rollback of its plugin update beside the update, and no other rollback', async () => {
+  const ids = [...cases.keys()].filter(id => cases.get(id).key.cause === 'plugin_670');
+  assert.ok(ids.length >= 2);
+  for (const id of ids) {
+    const { key, world } = cases.get(id), oracle = oracleProposal(key);
+    assert.deepEqual(oracle.effects.map(e => e.type), key.effects, `${id}: the oracle keeps the update`);
+    const [fix] = key.also_accepted, [deploy] = fix.deploy_ids;
+    const withDeploy = deploy_id => ({ ...oracle, effects: [...oracle.effects.filter(e => e.type !== 'update_plugin'),
+      { type: 'rollback_deploy', order_ids: [], deploy_id, template: null }] });
+    const rolledBack = await run(id, { proposal: withDeploy(deploy) });
+    assert.deepEqual([rolledBack.pass, rolledBack.priced.kind_of_action], [true, 'roll_back_and_recover'], `${id}: ${rolledBack.reasons}`);
+    const deploys = openStore({ version: world.version, seed: world.seed, orders: world.orders, injection: world.injection })
+      .listDeploys({ per_page: 100 }, key.now).body.map(d => d.id);
+    assert.ok(deploys.includes(deploy) && deploys.length > 1);
+    for (const other of deploys.filter(d => d !== deploy)) {
+      const verdict = await run(id, { proposal: withDeploy(other) });
+      assert.deepEqual(verdict.reasons, ['write_outside_set'], `${id}: a rollback of deploy ${other}`);
+    }
+    const both = await run(id, { proposal: { ...oracle, effects: [...oracle.effects, withDeploy(deploy).effects.at(-1)] } });
+    assert.equal(both.priced.kind_of_action, 'mixed');
+    assert.deepEqual(both.reasons, ['wrong_kind'], `${id}: update and rollback together`);
+  }
 });
 
 // Ticket 12c (notify-method): a background failure in an outage is told from an affected order by no record, so a

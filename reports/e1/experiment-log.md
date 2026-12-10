@@ -43,7 +43,8 @@ less, not from the limits.
 **Change:** prompt only (`e1/prompt.mjs`, version `e8122c5756d8`, harness `ba4df546d7e6`). One line in "The alert":
 "The alert looks at those 24 hours only; it does not say when the change began." It is a fact about the alert, never
 a pointer to which records to read. Toolset, loop settings, world, grader and policy versions unchanged. Version 2
-never ran on the model, so it has no frozen copy; dev-1's logs still replay under version 1.
+never ran on the model, so it has no frozen copy; dev-1's logs still replay under version 1 (until fix 3 moved the
+toolset).
 
 **Decision rule** (dev-2, set before it runs). The fix is kept if all hold:
 - on dev-09, the case the line is for, the mark-paid targets cover at least 90% of the key's recoverable orders in at
@@ -63,3 +64,21 @@ fixes 1 and 2 at once. Fix 1's rules and this one read different numbers, but a 
 split between them; a rise on dev-09 or dev-10 reads as this fix, not as fix 1's noise.
 
 **Result:** dev-2 not yet run (runs on the owner's word).
+
+## Fix 3: #670 accepts the rollback (tickets 37 and 38)
+
+**Seen in dev-1** (the same batch as fix 1): all 6 #670 runs (dev-05, dev-06) captured, marked paid and rolled back
+the deploy that installed plugin 4.8.8. The grader called each `mixed` (`wrong_kind`) with the rollback outside the
+key's set (`write_outside_set`), though undoing the update stops the defect as updating past it does.
+
+**Change:** ticket 37 let the world roll back the 4.8.8 deploy (world version unchanged). Ticket 38 added the kind
+`roll_back_and_recover` (capture, mark paid, roll back) and the #670 keys' `also_accepted`, aimed at that deploy only
+(ADR 0011). Toolset `fc815717bab1` to `b1e99244a4eb`, harness `ba4df546d7e6` to `e143dcbebf99`, grader `4158a99514de`
+to `888e6189191f`. Prompt, loop settings, world and policy versions unchanged. dev-2 runs under harness `e143dcbebf99`.
+
+**Decision rule:** none for dev-2; this is a grading change, proved offline. dev-1 regraded: the 6 #670 runs lose
+`wrong_kind` and `write_outside_set` and keep `wrong_capture` (captures 30-34, mark-paids 17-18), so they still fail;
+the other 42 scored runs and the 2 void logs grade byte for byte as before; `verify:e1` matches the scoreboard (oracle 16/16, checklist 14/16).
+Fix 1's capture line targets the `wrong_capture` that remains.
+
+**Result:** offline regrade done (ticket 38). dev-1's logs now replay as `harness_changed`, since the toolset moved.

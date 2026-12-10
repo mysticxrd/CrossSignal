@@ -67,7 +67,7 @@ test('the pricing formula matches the answer key: an oracle proposal prices each
 test('each kind of action is one exact set of effects, notify may join any of them, and every other set is mixed', () => {
   const subsets = EFFECT_TYPES.reduce((all, type) => [...all, ...all.map(s => [...s, type])], [[]]);
   const named = subsets.filter(s => kindOfAction(s) !== 'mixed');
-  // The six sets, and notify added to each of the four sets that already have effects besides notify.
+  // The seven sets, and notify added to each of the five sets that already have effects besides notify.
   assert.equal(named.length, Object.keys(KINDS).length + Object.values(KINDS).filter(t => t.length > 0 && !t.includes('notify')).length);
   for (const [kind, types] of Object.entries(KINDS)) {
     assert.equal(kindOfAction(types), kind);
@@ -75,9 +75,12 @@ test('each kind of action is one exact set of effects, notify may join any of th
     assert.equal(kindOfAction([...types, 'notify']), types.length === 0 ? 'notify_customers' : kind);
   }
   for (const s of [['capture_payments'], ['mark_orders_paid'], ['update_plugin'], ['enable_webhook'], ['update_plugin', 'mark_orders_paid'],
-    ['enable_webhook', 'capture_payments', 'mark_orders_paid'], ['rollback_deploy', 'capture_payments', 'mark_orders_paid']]) {
+    ['enable_webhook', 'capture_payments', 'mark_orders_paid'], ['rollback_deploy', 'mark_orders_paid'],
+    ['update_plugin', 'rollback_deploy', 'capture_payments', 'mark_orders_paid']]) {
     assert.equal(kindOfAction(s), 'mixed', s.join('+'));
   }
+  // #670's second fix (ticket 38): capture, mark paid and roll back the plugin update.
+  assert.equal(kindOfAction(['rollback_deploy', 'capture_payments', 'mark_orders_paid']), 'roll_back_and_recover');
   // Every key's effects name a kind, so the oracle is never mixed.
   for (const { key } of cases.values()) assert.equal(kindOfAction(key.effects), KIND_OF[key.cause], key.case_id);
 });
