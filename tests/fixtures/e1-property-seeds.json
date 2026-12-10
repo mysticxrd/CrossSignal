@@ -1,5 +1,5 @@
 {
-  "about": "The fixed seeds cover every fault kind, halt kind, crash side, end status and verifier stamp. Seed 16 starts at a crash before a write. Seed 25 at path 9 lands a mark-paid for the duplicate-send mutant. The explore script records failing seed paths in failures.",
+  "about": "The fixed seeds cover every fault kind, halt kind, crash side, end status and verifier stamp. Seed 16 starts at a crash before a write. Seed 25 at path 9 lands a mark-paid for the duplicate-send mutant. The explore script records failing seed paths in failures. Seed 142 reaches the mismatch stamp through a mark-paid the backend refuses after its capture landed, since the capture guard refuses the capture-only proposals that reached it before.",
   "seeds": [
     { "seed": 16, "path": "4", "numRuns": 1 },
     { "seed": 21, "numRuns": 1 },
@@ -9,7 +9,8 @@
     { "seed": 25, "numRuns": 1 },
     { "seed": 25, "path": "2", "numRuns": 2 },
     { "seed": 25, "path": "6", "numRuns": 2 },
-    { "seed": 25, "path": "9", "numRuns": 1 }
+    { "seed": 25, "path": "9", "numRuns": 1 },
+    { "seed": 142, "numRuns": 1 }
   ],
   "failures": []
 }

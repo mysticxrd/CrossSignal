@@ -108,7 +108,8 @@ function beforeOwn(backend, intents) {
 // Every operation the proposal makes, in the fixed order, or the first effect that cannot run. Reads only. Each
 // operation saves its target as it stood (`before`), which its intent carries for a resume (beforeOwn).
 // - A capture target whose payment is already captured needs no operation (the late authorization's
-//   pending-but-captured orders); any status but authorized or captured refuses the whole proposal.
+//   pending-but-captured orders); any status but authorized or captured refuses the whole proposal. A capture it
+//   does make needs a mark-paid on the same order after it, or the whole proposal refuses `capture_without_mark_paid`.
 // - A mark-paid target already processing needs no operation. Otherwise its payment must be captured already or by
 //   this proposal's capture just before it (section 5 decision 7), or the whole proposal refuses `not_captured`.
 //   The transaction id is that payment's id, as the plugin writes it.
@@ -145,18 +146,25 @@ async function plan(proposal, backend, nonce) {
   }
   for (const order_id of [...new Set([...capture, ...markPaid])].sort((a, b) => a - b)) {
     const payment = await paymentOf(backend, order_id);
-    let captured = payment?.status === 'captured';
-    if (capture.has(order_id) && !captured) {
-      if (payment?.status !== 'authorized') return { refusal: 'not_capturable', detail: { order_id, payment_status: payment?.status ?? null } };
-      ops.push({ op: 'capture_payment', effect: 'capture_payments', order_id, payment_id: payment.id,
-        amount_paise: payment.amount_paise, key: opKey(nonce, 'capture_payment', payment.id), before: payment });
-      captured = true;
-    }
-    if (!markPaid.has(order_id)) continue;
+    const capturing = capture.has(order_id) && payment?.status !== 'captured';
+    if (capturing && payment?.status !== 'authorized') return { refusal: 'not_capturable', detail: { order_id, payment_status: payment?.status ?? null } };
+    if (!capturing && !markPaid.has(order_id)) continue;
     const order = await backend.wcGetOrder(order_id);
     requireThat(order.ok, `executor: the backend refused order ${order_id}`);
-    if (order.body.status === 'processing') continue;
-    if (!captured) return { refusal: 'not_captured', detail: { order_id, payment_status: payment?.status ?? null } };
+    const marking = markPaid.has(order_id) && order.body.status !== 'processing';
+    // A capture takes the customer's money, so it runs only when this proposal's mark-paid then puts that order right.
+    // Not a capture with no mark-paid behind it (the order stays Failed with its money taken), nor one on an order
+    // already processing, whose mark-paid is skipped: under the plugin's "Authorize" action the merchant captures a
+    // paid order's payment when packing it (development batch 1 proposed both, on dev-05 and dev-06).
+    if (capturing && !marking) {
+      return { refusal: 'capture_without_mark_paid', detail: { order_id, order_status: order.body.status, in_mark_paid: markPaid.has(order_id) } };
+    }
+    if (capturing) {
+      ops.push({ op: 'capture_payment', effect: 'capture_payments', order_id, payment_id: payment.id,
+        amount_paise: payment.amount_paise, key: opKey(nonce, 'capture_payment', payment.id), before: payment });
+    }
+    if (!marking) continue;
+    if (!capturing && payment?.status !== 'captured') return { refusal: 'not_captured', detail: { order_id, payment_status: payment?.status ?? null } };
     ops.push({ op: 'mark_paid', effect: 'mark_orders_paid', order_id, transaction_id: payment.id,
       key: opKey(nonce, 'mark_paid', order_id), before: order.body });
   }

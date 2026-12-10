@@ -29,9 +29,17 @@ export const scenarioArb = fc.record({
   crash: fc.option(fc.record({ at: fc.integer({ min: 1, max: 8 }), side: fc.constantFrom('before', 'after') }), { freq: 2 }),
 });
 
+// A kept capture keeps the mark-paid with it: the capture guard refuses a capture with no mark-paid behind it before
+// any write (tests/e1-capture-guard.test.mjs), so such a proposal would reach no fault, halt or crash.
+const keeps = (effects, scenario) => {
+  const bit = i => scenario.effects === 0 || (scenario.effects >> i) & 1;
+  const captures = effects.some((e, i) => e.type === 'capture_payments' && bit(i));
+  return effects.filter((e, i) => bit(i) || (captures && e.type === 'mark_orders_paid'));
+};
+
 function proposalOf(scenario) {
   const c = effectCase(scenario.case);
-  const kept = c.full.effects.filter((_, i) => scenario.effects === 0 || (scenario.effects >> i) & 1);
+  const kept = keeps(c.full.effects, scenario);
   const effects = (kept.length > 0 ? kept : c.full.effects)
     .map(e => (e.order_ids ? { ...e, order_ids: [...e.order_ids].sort((a, b) => a - b).slice(0, scenario.targets) } : e));
   return { c, proposal: { ...c.full, effects } };

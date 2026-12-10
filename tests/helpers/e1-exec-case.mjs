@@ -1,7 +1,8 @@
 // A run log up to an approved proposal, for the executor's tests and the child they kill. The default case is the
-// first committed development case that captures at least three payments; `proposal` is its oracle proposal cut to
-// the capture effect (ticket 18a), `money` cut to capture and mark-paid (18b), `full` the whole of it. Every figure
-// comes from the committed keys.
+// first committed development case that captures at least three payments; `proposal` and `money` are its oracle
+// proposal cut to capture and mark-paid, `full` the whole of it. `proposal` was the capture effect alone (ticket 18a)
+// until the capture guard refused a capture with no mark-paid behind it; both names stay for the tests that use them.
+// Every figure comes from the committed keys.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -22,15 +23,21 @@ const load = c => {
   const spec = { ...c.spec, rows: loadDaily() };
   delete spec.from;
   const full = oracleProposal(c.key);
-  const cut = types => ({ ...full, effects: full.effects.filter(e => types.includes(e.type)) });
+  const money = { ...full, effects: full.effects.filter(e => ['capture_payments', 'mark_orders_paid'].includes(e.type)) };
   loaded.set(c.id, { id: c.id, key: c.key, world: buildCase(spec), rebuild: fix => buildCase({ ...spec, fix }), full,
-    proposal: cut(['capture_payments']), money: cut(['capture_payments', 'mark_orders_paid']) });
+    proposal: money, money });
   return loaded.get(c.id);
 };
 const capturing = () => JSON.parse(readFileSync(keysPath, 'utf8')).cases.filter(x => x.key.effects.includes('capture_payments'));
 export const captureCase = () => load(capturing().find(x => x.key.recoverable_orders.length >= 3));
 // Every committed development case whose answer captures.
 export const capturingCases = () => capturing().map(load);
+// Any committed development case, by id.
+export function developmentCase(id) {
+  const selected = JSON.parse(readFileSync(keysPath, 'utf8')).cases.find(c => c.id === id);
+  assert.ok(selected, `no development case ${id}`);
+  return load(selected);
+}
 const casesWithEffects = () => JSON.parse(readFileSync(keysPath, 'utf8')).cases.filter(x => x.key.effects.length > 0);
 export const effectCases = () => casesWithEffects().map(load);
 export function effectCase(indexOrId) {

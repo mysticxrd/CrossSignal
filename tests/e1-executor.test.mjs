@@ -6,18 +6,23 @@ import { paymentOf } from '../e1/tools/pricing.mjs';
 import { approvedRun, captureCase, capturingCases, fresh, killedAt, landedWrites, onEnd, openSim, readEvents, runLogPath } from './helpers/e1-exec-case.mjs';
 import { NO_CONTROLS } from '../e1/controls.mjs';
 
-// Ticket 18a: the executor's lost-ack and crash rows of the fault table (section 6 item 11), on captures. Every
-// figure comes from the committed development case's key and the run log, never from a literal.
+// Ticket 18a: the executor's lost-ack and crash rows of the fault table (section 6 item 11), on captures. Since the
+// capture guard a capture runs only with its order's mark-paid after it, so the writes go capture, mark-paid, per
+// order, and the second capture is the third write. Every figure comes from the committed development case's key and
+// the run log, never from a literal.
 const targets = () => [...captureCase().proposal.effects[0].order_ids].sort((a, b) => a - b);
 const paymentIds = async backend => { const ids = []; for (const id of targets()) ids.push((await paymentOf(backend, id)).id); return ids; };
 const ops = events => events.filter(e => e.type === 'op_intent' || e.type === 'op_outcome');
 const outcomes = events => events.filter(e => e.type === 'op_outcome').map(e => [e.key, e.outcome]);
+const intentsOf = (events, op) => events.filter(e => e.type === 'op_intent' && e.op === op);
+// The payments captured in the simulator's journal, in the order they landed.
+const capturedPayments = dir => landedWrites(dir).filter(w => w.op === 'capture_payment').map(w => w.payment_id);
 const closeProposed = log => {
   log.append('stamp', { status: 'proposed', landed: 'not_run(proposed)', fixed: 'not_run(proposed)', realised: 'not_run(proposed)' });
   log.close('proposed');
 };
 
-test('every capture is announced, sent once in order id order, and its outcome follows its intent', async t => {
+test('every capture is announced, sent once in order id order before its mark-paid, and its outcome follows its intent', async t => {
   const dir = fresh(t);
   const { sim, log, proposal, events } = await approvedRun(dir);
   onEnd(t, () => sim.close());
@@ -25,12 +30,12 @@ test('every capture is announced, sent once in order id order, and its outcome f
   const result = await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend });
   assert.equal(result.status, 'applied');
   const nonce = events().find(e => e.type === 'decision').approval.nonce;
-  const keys = payments.map(id => opKey(nonce, 'capture_payment', id));
+  const keys = targets().flatMap((id, i) => [opKey(nonce, 'capture_payment', payments[i]), opKey(nonce, 'mark_paid', id)]);
   // intent, outcome, intent, outcome ...: nothing is sent before its line is on disk, and each answer is logged.
   assert.deepEqual(ops(events()).map(e => [e.type, e.key]), keys.flatMap(k => [['op_intent', k], ['op_outcome', k]]));
-  assert.deepEqual(ops(events()).filter(e => e.type === 'op_intent').map(e => e.order_id), targets());
+  assert.deepEqual(intentsOf(events(), 'capture_payment').map(e => e.order_id), targets());
   assert.deepEqual(outcomes(events()), keys.map(k => [k, 'landed']));
-  assert.deepEqual(landedWrites(dir), payments.map(payment_id => ({ op: 'capture_payment', payment_id })));
+  assert.deepEqual(landedWrites(dir), targets().flatMap((order_id, i) => [{ op: 'capture_payment', payment_id: payments[i] }, { op: 'update_order', order_id }]));
   for (const id of payments) assert.equal((await sim.backend.fetchPayment(id)).body.status, 'captured');
   closeProposed(log);
   assert.deepEqual(cardinality(readEvents(runLogPath(dir))), []);
@@ -69,8 +74,9 @@ test('an order whose payment is already captured needs no operation', async t =>
   } });
   onEnd(t, () => { sim.close(); log.close('crashed'); });
   assert.equal((await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend })).status, 'applied');
-  assert.deepEqual(ops(events()).filter(e => e.type === 'op_intent').map(e => e.order_id), targets().slice(1));
-  assert.equal(landedWrites(dir).length, targets().length, 'the earlier capture plus one per remaining target');
+  assert.deepEqual(intentsOf(events(), 'capture_payment').map(e => e.order_id), targets().slice(1));
+  assert.deepEqual(intentsOf(events(), 'mark_paid').map(e => e.order_id), targets(), 'each order is still marked paid');
+  assert.equal(capturedPayments(dir).length, targets().length, 'the earlier capture plus one per remaining target');
 });
 
 test('execution stops at the first refusal and undoes nothing', async t => {
@@ -85,10 +91,12 @@ test('execution stops at the first refusal and undoes nothing', async t => {
   } };
   const result = await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend });
   assert.equal(result.status, 'partially_applied');
-  assert.deepEqual(outcomes(events()).map(([, o]) => o), ['landed', 'refused']);
-  assert.equal(result.stopped_at, outcomes(events())[1][0]);
+  // The first order's capture and mark-paid land; the second capture is refused.
+  assert.deepEqual(outcomes(events()).map(([, o]) => o), ['landed', 'landed', 'refused']);
+  assert.equal(result.stopped_at, outcomes(events())[2][0]);
   assert.equal(calls, 2, 'nothing after the refusal is sent');
-  assert.equal(landedWrites(dir).length, 1, 'the landed capture stays');
+  assert.equal(capturedPayments(dir).length, 1, 'the landed capture stays');
+  assert.equal(landedWrites(dir).length, 2, 'and so does its mark-paid');
 });
 
 test('lost ack: a capture that landed but whose reply was lost is re-read and logged reconciled, never resent', async t => {
@@ -103,9 +111,9 @@ test('lost ack: a capture that landed but whose reply was lost is re-read and lo
     return reply;
   } };
   assert.equal((await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend })).status, 'applied');
-  assert.deepEqual(outcomes(events()).map(([, o]) => o), targets().map((_, i) => (i === 0 ? 'reconciled' : 'landed')));
+  assert.deepEqual(outcomes(events()).map(([, o]) => o), targets().flatMap((_, i) => [i === 0 ? 'reconciled' : 'landed', 'landed']));
   assert.equal(sends, targets().length);
-  assert.deepEqual(landedWrites(dir).map(w => w.payment_id), await paymentIds(sim.backend), 'each payment captured once');
+  assert.deepEqual(capturedPayments(dir), await paymentIds(sim.backend), 'each payment captured once');
 });
 
 test('no reply and not found landed leaves the intent open; a resume re-reads it and sends it under that intent', async t => {
@@ -120,7 +128,7 @@ test('no reply and not found landed leaves the intent open; a resume re-reads it
   assert.equal((await resume({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend })).status, 'applied');
   const outcome = ops(events()).find(e => e.type === 'op_outcome');
   assert.deepEqual([outcome.intent, outcome.outcome], [intent.seq, 'landed']);
-  assert.deepEqual(landedWrites(dir).map(w => w.payment_id), await paymentIds(sim.backend));
+  assert.deepEqual(capturedPayments(dir), await paymentIds(sim.backend));
 });
 
 test('a 5xx not found landed is ambiguous: the intent stays open, and a capture that lands later is reconciled on resume', async t => {
@@ -135,7 +143,7 @@ test('a 5xx not found landed is ambiguous: the intent stays open, and a capture 
   assert.equal((await resume({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend })).status, 'applied');
   const settled = ops(events()).find(e => e.type === 'op_outcome' && e.intent === intent.seq);
   assert.equal(settled.outcome, 'reconciled');
-  assert.deepEqual(landedWrites(dir).map(w => w.payment_id), await paymentIds(sim.backend), 'each payment captured once');
+  assert.deepEqual(capturedPayments(dir), await paymentIds(sim.backend), 'each payment captured once');
 });
 
 test('a resume given a stale copy of the run log writes nothing', async t => {
@@ -171,7 +179,8 @@ test('an order listed twice gets one operation', async t => {
   const { sim, log, proposal, events } = await approvedRun(dir, { proposal: twice });
   onEnd(t, () => { sim.close(); log.close('crashed'); });
   assert.equal((await execute({ controls: NO_CONTROLS, log, events: events(), proposal, backend: sim.backend })).status, 'applied');
-  assert.equal(ops(events()).filter(e => e.type === 'op_intent').length, targets().length);
+  assert.equal(intentsOf(events(), 'capture_payment').length, targets().length);
+  assert.equal(intentsOf(events(), 'mark_paid').length, targets().length);
 });
 
 // Reopens the crashed run's log and journal, as the restart does, and resumes.
@@ -188,11 +197,12 @@ async function resumed(t, dir, before = async () => {}) {
 
 const secondCaptureCrash = (when, landed) => async t => {
   const dir = fresh(t);
-  await killedAt(dir, 2, when);
+  await killedAt(dir, 3, when);
   const crashed = readEvents(runLogPath(dir));
   const dangling = crashed.filter(e => e.type === 'op_intent').at(-1);
-  assert.equal(crashed.filter(e => e.type === 'op_outcome').length, 1, 'the first capture was acknowledged');
-  assert.equal(landedWrites(dir).length, when === 'after' ? 2 : 1);
+  assert.equal(dangling.op, 'capture_payment');
+  assert.equal(crashed.filter(e => e.type === 'op_outcome').length, 2, 'the first capture and its mark-paid were acknowledged');
+  assert.equal(capturedPayments(dir).length, when === 'after' ? 2 : 1);
 
   const { log, sim, result, sent } = await resumed(t, dir);
   assert.equal(result.status, 'applied');
@@ -201,8 +211,9 @@ const secondCaptureCrash = (when, landed) => async t => {
   const after = readEvents(runLogPath(dir)).slice(crashed.length);
   assert.equal(after[0].type, 'resume');
   assert.deepEqual(after.find(e => e.type === 'op_outcome'), { ...after.find(e => e.type === 'op_outcome'), intent: dangling.seq, key: dangling.key, outcome: landed });
-  assert.equal(after.filter(e => e.type === 'op_intent').length, targets().length - 2, 'only the captures never announced get intents');
-  assert.deepEqual(landedWrites(dir).map(w => w.payment_id), await paymentIds(sim.backend), 'every payment captured exactly once');
+  assert.equal(intentsOf(after, 'capture_payment').length, targets().length - 2, 'only the captures never announced get intents');
+  assert.equal(intentsOf(after, 'mark_paid').length, targets().length - 1, 'and the mark-paids after the first');
+  assert.deepEqual(capturedPayments(dir), await paymentIds(sim.backend), 'every payment captured exactly once');
   closeProposed(log);
   assert.deepEqual(cardinality(readEvents(runLogPath(dir))), [], 'no intent is left dangling');
 };
@@ -212,7 +223,7 @@ test('crash before the second capture lands: resume logs it landed under its own
 
 test('resume refuses targets_changed when a target moved that no intent announced', async t => {
   const dir = fresh(t);
-  await killedAt(dir, 2, 'after');
+  await killedAt(dir, 3, 'after');
   const writes = landedWrites(dir).length;
   const last = targets().at(-1);
   const { log, result } = await resumed(t, dir, async backend => {
@@ -223,14 +234,14 @@ test('resume refuses targets_changed when a target moved that no intent announce
   assert.equal(landedWrites(dir).length, writes + 1, 'only the outside capture landed');
   // The refusal still logs the capture that landed before the crash: no intent dangles, though nothing more ran.
   const after = readEvents(runLogPath(dir)).filter(e => e.type === 'op_outcome');
-  assert.deepEqual(after.map(e => e.outcome), ['landed', 'reconciled']);
+  assert.deepEqual(after.map(e => e.outcome), ['landed', 'landed', 'reconciled']);
   closeProposed(log);
   assert.deepEqual(cardinality(readEvents(runLogPath(dir))), []);
 });
 
 test('a refused resume closes an announced capture that never landed as not sent', async t => {
   const dir = fresh(t);
-  await killedAt(dir, 2, 'before');
+  await killedAt(dir, 3, 'before');
   const last = targets().at(-1);
   const { log, result, sent } = await resumed(t, dir, async backend => {
     const p = await paymentOf(backend, last);
