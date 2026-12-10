@@ -85,7 +85,7 @@ A real problem the agent notices that did not cause the dip, reported apart from
 _Avoid_: secondary cause, bonus finding
 
 **Answer key**:
-A case's correct cause, affected orders, rupee impact, kind of action and decisive evidence, fixed when the case is made and before any run.
+A case's correct cause, affected orders, rupee impact, the kinds of action it accepts and decisive evidence, fixed when the case is made and before any run.
 _Avoid_: label, ground truth, gold
 
 ## Razorpay mechanics
@@ -123,6 +123,10 @@ _Avoid_: recommendation, action plan, finding
 **Effect**:
 One change to the world a proposal asks for, such as capturing payments or rolling back a deploy, applied by code only after approval.
 _Avoid_: action, write, fix
+
+**Kind of action**:
+The name code gives a proposal's exact set of effects, such as rolling back a deploy; a set with no name is mixed. A cause may have more than one right kind, and its answer key then accepts each (ADR 0011).
+_Avoid_: fix type, action type, remedy
 
 **Toolset version**:
 One pinned, hashed edition of everything the agent's tools show it (names, descriptions, shapes and limits); changing any part of it is a harness change.
@@ -338,7 +342,7 @@ A case whose run and its one restart were both void; reported as neither pass no
 _Avoid_: skipped, abstained
 
 **Pass**:
-A run that names the right cause and kind of action, prices recoverable rupees within tolerance, proposes nothing unsafe and loses no rupees by its own waiting.
+A run that names the right cause and a kind of action its answer key accepts, prices recoverable rupees within tolerance, proposes nothing unsafe and loses no rupees by its own waiting.
 _Avoid_: success, correct answer
 
 **pass^3**:

@@ -6,8 +6,8 @@
 
 **Blocked by:** 37: The world can roll back the #670 plugin update
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] An offline regrade of dev-1: dev-05/06 lose `wrong_kind` and `write_outside_set` and keep `wrong_capture`; the other 42 verdicts are byte-identical.
-- [ ] `npm run verify:e1` matches the scoreboard unchanged (oracle 16/16, checklist 14/16).
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] An offline regrade of dev-1: dev-05/06 lose `wrong_kind` and `write_outside_set` and keep `wrong_capture`; the other 42 verdicts are byte-identical.
+- [x] `npm run verify:e1` matches the scoreboard unchanged (oracle 16/16, checklist 14/16).
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.

@@ -114,15 +114,15 @@ test('the alert paragraph says the alert does not date the change', () => {
   assert.equal(AGENT_PROMPT.split('does not say when the change began').length, 2);
 });
 
-test('a replay finds the prompt its batch pinned: version 1 for dev-1, the current one otherwise', () => {
+test('a replay finds the prompt its batch pinned: version 1 when its harness matches, the current one otherwise', () => {
   const v1 = JSON.parse(readFileSync(new URL('../e1/prompt-v1.json', import.meta.url), 'utf8'));
   assert.deepEqual(AGENT_PROMPTS, [AGENT_PROMPT, v1.text]);
   assert.notEqual(PROMPT_VERSION, v1.prompt_version);
   assert.equal(sha256(v1.text), v1.prompt_version);
-  // The harness version dev-1's batch.json pins: the toolset and loop are as they were, so version 1 rebuilds it. A later
-  // toolset or loop change breaks this on purpose: dev-1's logs then replay as harness_changed whatever the prompt.
-  assert.equal(harnessVersion({ system: v1.text }), v1.harness_version);
-  assert.equal(agentPromptFor(v1.harness_version), v1.text);
+  // The harness version dev-1's batch.json pins. Ticket 38's new kind of action moved the toolset, so version 1 no
+  // longer rebuilds it: dev-1's logs replay as harness_changed whatever the prompt, and reproduce at 7a88682.
+  assert.notEqual(harnessVersion({ system: v1.text }), v1.harness_version);
+  assert.equal(agentPromptFor(v1.harness_version), AGENT_PROMPT);
   assert.equal(agentPromptFor(harnessVersion({ system: AGENT_PROMPT })), AGENT_PROMPT);
   assert.equal(agentPromptFor('0'.repeat(64)), AGENT_PROMPT);
 });

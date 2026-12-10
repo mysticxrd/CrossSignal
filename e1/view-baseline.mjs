@@ -10,7 +10,8 @@ import { kindOfAction } from './tools/pricing.mjs';
 
 // A kind of action (e1/tools/pricing.mjs KINDS) in the merchant's words.
 export const KIND = Object.freeze({ no_change: 'no change', recover_payments: 'recover payments',
-  update_plugin_and_recover: 'update the plugin and recover payments', restore_webhook: 'restore the webhook',
+  update_plugin_and_recover: 'update the plugin and recover payments',
+  roll_back_and_recover: 'roll back the deploy and recover payments', restore_webhook: 'restore the webhook',
   roll_back_deploy: 'roll back the deploy', notify_customers: 'tell customers', mixed: 'a mix of actions' });
 const causeText = cause => CAUSE[cause] ?? (cause === 'none' ? 'nothing changed' : 'unclear');
 const ordersOf = effects => [...new Set(effects.flatMap(e => e.order_ids))].sort((a, b) => a - b);

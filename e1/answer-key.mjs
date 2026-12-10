@@ -37,12 +37,16 @@ function causeDeploy(world, now, isIt) {
     .listDeploys({ per_page: 100 }, now);
   return body.filter(d => d.at === cause.starts_at && isIt(d.description)).map(d => `deploy:${d.id}`);
 }
+// The deploy that installed #670's plugin version.
+const pluginUpdate = (world, now) => causeDeploy(world, now, text => text.endsWith(` to ${world.injection.cause.plugin_version}`));
 // The GA4 days the cause has acted in by now.
 const daysSinceCause = (world, now) => world.days.filter(d => Math.max(d.start, world.injection.cause.starts_at) < Math.min(d.start + DAY, now))
   .map(d => `ga4:${d.date}`);
 
 // One rule per cause: when an affected order's symptom shows, whether it can still be put right at now, the effects
-// a right proposal makes, and the decisive evidence. `none` has no orders; its evidence is the GA4 days of the dip.
+// a right proposal makes, and the decisive evidence. A cause with more than one right fix lists the others in
+// `also_accepted`, each its effects and the deploys its rollback may name; `effects` stays the one the oracle proposes.
+// `none` has no orders; its evidence is the GA4 days of the dip.
 // A cause with `no_orders` affects none by design, so its key needs none to show.
 const RULES = {
   none: { effects: [], shows: () => false, recoverable: () => false,
@@ -51,7 +55,11 @@ const RULES = {
     shows: (o, now) => o.failed_at <= now, recoverable: (o, now) => refundAt(o) > now,
     // Once Razorpay has refunded it a payment is no longer held, so only one still held is the evidence.
     evidence: (world, shown, now) => [group('a Failed order whose payment is held authorized', shown.filter(o => refundAt(o) > now).map(o => o.payment.id)),
-      group('the plugin update to the affected version', causeDeploy(world, now, text => text.endsWith(` to ${world.injection.cause.plugin_version}`)))] },
+      group('the plugin update to the affected version', pluginUpdate(world, now))],
+    // Undoing the update stops the defect as updating past it does (ticket 37 FIXES; ADR 0011), so a rollback of
+    // that deploy, and of no other, is right too.
+    also_accepted: (world, now) => [{ effects: ['capture_payments', 'mark_orders_paid', 'rollback_deploy'],
+      deploy_ids: pluginUpdate(world, now).map(ref => Number(ref.slice('deploy:'.length))) }] },
   // Before its authorization a late payment holds no money, so it is neither evidence nor recoverable yet; nor is
   // it once refunded.
   late_authorization: { effects: ['capture_payments', 'mark_orders_paid'],
@@ -105,9 +113,11 @@ export function answerKey(world, { case_id, now }) {
   const evidence = rule.evidence(world, shown, now);
   requireThat(!cause || rule.no_orders || shown.length > 0, `answer key: ${case_id}'s ${kind} shows no affected order by now`);
   requireThat(evidence.length > 0 && evidence.every(g => g.any_of.length > 0), `answer key: ${case_id} has a decisive-evidence group with no record`);
+  const also = rule.also_accepted?.(world, now);
+  requireThat(!also || also.every(f => !f.effects.includes('rollback_deploy') || f.deploy_ids.length === 1), `answer key: ${case_id} has a rollback with no one deploy`);
   return {
     case_id, seed: world.seed, world_version: world.version.id, world_hash: world.hash, now,
-    cause: kind, effects: rule.effects,
+    cause: kind, effects: rule.effects, ...(also && { also_accepted: also }),
     affected_orders: shown.map(o => o.woo_id), impact_paise: sumPaise(shown),
     recoverable_orders: recoverable.map(o => o.woo_id), recoverable_paise: sumPaise(recoverable),
     deadline: deadlines.length ? Math.min(...deadlines) : null,

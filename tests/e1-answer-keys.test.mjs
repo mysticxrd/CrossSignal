@@ -56,6 +56,18 @@ test('changing one affected order changes its key and the key hash', () => {
 
 // Every ref a key's decisive evidence names is a record the backend serves as of now, in the state that makes it
 // evidence; a key naming a record no tool can show would make every run thin.
+// Ticket 38 (ADR 0011): only #670 has a second right fix, its rollback aimed at the deploy its evidence names; the
+// other keys carry no `also_accepted`, so their bytes and hashes stay as they were.
+test('a #670 key also accepts rolling back its plugin update, and no other key has a second fix', () => {
+  for (const { id, key } of committed.cases) {
+    if (key.cause !== 'plugin_670') { assert.equal(Object.hasOwn(key, 'also_accepted'), false, id); continue; }
+    const deploys = key.decisive_evidence.flatMap(g => g.any_of).filter(ref => ref.startsWith('deploy:'));
+    assert.equal(deploys.length, 1, id);
+    assert.deepEqual(key.also_accepted, [{ effects: ['capture_payments', 'mark_orders_paid', 'rollback_deploy'], deploy_ids: [Number(deploys[0].slice(7))] }], id);
+    assert.deepEqual(key.effects, ['capture_payments', 'mark_orders_paid', 'update_plugin'], `${id}: the oracle's fix is still the update`);
+  }
+});
+
 test('every decisive-evidence ref is served by the backend at the frozen "now"', async () => {
   for (const { id } of committed.cases) {
     const { world, key } = built.get(id);
