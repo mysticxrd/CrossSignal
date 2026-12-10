@@ -116,7 +116,7 @@ first entry. Name a domain idea with the glossary's word.
 - Keys (`NEBIUS_API_KEY`, `GEMINI_API_KEY`) come from the environment or a
   gitignored `.env`. Never print, log or commit them. Failures print the
   provider's full error with only the key hidden.
-- Retries cover 429/500/503/504 only, bounded and inside the request deadline.
+- Retries cover 429/500/503/504/529 only, bounded and inside the request deadline.
 - The v0.1 investigator (B01, A01, Case lab) still runs on Gemini
   (`gemini-3.5-flash-lite`) until a feature ports it to DeepSeek. Its runner
   starts requests at least 4.5 s apart within one process, so run one batch

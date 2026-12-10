@@ -285,6 +285,21 @@ test('429/5xx with the retries spent voids the run as provider_unavailable, each
   assert.equal(r.budget.usedMicros(), events.at(-1).spent_micros, 'unanswered attempts keep their reservations');
 });
 
+test('a 529 then an answer ends proposed: the overloaded attempt is retried and both are logged', async t => {
+  const r = await run(t, [{ http: 529 }, { calls: [['propose', { cause: 'none' }]] }], { providerWait: async () => {} });
+  assert.equal(r.result.status, 'proposed');
+  assert.deepEqual(of(r.events(), 'send_attempt').map(a => [a.attempt, a.http_status]), [[1, 529], [2, 200]]);
+});
+
+test('three 529s void the run as provider_unavailable, as three 503s do, each reservation held', async t => {
+  const r = await run(t, [{ http: 529 }, { http: 529 }, { http: 529 }], { providerWait: async () => {} });
+  const events = voided(r, 'provider_unavailable');
+  assert.deepEqual(of(events, 'send_attempt').map(a => [a.attempt, a.http_status]), [[1, 529], [2, 529], [3, 529]]);
+  assert.equal(events.at(-1).attempts, 3);
+  assert.equal(events.at(-1).error, 'provider_http_failure');
+  assert.equal(r.budget.usedMicros(), events.at(-1).spent_micros, 'unanswered attempts keep their reservations');
+});
+
 test('a status no retry helps voids at once; so does a broken connection', async t => {
   const http = await run(t, [{ http: 400 }]);
   assert.equal(voided(http, 'provider_unavailable').at(-1).attempts, 1);
