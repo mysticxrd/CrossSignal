@@ -4,10 +4,10 @@
 
 **Blocked by:** 20: A batch runner that never runs a run twice. Development batch 1 runs first, on the owner's word.
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `node scripts/e1-runlogs.mjs <batch> --read` writes one static page per batch, failing runs first: per run its header, turns, labelled reasoning, calls and results as the model saw them, proposal, decision and grade.
-- [ ] `node scripts/e1-runlogs.mjs annotate <run_id> --step <investigation step> [--mode <label>] [--faithful yes|no] [--note <text>]` appends to `reports/e1/annotations-<batch>.jsonl`, keyed by `(run_id, head)`; a later line for the same key wins.
-- [ ] Annotations round-trip.
-- [ ] `node scripts/e1-runlogs.mjs <batch>` filters by status, failing part, failure mode, tool or case.
-- [ ] `npm test` and `npm run lint` pass.
+- [x] `node scripts/e1-runlogs.mjs <batch> --read` writes one static page per batch, failing runs first: per run its header, turns, labelled reasoning, calls and results as the model saw them, proposal, decision and grade.
+- [x] `node scripts/e1-runlogs.mjs annotate <run_id> --step <investigation step> [--mode <label>] [--faithful yes|no] [--note <text>]` appends to `reports/e1/annotations-<batch>.jsonl`, keyed by `(run_id, head)`; a later line for the same key wins.
+- [x] Annotations round-trip.
+- [x] `node scripts/e1-runlogs.mjs <batch>` filters by status, failing part, failure mode, tool or case.
+- [x] `npm test` and `npm run lint` pass.

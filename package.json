@@ -36,6 +36,7 @@
     "e1:replay": "node scripts/e1-replay.mjs",
     "e1:export": "node scripts/e1-export.mjs",
     "e1:watch": "node scripts/e1-watch-table.mjs",
+    "e1:runlogs": "node scripts/e1-runlogs.mjs",
     "e1:result-block": "node scripts/e1-result-block.mjs",
     "e1:results": "node scripts/e1-results.mjs",
     "e1:lab": "node scripts/e1-lab.mjs",
