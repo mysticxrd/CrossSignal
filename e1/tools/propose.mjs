@@ -7,7 +7,7 @@
 import { requireThat } from '../../db/benchmark/contracts.mjs';
 import { TEMPLATES } from '../backend.mjs';
 import { CAUSE_KINDS } from '../case.mjs';
-import { WINDOW, badRequest, defineTool, fail, ist, note, notFoundError, ok } from './core.mjs';
+import { RESULT_BYTE_CAP, WINDOW, badRequest, defineTool, fail, ist, note, notFoundError, ok, resultBytes } from './core.mjs';
 import { EFFECT_TYPES, ORDER_EFFECTS, kindOfAction, orderStates, priceEffects } from './pricing.mjs';
 
 const object = properties => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
@@ -98,13 +98,19 @@ export function proposeProblems(args, now) {
 }
 
 // One refusal for every broken rule, or null. One problem is refused as itself; more come back together: `field` is
-// the first, as before, `fields` lists them all, and the note gives each rule's own note after a count.
+// the first, as before, `fields` lists them all, and the note gives each rule's own note after a count. A result is
+// capped (RESULT_BYTE_CAP, which the toolset asserts), and 10 asks each over their limit and targeted pass it, so the
+// list keeps the first rules that fit and says how many it left out.
 function ruleError(args, now) {
   const problems = proposeProblems(args, now);
   if (problems.length <= 1) return problems[0] ?? null;
-  const fields = problems.map(p => p.error.field);
-  return fail({ ...badRequest(`The proposal breaks ${problems.length} rules`, fields[0]), fields },
-    [note('propose_rules', { count: problems.length, tool: 'propose' }), ...problems.map(p => p.note)].join(' '));
+  const count = problems.length, error = badRequest(`The proposal breaks ${count} rules`, problems[0].error.field);
+  for (let shown = count; ; shown -= 1) {
+    const head = shown === count ? note('propose_rules', { count, tool: 'propose' }) : note('propose_rules_cut', { count, shown, tool: 'propose' });
+    const kept = problems.slice(0, shown);
+    const envelope = fail({ ...error, fields: kept.map(p => p.error.field) }, [head, ...kept.map(p => p.note)].join(' '));
+    if (shown === 1 || resultBytes(envelope) <= RESULT_BYTE_CAP) return envelope;
+  }
 }
 
 // The rollback's deploy exists as of now, or a not-found envelope naming it; null when there is no rollback.

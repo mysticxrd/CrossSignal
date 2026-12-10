@@ -201,6 +201,18 @@ test('a proposal breaking several rules is refused once, naming every field and 
   const texts = await propose({ summary: 'x'.repeat(1001), cause_note: 'y'.repeat(300) });
   assert.deepEqual(texts.error.fields, ['summary', 'cause_note']);
   assert.match(texts.note, /cause_note is 300 characters, 20 over its limit of 280\./);
+
+  // The worst case passes the result cap: every text over its limit and 10 asks each also targeted. The toolset
+  // asserts the cap, so a refusal that broke it would end the run harness_error; it lists the first rules that fit.
+  const ten = key.affected_orders.slice(0, 10);
+  const worst = await propose({ summary: 'x'.repeat(1500), cause_note: 'y'.repeat(400), recheck_at: key.now - 3600,
+    side_findings: [0, 1, 2].map(() => ({ summary: 'z'.repeat(400), evidence_ids: [] })),
+    effects: [effect('capture_payments', ten)], asks: ten.map(order_id => ({ order_id, reason: 'r'.repeat(200) })) });
+  assert.match(worst.note, /^This proposal breaks 27 rules; the first \d+ are named below, as many as fit\./);
+  const shown = Number(/the first (\d+)/.exec(worst.note)[1]);
+  assert.ok(shown >= 10 && shown < 27, `${shown} shown`);
+  assert.equal(worst.error.fields.length, shown);
+  assert.equal(worst.error.fields[0], 'summary');
   sim.close();
 });
 
