@@ -102,6 +102,21 @@ test('retryable HTTP failures keep their reservations, redact full diagnostics a
   assert.match(logs[0], /preserved/); assert.doesNotMatch(logs.join('') + filesText(run.directory), /fixture-provider-secret/);
 });
 
+test('a 529 ("System is overloaded") is retried like a 503: reserved again, answered, three in a row fail', async t => {
+  const s = setup(t), waits = []; let posts = 0;
+  const run = await runLiveOrder({ ...base(s), wait: async ms => { waits.push(ms); }, fetchImpl: async (_, init) => {
+    if (init.method === 'GET') return json(catalog);
+    posts++; return posts === 1 ? json({ error: { message: 'System is overloaded' } }, 529) : json(payload());
+  } });
+  assert.equal(posts, 2); assert.equal(run.result.status, 'validated'); assert.deepEqual(waits, [2000]);
+  assert.equal(s.budget.usedMicros(), reserved + 1860);
+  const failed = await runLiveOrder({ ...base(s), runId: 'overloaded', fetchImpl: async (_, init) => {
+    if (init.method === 'GET') return json(catalog); posts++; return json({ error: 'overloaded' }, 529);
+  } });
+  assert.equal(posts, 5); assert.equal(failed.result.failureReason, 'provider_http_failure');
+  assert.equal(s.budget.usedMicros(), reserved + 1860 + reserved * 3);
+});
+
 test('the spend ceiling stops the next send and cannot reset via a new run or output directory', async t => {
   const s = setup(t); s.budget.claim('prior', 'nebius'); s.budget.reserve('prior', 1, ceiling);
   let posts = 0;

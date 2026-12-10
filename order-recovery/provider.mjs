@@ -95,8 +95,9 @@ export async function generateOrderResponse({ request, wire, key, budget, runId,
         const diagnostic = redacted(text, key);
         write(`${meter ? 'generation' : 'catalog'}-error-${attempt}.txt`, `HTTP ${response.status}\n${diagnostic}`);
         log(`${request.provider} HTTP ${response.status}\n${diagnostic}`);
-        // The loop ends here: any status outside 429/500/503/504, or the third attempt.
-        if (![429, 500, 503, 504].includes(response.status) || attempt === 3) throw new Error('provider_http_failure');
+        // The loop ends here: any status outside 429/500/503/504/529 (529 is Nebius's "System is overloaded"), or the
+        // third attempt.
+        if (![429, 500, 503, 504, 529].includes(response.status) || attempt === 3) throw new Error('provider_http_failure');
         // Capped: a longer Retry-After would outlast the deadline and report request_timeout instead of the HTTP status.
         const delay = Math.min(Number(response.headers.get('retry-after')) * 1000 || 2000 * 2 ** (attempt - 1), 30000);
         check(Number.isFinite(delay) && delay >= 0, 'invalid_retry_delay'); await wait(delay, undefined, { signal });

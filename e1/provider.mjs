@@ -4,7 +4,8 @@ import { catalogMatchesCard, check, reserveMicros, settleMicros } from './price-
 // E1's own Nebius transport (section 4 decision 2): native tool calls are allowed here, while order-recovery's
 // provider keeps refusing them.
 const nebius = 'https://api.tokenfactory.nebius.com/v1';
-const retryable = [429, 500, 503, 504];
+// 529 is Nebius's "System is overloaded" (development batch 1 voided two runs on it): retried exactly as 503 is.
+const retryable = [429, 500, 503, 504, 529];
 export const validKey = key => typeof key === 'string' && key.length >= 16 && key.length <= 8192 && !/[\r\n]/.test(key);
 // JSON can spell the key with escapes (s...), so a JSON body is decoded before it is searched, as
 // order-recovery's transport does.
@@ -95,7 +96,7 @@ export async function sendE1({ body, card, key, budget, runId, send, persist = a
       }
       record.error = hidden(text, key);
       record.retryAfter = response.headers.get('retry-after');
-      // The retry loop ends here: any status outside 429/500/503/504, or the third attempt.
+      // The retry loop ends here: any status outside 429/500/503/504/529, or the third attempt.
       if (!retryable.includes(response.status) || attempt === 3) throw new Error('provider_http_failure');
       // Backoff is recorded per attempt so the agent's time cap can leave it out (spec Fix F6). Retry-After counts
       // only as whole seconds; anything else falls back to 1 s, then 2 s.
