@@ -133,7 +133,7 @@ export function renderResultBlock({ prereg, preregHash, scoreboard, results = []
     `The win test, written before we looked: ${w.test} (α = ${alpha}, ${w.interval}); ${w.floors}; ${w.unsafe}; and ${prereg.clustered_check.rule}.`
       + ` Pre-registration: [\`e1/preregistration.json\`](e1/preregistration.json), sha256 \`${preregHash}\`.`,
     '',
-    ...(dev.length === 0 ? ['No agent run yet: development batch 1 is next. The design: [`.scratch/e1-design/spec.md`](.scratch/e1-design/spec.md).', ''] : []),
+    ...(dev.length === 0 ? ['No generated development batch results are committed for this block. The design: [`.scratch/e1-design/spec.md`](.scratch/e1-design/spec.md).', ''] : []),
     `**Development: ${cases.length} simulated cases** (world \`${scoreboard.world_version}\`; development figures are never the claim):`,
     '',
     `- Code only, no model: checklist v${scoreboard.checklist_version} ${of('checklist')} · oracle ${of('oracle')} · floors: `
@@ -141,7 +141,7 @@ export function renderResultBlock({ prereg, preregHash, scoreboard, results = []
     ...dev.map(f => agentLine(f, prereg, corrections)),
     '',
     `BUILT: the agent loop, tools, grader, checklist and export · SIMULATED: every case, in a merchant world anchored to Razorpay WooCommerce issues #670 and #664 · `
-      + `PLANNED: ${[...(agentRan ? [] : ['the agent\'s runs']), ...(held?.revealed ? [] : ['the held-out reveal'])].join(', ') || 'nothing in this block'}.`,
+      + `PLANNED: ${[...(agentRan ? [] : ['adding agent results to this block']), ...(held?.revealed ? [] : ['the held-out reveal'])].join(', ') || 'nothing in this block'}.`,
     END,
   ].join('\n');
 }

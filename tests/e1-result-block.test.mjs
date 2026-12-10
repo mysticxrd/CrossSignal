@@ -61,7 +61,7 @@ test('the same inputs give the same bytes under another time zone and locale', (
 test('before development batch 1 the block shows no agent figure', () => {
   const before = renderResultBlock({ ...inputs, results: [] });
   assert.match(before, /\*\*Result: not yet\.\*\*/);
-  assert.match(before, /No agent run yet/);
+  assert.match(before, /No generated development batch results/);
   assert.doesNotMatch(before, /Agent, batch|pass\^3 \d|thin passes/);
   assert.ok(before.includes(inputs.preregHash));
 });
@@ -86,7 +86,7 @@ test('a development batch adds an agent line, labelled development, with its cos
   // dev-x has an unscored run and dev-short one run of three: both held back, out of n, never counted as failures.
   assert.match(text, /Agent, batch `dev-1` \(stub, 13 runs\): pass\^3 3\/3 \(95% CI \d+% to 100%\) · 2 case\(s\) not scored, held back · thin passes 0 of 12/);
   assert.match(text, /measured \$0\.0246 per log, \$0\.0267 per passing run · not yet reconciled/);
-  assert.doesNotMatch(text, /No agent run yet|PLANNED: the agent's runs/);
+  assert.doesNotMatch(text, /No generated development batch results|PLANNED: adding agent results to this block/);
   // A correction reconciles a batch only when it names the batch or covers a send of every run; a later date alone does not.
   const file = devFile(repeated(devRuns(3, 0)).map((r, i) => ({ ...r, run_id: `run-${i}` })));
   const with_ = corrections => renderResultBlock({ ...inputs, results: [file], corrections });
