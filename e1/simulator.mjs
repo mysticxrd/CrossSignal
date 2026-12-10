@@ -67,20 +67,23 @@ const WRITES = {
   update_plugin: {
     check: (s, { plugin, at }) => (plugin !== RAZORPAY_PLUGIN ? refusal('No plugin with that file is installed', 'plugin')
       : s.injection?.cause?.kind !== 'plugin_670' || at < s.injection.cause.starts_at ? NOT_MODELLED
-        : s.injection.fix ? refusal('The plugin is already at its latest version')
-          : s.prepareFix({ effect: 'update_plugin', at, version: LATEST_RAZORPAY })),
+        : s.injection.fix?.effect === 'update_plugin' ? refusal('The plugin is already at its latest version')
+          : s.injection.fix ? NOT_MODELLED : s.prepareFix({ effect: 'update_plugin', at, version: LATEST_RAZORPAY })),
     apply: (s, { plugin, at }) => {
       s.refix({ effect: 'update_plugin', at, version: LATEST_RAZORPAY });
       return { plugin, version: LATEST_RAZORPAY };
     },
   },
-  // A rollback is a deploy of its own (e1/store.mjs), of the bad deploy the case's cause made.
+  // A rollback is a deploy of its own (e1/store.mjs), of the deploy the case's cause made (store causeDeploy): a bad
+  // deploy's, or the update that installed #670's plugin version (ticket 37), as case.mjs FIXES lists them. The world
+  // holds one fix, so once the cause is stopped the other of #670's two fixes has no world either.
   rollback_deploy: {
     check: (s, { deploy_id, at }) => {
-      const deploy = s.store.deploy(deploy_id, at);
+      const deploy = s.store.deploy(deploy_id, at), fix = s.injection?.fix;
       if (!deploy) return refusal('No deploy with that id', 'deploy_id');
-      if (s.injection?.cause?.kind !== 'bad_deploy' || deploy.description !== s.injection.cause.deploy) return NOT_MODELLED;
-      return s.injection.fix ? refusal('That deploy is already rolled back') : s.prepareFix({ effect: 'rollback_deploy', at });
+      if (deploy.id !== s.store.causeDeploy()?.id) return NOT_MODELLED;
+      return fix?.effect === 'rollback_deploy' ? refusal('That deploy is already rolled back') : fix ? NOT_MODELLED
+        : s.prepareFix({ effect: 'rollback_deploy', at });
     },
     apply: (s, { deploy_id, at }) => {
       s.refix({ effect: 'rollback_deploy', at });
