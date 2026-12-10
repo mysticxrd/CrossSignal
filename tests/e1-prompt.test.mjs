@@ -1,11 +1,11 @@
-// Ticket 33a: the agent's prompt, rung 0.
+// Ticket 33a: the agent's prompt, rung 0; ticket 34: prompt version 2.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { harnessVersion } from '../e1/batch.mjs';
 import { LOOP_CAPS } from '../e1/loop.mjs';
 import { loadPriceCard, reserveMicros } from '../e1/price-card.mjs';
-import { AGENT_PROMPT, CAUSE_LINES, EFFECT_LINES, PROMPT_VERSION } from '../e1/prompt.mjs';
+import { AGENT_PROMPT, AGENT_PROMPTS, CAUSE_LINES, EFFECT_LINES, PROMPT_VERSION, PROPOSE_LIMITS, WAIT_RESERVE, aimFor } from '../e1/prompt.mjs';
 import { e1Request } from '../e1/request.mjs';
 import { sha256 } from '../e1/run-log.mjs';
 import { ist } from '../e1/tools/core.mjs';
@@ -13,7 +13,7 @@ import { TOOLSET } from '../e1/tools/index.mjs';
 import { scanForLeaks } from '../e1/tools/leaks.mjs';
 import { EFFECT_TYPES } from '../e1/tools/pricing.mjs';
 import { CAUSE_NAMES, TEMPLATES } from '../e1/tools/propose.mjs';
-import { batchSystem } from '../scripts/e1-replay.mjs';
+import { agentPromptFor, batchSystem } from '../scripts/e1-replay.mjs';
 import { methods } from '../scripts/verify-e1.mjs';
 
 const keys = JSON.parse(readFileSync(new URL('../e1/development-keys.json', import.meta.url), 'utf8')).cases;
@@ -63,4 +63,58 @@ test('the first send, prompt and 21 tools and trigger, sits far under the send c
   const bytes = Buffer.byteLength(JSON.stringify(body)), micros = reserveMicros(card, bytes, LOOP_CAPS.output_tokens);
   assert.ok(bytes < LOOP_CAPS.send_bytes / 5, `${bytes} bytes`);
   assert.ok(micros < LOOP_CAPS.run_micros / 20, `${micros} micros`);
+});
+
+// Ticket 34. The prompt states propose's text limits without the toolset's source changing, so these pin its numbers
+// to what the tool does: each field at its limit is accepted, and one character more is refused.
+// A backend that answers only the clock and throws on any read proves the length rule ran before one.
+test('each text limit the prompt states is the one the propose tool refuses past, and its aim sits under it', async () => {
+  const now = keys[0].key.now;
+  const backend = new Proxy({}, { get: (_, name) => {
+    if (name === 'now') return async () => now;
+    throw new Error(`no read expected: ${String(name)}`);
+  } });
+  const base = { cause: 'other', cause_note: null, summary: 'x', evidence_ids: [], effects: [], recheck_at: null, side_findings: [], asks: [] };
+  const fields = {
+    summary: n => ({ summary: 'x'.repeat(n) }),
+    cause_note: n => ({ cause_note: 'x'.repeat(n) }),
+    side_summary: n => ({ side_findings: [{ summary: 'x'.repeat(n), evidence_ids: [] }] }),
+  };
+  for (const [field, at] of Object.entries(fields)) {
+    const limit = PROPOSE_LIMITS[field];
+    const over = await TOOLSET.call('propose', { ...base, ...at(limit + 1) }, { backend });
+    assert.match(over.note, new RegExp(`may be at most ${limit} characters`), field);
+    assert.equal((await TOOLSET.call('propose', { ...base, ...at(limit) }, { backend })).error, undefined, `${field} at its limit`);
+  }
+  // An ask is looked up after the length rule, so its limit is checked from the refusal alone.
+  const ask = n => ({ asks: [{ order_id: 1, reason: 'x'.repeat(n) }] });
+  assert.match((await TOOLSET.call('propose', { ...base, ...ask(PROPOSE_LIMITS.reason + 1) }, { backend })).note, new RegExp(`at most ${PROPOSE_LIMITS.reason} characters`));
+  await assert.rejects(TOOLSET.call('propose', { ...base, ...ask(PROPOSE_LIMITS.reason) }, { backend }), /no read expected/);
+  for (const limit of Object.values(PROPOSE_LIMITS)) {
+    assert.ok(AGENT_PROMPT.includes(`at most ${limit.toLocaleString('en-US')} characters, aim for ${aimFor(limit)}`), `limit ${limit}`);
+    // Batch 1's worst overrun of a stated limit was 31%; the aim leaves room for it.
+    assert.ok(aimFor(limit) * 1.31 < limit, `aim for ${limit}`);
+  }
+});
+
+test('the prompt keeps calls for a wait, none for propose, and states the executor\'s capture refusal', () => {
+  assert.equal(WAIT_RESERVE, LOOP_CAPS.reads_per_turn + 1);
+  assert.ok(AGENT_PROMPT.includes(`keep at least ${WAIT_RESERVE} calls for it: the wait, then one reply of up to ${LOOP_CAPS.reads_per_turn} reads`));
+  assert.ok(AGENT_PROMPT.includes('the only call allowed is propose, so no call need be kept for it'));
+  assert.ok(AGENT_PROMPT.includes('A refusal names only the first field that breaks a rule'));
+  assert.ok(EFFECT_LINES.capture_payments.includes('a capture it makes on an order this proposal\'s mark_orders_paid does not move to processing'));
+  assert.ok(EFFECT_LINES.mark_orders_paid.includes('leaves an order already processing as it is; an order it moves needs its payment captured'));
+});
+
+test('a replay finds the prompt its batch pinned: version 1 for dev-1, the current one otherwise', () => {
+  const v1 = JSON.parse(readFileSync(new URL('../e1/prompt-v1.json', import.meta.url), 'utf8'));
+  assert.deepEqual(AGENT_PROMPTS, [AGENT_PROMPT, v1.text]);
+  assert.notEqual(PROMPT_VERSION, v1.prompt_version);
+  assert.equal(sha256(v1.text), v1.prompt_version);
+  // The harness version dev-1's batch.json pins: the toolset and loop are as they were, so version 1 rebuilds it. A later
+  // toolset or loop change breaks this on purpose: dev-1's logs then replay as harness_changed whatever the prompt.
+  assert.equal(harnessVersion({ system: v1.text }), v1.harness_version);
+  assert.equal(agentPromptFor(v1.harness_version), v1.text);
+  assert.equal(agentPromptFor(harnessVersion({ system: AGENT_PROMPT })), AGENT_PROMPT);
+  assert.equal(agentPromptFor('0'.repeat(64)), AGENT_PROMPT);
 });

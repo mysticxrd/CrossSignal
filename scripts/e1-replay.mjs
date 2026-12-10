@@ -6,7 +6,8 @@ import { buildCase } from '../e1/case.mjs';
 import { codeCard } from '../e1/code-provider.mjs';
 import { canonicalJson } from '../e1/canonical.mjs';
 import { loadPriceCard } from '../e1/price-card.mjs';
-import { AGENT_PROMPT } from '../e1/prompt.mjs';
+import { harnessVersion } from '../e1/batch.mjs';
+import { AGENT_PROMPT, AGENT_PROMPTS } from '../e1/prompt.mjs';
 import { readRecording, replayRecording } from '../e1/replay.mjs';
 import { checkRecordedWorld } from '../e1/replay-world.mjs';
 import { keysPath } from './run-e1-world-report.mjs';
@@ -17,10 +18,14 @@ export const logFiles = folder => readdirSync(folder).filter(f => f.endsWith('.j
 // The agent's price card (section 9 decision 1): a --live batch pins it (scripts/e1-batch.mjs).
 export const LIVE_CARD = 'deepseek-v4.1-flash-1017';
 
-// The card and system prompt a pinned card replays with: the agent's (ticket 33c), or a code policy's; null for any
+// The agent prompt a batch pinned to `harness` ran under (ticket 34): the one whose harness version it is, or else the
+// current one, which then replays as harness_changed.
+export const agentPromptFor = harness => AGENT_PROMPTS.find(system => harnessVersion({ system }) === harness) ?? AGENT_PROMPT;
+
+// The card and system prompt a pinned batch replays with: the agent's (ticket 33c), or a code policy's; null for any
 // other card, whose turns could not be rebuilt.
-function replayable(card) {
-  if (card?.id === LIVE_CARD) return { card: loadPriceCard(LIVE_CARD), system: AGENT_PROMPT };
+function replayable({ card, harness_version: harness }) {
+  if (card?.id === LIVE_CARD) return { card: loadPriceCard(LIVE_CARD), system: agentPromptFor(harness) };
   const method = /^code-(.+)$/.exec(card?.id ?? '')?.[1];
   return method ? { card: codeCard(method), system: batchSystem(method) } : null;
 }
@@ -29,7 +34,7 @@ export async function checkLog(path, { fixedTime = false } = {}) {
   const recording = readRecording(path), header = recording.events[0];
   const pin = join(dirname(path), 'batch.json');
   if (!existsSync(pin)) throw new Error('unreproducible: missing batch.json with original price card and versions');
-  const batch = JSON.parse(readFileSync(pin, 'utf8')), known = replayable(batch.card);
+  const batch = JSON.parse(readFileSync(pin, 'utf8')), known = replayable(batch);
   const c = JSON.parse(readFileSync(keysPath, 'utf8')).cases.find(c => c.id === header.case_id);
   if (header.world !== 'simulated' || !c || batch.batch !== header.batch || !batch.cases?.includes(c.id) ||
     batch.world_version !== c.key.world_version || header.world_version !== batch.world_version ||
