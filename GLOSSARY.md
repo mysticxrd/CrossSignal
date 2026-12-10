@@ -365,6 +365,14 @@ _Avoid_: lucky pass, shallow pass
 A named way runs go wrong, found by reading run logs rather than imagined beforehand.
 _Avoid_: bug class, error type
 
+**Failing part**:
+One of the grader's reasons a scored run failed, such as a wrong cause, a wrong kind of fix, rupees off, an unsafe operation, or a status other than proposed; a failing run can have several.
+_Avoid_: error, failure reason
+
+**Annotation**:
+The owner's note on one run log after reading it: the first wrong investigation step, a failure mode, whether the summary is faithful to what the run read (the label the faithfulness judge is measured against), and free text; keyed by run id and head, a later annotation of the same log replaces the earlier one.
+_Avoid_: label (alone), tag, review
+
 **Floor**:
 An answer that never reads the records, such as always no cause, scored by the same grader; a method must beat every floor before its score says it read anything.
 _Avoid_: dummy baseline, trivial baseline
