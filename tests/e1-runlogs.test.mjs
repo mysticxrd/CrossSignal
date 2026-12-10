@@ -2,7 +2,7 @@
 // Annotations round-trip, a later line for the same (run_id, head) wins, failing runs come first, every filter keeps
 // only its runs, and the batch folder is never written.
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -91,4 +91,38 @@ test('each filter keeps only its runs', async t => {
   assert.deepEqual(ids({ case: 'dev-05', status: 'proposed' }), [PASS]);
   const lines = await cli(['fixture', '--tool', 'store_revenue'], notes);
   assert.match(lines[0], new RegExp(`^1 of 2 runs\\n${PASS} `));
+});
+
+// A copy of the fixture batch whose proposed run lost its closing line (its chain holds, its cardinality does not),
+// plus an empty log a dying writer could leave.
+function tornBatch(t) {
+  const { dir, notes } = temp(t);
+  for (const f of ['batch.json', 'no-action.jsonl']) copyFileSync(join(fixtures, f), join(dir, f));
+  const lines = readFileSync(join(fixtures, 'proposed.jsonl'), 'utf8').trimEnd().split('\n');
+  writeFileSync(join(dir, 'proposed.jsonl'), `${lines.slice(0, -1).join('\n')}\n`);
+  writeFileSync(join(dir, 'empty.jsonl'), '');
+  return { dir, notes };
+}
+
+test('a log that breaks cardinality reads first as a harness_error fail; an empty log is left out and named', async t => {
+  const { dir, notes } = tornBatch(t), out = join(dir, 'read.html');
+  const lines = await main(['fixture', '--read', '--from', dir, '--annotations', notes, '--out', out]);
+  assert.match(lines[0], new RegExp(`^2 of 2 runs\n${PASS}  dev-05  harness_error  fail \\(harness_error\\)`));
+  assert.ok(lines.includes('left out empty.jsonl: invalid_log: the file holds no events'));
+  const html = readFileSync(out, 'utf8');
+  assert.match(html, /Left out, unreadable: empty\.jsonl \(invalid_log: the file holds no events\)/);
+  assert.match(html, /<p>Broken log: /);
+});
+
+test('without onUnreadable, e1:watch still refuses an unreadable log', async t => {
+  const { dir } = tornBatch(t);
+  await assert.rejects(gradedLogs(dir), /the file holds no events/);
+});
+
+test('the page shows the rupees priced against the key and the evidence seen', async t => {
+  const { dir, notes } = temp(t), out = join(dir, 'read.html');
+  await cli(['fixture', '--read', '--out', out], notes);
+  const html = readFileSync(out, 'utf8');
+  assert.match(html, /<p>Recoverable: ₹[\d,.]+ priced \([a-z ]+\), ₹[\d,.]+ expected<\/p>/);
+  assert.match(html, /<p>Evidence seen: \d+ of \d+ groups/);
 });

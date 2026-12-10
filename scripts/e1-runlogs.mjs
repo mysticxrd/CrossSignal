@@ -59,16 +59,18 @@ export async function main(argv) {
   }
   const [batch] = positionals;
   if (positionals.length !== 1 || !NAME.test(batch)) throw new Error(USAGE);
-  const logs = await gradedLogs(resolve(values.from ?? join(runlogs, batch)));
+  const unreadable = [];
+  const logs = await gradedLogs(resolve(values.from ?? join(runlogs, batch)), { onUnreadable: (file, reason) => unreadable.push({ file, reason }) });
   // The name keys the annotations file and the grade, so it must be the one the logs carry, as annotate reads it.
   const other = logs.find(l => l.events[0].batch !== batch);
   if (other) throw new Error(`${other.file} is batch ${other.events[0].batch}'s, not ${batch}'s`);
   const all = runRows(logs, readAnnotations(annotationsFile(values, batch)));
-  const rows = filterRows(all, values), lines = [renderSlice(rows, all.length)];
+  const rows = filterRows(all, values);
+  const lines = [renderSlice(rows, all.length), ...unreadable.map(u => `left out ${u.file}: ${u.reason}`)];
   if (values.read) {
     const out = resolve(values.out ?? join(root, 'outputs/e1-read', `${batch}.html`));
     mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, readPage(batch, rows, all.length));
+    writeFileSync(out, readPage(batch, rows, all.length, unreadable));
     lines.push(`${out}: ${rows.length} runs, failing first`);
   }
   return lines;
