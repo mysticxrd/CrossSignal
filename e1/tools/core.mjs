@@ -49,7 +49,9 @@ export const NOTES = Object.freeze({
   wait_end: 'Now ({now} IST) is the end of the case clock, so no wait is left.',
   // propose (ticket 11a): rules beyond the schema, then the recorded proposal.
   arg_most: '{field} may hold at most {max} items. Call {tool} again with no more than {max} in {field}.',
-  arg_length: '{field} may be at most {max} characters. Call {tool} again with {field} shortened.',
+  arg_length: '{field} is {length} characters, {over} over its limit of {max}. Call {tool} again with {field} shortened.',
+  // Ticket 39: a proposal that breaks more than one rule is refused once, each rule's own note after this one.
+  propose_rules: 'This proposal breaks {count} rules, each named below. Mend them all before calling {tool} again.',
   arg_repeat: '{field} holds {value} more than once. Call {tool} again with it once in {field}.',
   ask_targeted: 'Order {id} is in asks[{ask}] and in {field} ({type}). Call {tool} again with it in asks or in effects, not both.',
   recheck_effects: 'recheck_at must be null when effects is not empty. Call {tool} again with recheck_at null, or with no effects.',

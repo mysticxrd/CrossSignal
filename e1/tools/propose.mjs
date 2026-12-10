@@ -68,27 +68,43 @@ export function missingOrder(fields, now, states) {
   return missing ? notFoundError({ code: 'BAD_REQUEST_ERROR', description: 'The order does not exist' }, { field: missing[0], now, thing: 'order', id: missing[1], source: 'wc_list_orders' }) : null;
 }
 
-// The first rule beyond the schema that `args` breaks, as an envelope, or null. Reads nothing, so it runs before the
-// orders are looked up.
-function ruleError(args, now) {
+// Every rule beyond the schema that `args` breaks, each as its own refusal envelope, in the order checked; [] when it
+// breaks none. Reads nothing, so it runs before the orders are looked up. Ticket 39: dev-2's refusals named only the
+// first rule, texts first, so a summary over its limit hid a past recheck_at (dev-03 r3) or a targeted ask (dev-16 r3)
+// until the second and last attempt. Ticket 40 reads the list to tell a summary-only problem from the rest.
+export function proposeProblems(args, now) {
+  const problems = [];
   const texts = [['summary', args.summary, LENGTHS.summary], ['cause_note', args.cause_note ?? '', LENGTHS.cause_note],
     ...args.side_findings.map((s, i) => [`side_findings[${i}].summary`, s.summary, LENGTHS.side_summary]),
     ...args.asks.map((a, i) => [`asks[${i}].reason`, a.reason, LENGTHS.reason])];
   for (const [field, text, max] of texts) {
-    if ([...text].length > max) return refuse('propose', 'The field is too long', field, 'arg_length', { field, max });
+    const length = [...text].length;
+    if (length > max) problems.push(refuse('propose', 'The field is too long', field, 'arg_length', { field, max, length, over: length - max }));
   }
+  // The effects' own rules stay first-only: price_orders shares them, and one effect's shape is mended as a whole.
   const effects = effectsError(args.effects, 'propose');
-  if (effects) return effects;
+  if (effects) problems.push(effects);
   const asked = args.asks.map(a => a.order_id);
-  const again = asked.findIndex((id, j) => asked.indexOf(id) !== j);
-  if (again >= 0) return refuse('propose', 'An order id is repeated', `asks[${again}].order_id`, 'arg_repeat', { field: 'asks', value: asked[again] });
+  for (const [again, id] of asked.entries()) {
+    if (asked.indexOf(id) !== again) problems.push(refuse('propose', 'An order id is repeated', `asks[${again}].order_id`, 'arg_repeat', { field: 'asks', value: id }));
+  }
   for (const [ask, id] of asked.entries()) {
     const i = args.effects.findIndex(e => e.order_ids.includes(id));
-    if (i >= 0) return refuse('propose', 'An order is both asked about and targeted', `asks[${ask}].order_id`, 'ask_targeted', { id, ask, field: `effects[${i}]`, type: args.effects[i].type });
+    if (i >= 0) problems.push(refuse('propose', 'An order is both asked about and targeted', `asks[${ask}].order_id`, 'ask_targeted', { id, ask, field: `effects[${i}]`, type: args.effects[i].type }));
   }
-  if (args.recheck_at !== null && args.effects.length > 0) return refuse('propose', 'recheck_at needs a proposal with no effects', 'recheck_at', 'recheck_effects', {});
-  if (args.recheck_at !== null && args.recheck_at <= now) return refuse('propose', 'recheck_at is not after now', 'recheck_at', 'recheck_past', { at: ist(args.recheck_at), now: ist(now) });
-  return null;
+  if (args.recheck_at !== null && args.effects.length > 0) problems.push(refuse('propose', 'recheck_at needs a proposal with no effects', 'recheck_at', 'recheck_effects', {}));
+  if (args.recheck_at !== null && args.recheck_at <= now) problems.push(refuse('propose', 'recheck_at is not after now', 'recheck_at', 'recheck_past', { at: ist(args.recheck_at), now: ist(now) }));
+  return problems;
+}
+
+// One refusal for every broken rule, or null. One problem is refused as itself; more come back together: `field` is
+// the first, as before, `fields` lists them all, and the note gives each rule's own note after a count.
+function ruleError(args, now) {
+  const problems = proposeProblems(args, now);
+  if (problems.length <= 1) return problems[0] ?? null;
+  const fields = problems.map(p => p.error.field);
+  return fail({ ...badRequest(`The proposal breaks ${problems.length} rules`, fields[0]), fields },
+    [note('propose_rules', { count: problems.length, tool: 'propose' }), ...problems.map(p => p.note)].join(' '));
 }
 
 // The rollback's deploy exists as of now, or a not-found envelope naming it; null when there is no rollback.

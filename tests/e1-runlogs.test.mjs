@@ -13,7 +13,7 @@ import { main } from '../scripts/e1-runlogs.mjs';
 import { gradedLogs } from '../scripts/e1-watch-table.mjs';
 
 const fixtures = fileURLToPath(new URL('./fixtures/e1-runlogs/v1/', import.meta.url));
-const PASS = 'dev-05-r1-fd4dffc37f31', FAIL = 'dev-05-r2-7466d5df9fe7';
+const PASS = 'dev-05-r1-1a0afbad3fc2', FAIL = 'dev-05-r2-17e0c7512636';
 const headOfFile = name => verifyChain(readFileSync(join(fixtures, `${name}.jsonl`), 'utf8')).head;
 const logs = await gradedLogs(fixtures);
 
