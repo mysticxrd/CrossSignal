@@ -18,14 +18,28 @@ tested against a code-only checklist on simulated cases. The block below is writ
 
 The win test, written before we looked: one-sided exact McNemar against the checklist, on per-case pass^3 (α = 0.05, Wilson score, two-sided 95%); the Wilson lower bound strictly above every constant floor's pass rate: always no cause, always #670, always wait; no more units with an unsafe run than the checklist; and the win is computed again with each crossing window's no-cause cases as one unit, and must hold both ways. Pre-registration: [`e1/preregistration.json`](e1/preregistration.json), sha256 `188fe7b76fc5d6775c9d8ebc3630f0628dbabf155fe21ee21c7c4e6abbe82b01`.
 
-No agent run yet: development batch 1 is next. The design: [`.scratch/e1-design/spec.md`](.scratch/e1-design/spec.md).
+No generated development batch results are committed for this block. The design: [`.scratch/e1-design/spec.md`](.scratch/e1-design/spec.md).
 
 **Development: 16 simulated cases** (world `e1-world-14`; development figures are never the claim):
 
 - Code only, no model: checklist v3 14/16 · oracle 16/16 · floors: always no cause 4/16, always #670 0/16, always wait 2/16.
 
-BUILT: the agent loop, tools, grader, checklist and export · SIMULATED: every case, in a merchant world anchored to Razorpay WooCommerce issues #670 and #664 · PLANNED: the agent's runs, the held-out reveal.
+BUILT: the agent loop, tools, grader, checklist and export · SIMULATED: every case, in a merchant world anchored to Razorpay WooCommerce issues #670 and #664 · PLANNED: adding agent results to this block, the held-out reveal.
 <!-- e1-result:end -->
+
+### What development batch 1 found
+
+[Development batch 1](https://github.com/mysticxrd/CrossSignal/pull/127) used real DeepSeek V4.1 Flash calls on
+simulated merchant cases. It passed **19 of 48 runs**, with all three repeats passing on **2 of 16 cases**.
+The deterministic checklist passed **14 of 16** of the same development cases.
+
+In the six runs for the two #670 cases, the model found the right plugin issue but proposed capturing extra
+payments for orders that were already marked Processing. The [capture guard](https://github.com/mysticxrd/CrossSignal/pull/128)
+now checks that the proposed mark-paid operation would actually move the order to Processing. Merely listing an
+already-processing order under mark-paid is not enough. Regression tests reject all six recorded proposals before
+any simulated write, even without the earlier rollback refusal.
+
+This is development evidence: no held-out result and no live payments or measured merchant recovery.
 
 Every public source E1 uses, from the GA4 data and Razorpay issues #670 and #664 to the docs its tools follow, is credited in [docs/credits.md](docs/credits.md).
 
