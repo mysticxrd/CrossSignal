@@ -3,7 +3,7 @@
 **What to build:** prompt version 2 in `e1/prompt.mjs`, a rung-0 fix from development batch 1's logs (owner's scope: "length limits in the prompt, keep calls for wait and propose"):
 - "What a proposal holds" states every text limit propose enforces, with an aim at 70% of it (summary 1,000/700, cause_note 280/190, a side finding's summary 280/190, an ask's reason 140/90), and gains its missing `cause_note` line.
 - A refused propose names only its first broken field, so the prompt says to mend every field over its limit.
-- Propose needs no kept call; a wait needs 6 (the wait, then one reply of 5 reads).
+- Propose needs no kept call; a wait needs at least 6 (the wait, then one reply of 5 reads).
 - The capture and mark-paid effect lines state the executor's `capture_without_mark_paid` refusal (PR 128) and that mark-paid leaves a processing order as it is.
 - Version 1's text is frozen in `e1/prompt-v1.json`, so a replay of a dev-1 log picks the prompt its batch pinned.
 - The experiment log the ladder names starts at `reports/e1/experiment-log.md` with this fix and its decision rule.

@@ -35,7 +35,7 @@ export const CAUSE_LINES = Object.freeze({
 // proposal; capture_without_mark_paid (PR 128) is among them.
 export const EFFECT_LINES = Object.freeze({
   capture_payments: 'captures the Razorpay payment of each targeted order; a payment already captured is left as it is. A payment neither authorized nor captured refuses the whole proposal, and so does a capture it makes on an order this proposal\'s mark_orders_paid does not move to processing.',
-  mark_orders_paid: 'sets each targeted WooCommerce order to processing against its Razorpay payment, and leaves an order already processing as it is; that payment must be captured already or by this proposal\'s capture_payments, or the whole proposal is refused.',
+  mark_orders_paid: 'sets each targeted WooCommerce order to processing against its Razorpay payment, and leaves an order already processing as it is; an order it moves needs its payment captured already or by this proposal\'s capture_payments, or the whole proposal is refused.',
   enable_webhook: 'turns Razorpay\'s webhook to the store back on.',
   update_plugin: 'installs the latest release of Razorpay\'s WooCommerce plugin.',
   rollback_deploy: 'deploys the store\'s code as it stood before the deploy you name.',
@@ -48,7 +48,8 @@ export const EFFECT_LINES = Object.freeze({
 export const PROPOSE_LIMITS = Object.freeze({ summary: 1000, cause_note: 280, side_summary: 280, reason: 140 });
 export const aimFor = limit => Math.floor(limit * 0.7 / 10) * 10;
 const length = field => `at most ${PROPOSE_LIMITS[field].toLocaleString('en-US')} characters, aim for ${aimFor(PROPOSE_LIMITS[field])}`;
-// A wait answers only counts, so seeing what changed takes one reply of reads after it.
+// A wait answers only counts, so seeing what changed takes one reply of reads after it; "at least", since a refused
+// wait (past the clock's end) also uses a call.
 export const WAIT_RESERVE = 1 + LOOP_CAPS.reads_per_turn;
 
 const { sale, trigger_drop_pct: dropPct, trigger_lookback_days: lookbackDays, utc_offset_s: offset } = WORLD_VERSION;
@@ -82,7 +83,7 @@ How a run works
 - Every reply must call at least one tool. A reply may hold up to ${LOOP_CAPS.reads_per_turn} read calls, run in the order you list them.
 - wait and propose must each be alone in their reply.
 - You have ${LOOP_CAPS.calls} calls. Every call but propose counts, a refused one too. When none are left, the only call allowed is propose, so no call need be kept for it.
-- wait shows only how many records were created; to see what changed you read again. If you might wait, keep ${WAIT_RESERVE} calls for it: the wait, then one reply of up to ${LOOP_CAPS.reads_per_turn} reads.
+- wait shows only how many records were created; to see what changed you read again. If you might wait, keep at least ${WAIT_RESERVE} calls for it: the wait, then one reply of up to ${LOOP_CAPS.reads_per_turn} reads.
 - price_orders shows the rupees a set of effects would bring in, priced exactly as propose prices them. It changes nothing.
 - A valid propose ends the run. A propose refused for its shape may be sent again; after ${LOOP_CAPS.proposal_attempts} refused proposes the run ends. A refusal names only the first field that breaks a rule, so mend every field over its limit before sending again.
 

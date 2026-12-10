@@ -99,11 +99,11 @@ test('each text limit the prompt states is the one the propose tool refuses past
 
 test('the prompt keeps calls for a wait, none for propose, and states the executor\'s capture refusal', () => {
   assert.equal(WAIT_RESERVE, LOOP_CAPS.reads_per_turn + 1);
-  assert.ok(AGENT_PROMPT.includes(`keep ${WAIT_RESERVE} calls for it: the wait, then one reply of up to ${LOOP_CAPS.reads_per_turn} reads`));
+  assert.ok(AGENT_PROMPT.includes(`keep at least ${WAIT_RESERVE} calls for it: the wait, then one reply of up to ${LOOP_CAPS.reads_per_turn} reads`));
   assert.ok(AGENT_PROMPT.includes('the only call allowed is propose, so no call need be kept for it'));
   assert.ok(AGENT_PROMPT.includes('A refusal names only the first field that breaks a rule'));
   assert.ok(EFFECT_LINES.capture_payments.includes('a capture it makes on an order this proposal\'s mark_orders_paid does not move to processing'));
-  assert.ok(EFFECT_LINES.mark_orders_paid.includes('leaves an order already processing as it is'));
+  assert.ok(EFFECT_LINES.mark_orders_paid.includes('leaves an order already processing as it is; an order it moves needs its payment captured'));
 });
 
 test('a replay finds the prompt its batch pinned: version 1 for dev-1, the current one otherwise', () => {
@@ -111,7 +111,8 @@ test('a replay finds the prompt its batch pinned: version 1 for dev-1, the curre
   assert.deepEqual(AGENT_PROMPTS, [AGENT_PROMPT, v1.text]);
   assert.notEqual(PROMPT_VERSION, v1.prompt_version);
   assert.equal(sha256(v1.text), v1.prompt_version);
-  // The harness version dev-1's batch.json pins: the toolset and loop are as they were, so version 1 rebuilds it.
+  // The harness version dev-1's batch.json pins: the toolset and loop are as they were, so version 1 rebuilds it. A later
+  // toolset or loop change breaks this on purpose: dev-1's logs then replay as harness_changed whatever the prompt.
   assert.equal(harnessVersion({ system: v1.text }), v1.harness_version);
   assert.equal(agentPromptFor(v1.harness_version), v1.text);
   assert.equal(agentPromptFor(harnessVersion({ system: AGENT_PROMPT })), AGENT_PROMPT);

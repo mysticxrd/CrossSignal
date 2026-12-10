@@ -15,8 +15,8 @@ rule, written before the batch that measures it. Development cases only. Rung 0 
 - On #670 (dev-05, dev-06) all 6 proposals captured 30-34 orders but marked 17-18 paid; the prompt did not state the
   executor's `capture_without_mark_paid` refusal.
 
-**Change:** prompt only (`e1/prompt.mjs`, version `db1150bc4aa6`, harness `fd5864a51dc6`). Each text limit with an aim
-at 70% of it; mend every field over its limit after a refusal; no call need be kept for propose; keep 6 calls for a wait
+**Change:** prompt only (`e1/prompt.mjs`, version `caa8f913955f`, harness `fe0419ddf36f`). Each text limit with an aim
+at 70% of it; mend every field over its limit after a refusal; no call need be kept for propose; keep at least 6 calls for a wait
 and one reply of reads; the capture refusal and that mark-paid leaves a processing order as it is. Toolset, loop
 settings, world, grader and policy versions unchanged.
 
