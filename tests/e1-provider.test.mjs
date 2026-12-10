@@ -91,6 +91,26 @@ test('a 429 is retried after its backoff, and the unanswered attempt keeps its r
   assert.deepEqual(rows.map(row => [row.attempt, row.accounted]), [[ledgerAttempt(2, 1), null], [ledgerAttempt(2, 2), 9632]]);
 });
 
+test('a 529 ("System is overloaded") is retried like a 503: answered on the next attempt, or failed after three', async t => {
+  const budget = ledger(t); budget.claim('run-529', 'nebius');
+  const overloaded = () => reply(529, '{"error":{"message":"System is overloaded"}}');
+  const statuses = [529, 200], waits = [];
+  const result = await sendE1({ body: body([]), card, key, budget, runId: 'run-529', send: 1, wait: async ms => { waits.push(ms); },
+    fetchImpl: async () => statuses.shift() === 200 ? reply(200, answer()) : overloaded() });
+  assert.deepEqual(result.attempts.map(a => [a.httpStatus, a.backoffMs]), [[529, 1000], [200, undefined]]);
+  assert.deepEqual(waits, [1000]);
+  let calls = 0;
+  const error = await sendE1({ body: body([]), card, key, budget, runId: 'run-529', send: 2, wait: async () => {},
+    fetchImpl: async () => { calls++; return overloaded(); } }).catch(caught => caught);
+  assert.equal(error.message, 'provider_http_failure');
+  assert.equal(calls, 3);
+  assert.deepEqual(error.attempts.map(a => a.httpStatus), [529, 529, 529]);
+  const rows = budget.db.prepare('SELECT attempt, accounted FROM sends ORDER BY attempt').all().map(row => [row.attempt, row.accounted]);
+  // Only the one answered attempt settles; every 529 keeps its reservation, as a 503 does.
+  assert.deepEqual(rows, [[ledgerAttempt(1, 1), null], [ledgerAttempt(1, 2), 9632],
+    [ledgerAttempt(2, 1), null], [ledgerAttempt(2, 2), null], [ledgerAttempt(2, 3), null]]);
+});
+
 test('a provider error never carries the key, and a non-retryable status stops at once', async t => {
   const budget = ledger(t); budget.claim('run-c', 'nebius');
   let calls = 0;
