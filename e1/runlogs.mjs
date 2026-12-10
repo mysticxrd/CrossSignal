@@ -8,6 +8,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { maskLog } from './export.mjs';
 import { canonicalJson } from './canonical.mjs';
+import { inr } from './notices.mjs';
 import { sha256, verifyChain } from './run-log.mjs';
 import { CSS, escapeHtml as h } from './view-html.mjs';
 import { runView } from './view-run.mjs';
@@ -53,7 +54,9 @@ const RANK = { fail: 0, excluded: 1, not_scored: 2, pass: 3 };
 export function runRows(logs, annotations = new Map()) {
   return logs.map(({ events, verdict, excluded, cause = null }) => {
     const header = events[0], head = headOf(events);
-    const row = { run_id: header.run_id, case_id: header.case_id, status: events.at(-1).status, head, events, verdict, excluded, cause,
+    // A log that breaks cardinality may have no closing line, so its status is the grader's harness_error.
+    const status = verdict?.status === 'harness_error' ? 'harness_error' : events.at(-1).status;
+    const row = { run_id: header.run_id, case_id: header.case_id, status, head, events, verdict, excluded, cause,
       tools: [...new Set(events.filter(e => e.type === 'call_intent').map(e => e.tool))].sort(),
       parts: verdict?.reasons ?? [] };
     return { ...row, outcome: outcome(row), annotation: annotations.get(keyOf(row.run_id, head)) ?? null };
@@ -83,17 +86,30 @@ function viewOf(r, batch) {
     superseded: voided ? [{ run_id: r.run_id, head: r.head, status: r.status }] : [] } });
 }
 
-// The reading page of `rows` (already ordered and filtered) for `batch`: a contents list, then each run's record.
-export function readPage(batch, rows, total) {
+// The grader's figures a failing part is judged by: the rupees priced against the key's, the decisive evidence seen,
+// and what a check in observe mode would have failed. Empty for a run with no verdict or a log that broke cardinality.
+function figures(v) {
+  const out = [];
+  if (v?.priced) out.push(`Recoverable: ${inr(v.priced.recoverable_paise)} priced (${v.priced.kind_of_action.replaceAll('_', ' ')}), ${inr(v.expected_paise)} expected`);
+  if (v?.coverage) out.push(`Evidence seen: ${v.coverage.groups_seen} of ${v.coverage.groups} groups${v.thin ? ' (thin)' : ''}`);
+  for (const o of v?.observed ?? []) out.push(`Observing ${o.check}: ${o.refs.join(', ')}`);
+  if (v?.broken) out.push(`Broken log: ${v.broken.join('; ')}`);
+  return out.map(line => `<p>${h(line)}</p>`).join('');
+}
+
+// The reading page of `rows` (already ordered and filtered) for `batch`: a contents list, the logs left out because
+// they could not be read ({ file, reason }), then each run's record.
+export function readPage(batch, rows, total, unreadable = []) {
   const runs = rows.map(r => `<article id="${h(r.run_id)}"><h1>${h(r.run_id)} · ${h(r.outcome.replace('_', ' '))}</h1>
 <section aria-label="Reading notes"><p><strong>Failing parts:</strong> ${h(r.parts.join(', ') || 'none')}${r.excluded ? ` · <span class="broken">excluded: ${h(r.excluded)}</span>` : ''}</p>
-<p><strong>Annotation:</strong> ${h(said(r.annotation))}${r.annotation?.note ? ` · ${h(r.annotation.note)}` : ''}</p>
+${figures(r.verdict)}<p><strong>Annotation:</strong> ${h(said(r.annotation))}${r.annotation?.note ? ` · ${h(r.annotation.note)}` : ''}</p>
 <p class="muted">node scripts/e1-runlogs.mjs annotate ${h(r.run_id)} --step &lt;step&gt; --mode &lt;label&gt; --faithful yes|no --note "…"</p></section>
 ${runBody(viewOf(r, batch))}</article>`);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CrossSignal reading · ${h(batch)}</title><style>${CSS}${RUN_CSS}article{border-top:3px solid var(--line);margin-top:24px}</style></head><body><main>
 <h1>CrossSignal · batch ${h(batch)}, ${rows.length} of ${total} runs, failing first</h1>
 <p class="muted">A local reading page: strings masked as the export masks them; the grade names the answer key's cause, which the agent never saw.</p>
+${unreadable.length ? `<p class="broken">Left out, unreadable: ${unreadable.map(u => `${h(u.file)} (${h(u.reason)})`).join('; ')}</p>` : ''}
 <ol>${rows.map(r => `<li><a href="#${h(r.run_id)}">${h(r.run_id)}</a> · ${h(r.outcome.replace('_', ' '))}${r.parts.length ? ` (${h(r.parts.join(', '))})` : ''} · ${h(said(r.annotation))}</li>`).join('')}</ol>
 ${runs.join('\n')}
 </main></body></html>`;
