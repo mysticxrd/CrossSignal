@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-- [ ] >=9/10 on the 20 control fixtures.
-- [ ] Given the owner's `faithful` labels (ticket 21's `annotate --faithful`) for batch 1's 20 judged runs, the report shows TPR and TNR, each with its counts (e.g. 4/5), and every disagreement by run id. The fallback to `zai-org/GLM-5.3` stays the owner's call on these numbers.
-- [ ] A judge call over the ceiling leaves the run not judged.
-- [ ] `npm test` and `npm run lint` pass.
+- [ ] >=9/10 on the 20 control fixtures. Built and run: GLM-5.3-Flash misses the bar, coherent 9/10 and planted 6/10 on the committed judge (run judge-controls-2026-12-11-01; 9/10 and 8/10 on an earlier edition, judge-controls-2026-12-10-02); the fallback to `zai-org/GLM-5.3` is the owner's call. The ticket stays open until a judge passes.
+- [x] Given the owner's `faithful` labels (ticket 21's `annotate --faithful`) for batch 1's 20 judged runs, the report shows TPR and TNR, each with its counts (e.g. 4/5), and every disagreement by run id. The fallback to `zai-org/GLM-5.3` stays the owner's call on these numbers.
+- [x] A judge call over the ceiling leaves the run not judged.
+- [x] `npm test` and `npm run lint` pass.
