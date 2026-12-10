@@ -1,0 +1,94 @@
+// Ticket 21: the query CLI and reading page over the committed fixture batch (one proposed pass, one no_action fail).
+// Annotations round-trip, a later line for the same (run_id, head) wins, failing runs come first, every filter keeps
+// only its runs, and the batch folder is never written.
+import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { annotation, filterRows, readAnnotations, runRows } from '../e1/runlogs.mjs';
+import { verifyChain } from '../e1/run-log.mjs';
+import { main } from '../scripts/e1-runlogs.mjs';
+import { gradedLogs } from '../scripts/e1-watch-table.mjs';
+
+const fixtures = fileURLToPath(new URL('./fixtures/e1-runlogs/v1/', import.meta.url));
+const PASS = 'dev-05-r1-fd4dffc37f31', FAIL = 'dev-05-r2-7466d5df9fe7';
+const headOfFile = name => verifyChain(readFileSync(join(fixtures, `${name}.jsonl`), 'utf8')).head;
+const logs = await gradedLogs(fixtures);
+
+function temp(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'e1-runlogs-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return { dir, notes: join(dir, 'annotations.jsonl') };
+}
+const cli = (args, notes) => main([...args, '--from', fixtures, '--annotations', notes]);
+
+test('an annotation round-trips, keyed by run id and the log head', async t => {
+  const { notes } = temp(t), before = readdirSync(fixtures);
+  const said = await cli(['annotate', FAIL, '--step', 'candidate_causes', '--mode', 'stops-early', '--faithful', 'no', '--note', 'never read <orders> & "messages"'], notes);
+  assert.match(said[0], new RegExp(`${FAIL} at head ${headOfFile('no-action').slice(0, 12)} annotated`));
+  const line = JSON.parse(readFileSync(notes, 'utf8'));
+  assert.deepEqual(line, { run_id: FAIL, head: headOfFile('no-action'), step: 'candidate_causes', mode: 'stops-early', faithful: false,
+    note: 'never read <orders> & "messages"' });
+  assert.deepEqual(readAnnotations(notes).get(`${FAIL}|${line.head}`), line);
+  assert.deepEqual(readdirSync(fixtures), before);
+});
+
+test('a later line for the same run and head wins; another head is another key', async t => {
+  const { notes } = temp(t);
+  await cli(['annotate', FAIL, '--step', 'read_signals', '--mode', 'first-guess'], notes);
+  await cli(['annotate', FAIL, '--step', 'propose', '--faithful', 'yes'], notes);
+  writeFileSync(notes, `${readFileSync(notes, 'utf8')}${JSON.stringify({ run_id: FAIL, head: 'f'.repeat(64), step: 'price', mode: null, faithful: null, note: null })}\n`);
+  const read = readAnnotations(notes);
+  assert.equal(read.size, 2);
+  assert.deepEqual(read.get(`${FAIL}|${headOfFile('no-action')}`), { run_id: FAIL, head: headOfFile('no-action'), step: 'propose', mode: null, faithful: true, note: null });
+  // The runs read only the annotation of their own head.
+  assert.equal(runRows(logs, read).find(r => r.run_id === FAIL).annotation.step, 'propose');
+});
+
+test('an annotation outside the steps, a malformed mode or faithful, or an unknown run is refused', async t => {
+  const { notes } = temp(t);
+  assert.throws(() => annotation({ run_id: FAIL, head: 'x', step: 'guess' }), /--step is one of read_signals/);
+  assert.throws(() => annotation({ run_id: FAIL, head: 'x', step: 'price', mode: 'Has Spaces' }), /--mode is a lower-case label/);
+  assert.throws(() => annotation({ run_id: FAIL, head: 'x', step: 'price', faithful: 'maybe' }), /--faithful is yes or no/);
+  await assert.rejects(cli(['annotate', 'dev-99-r1-000000000000', '--step', 'price'], notes), /no run log dev-99-r1-000000000000/);
+  await assert.rejects(cli(['annotate', '--step', 'price'], notes), /usage:/);
+  await assert.rejects(main(['annotate', FAIL, '--batch', '../x', '--step', 'price']), /--batch is letters/);
+  // The batch name keys the annotations file and the grade, so it must be the logs' own.
+  await assert.rejects(cli(['dev-1'], notes), /is batch fixture's, not dev-1's/);
+  writeFileSync(notes, '{"run_id":\n');
+  await assert.rejects(cli(['fixture'], notes), /line 1 is not JSON/);
+});
+
+test('failing runs come first, in the slice and on the page', async t => {
+  const { dir, notes } = temp(t), out = join(dir, 'page.html');
+  await cli(['annotate', PASS, '--step', 'none', '--note', 'thin <pass>'], notes);
+  const lines = await cli(['fixture', '--read', '--out', out], notes);
+  assert.equal(lines[0], [`2 of 2 runs`, `${FAIL}  dev-05  no_action  fail (no_action)  0 tools called  not annotated`,
+    `${PASS}  dev-05  proposed  pass  2 tools called  step none`].join('\n'));
+  const page = readFileSync(out, 'utf8');
+  assert.ok(page.indexOf(`<article id="${FAIL}">`) < page.indexOf(`<article id="${PASS}">`));
+  // Each run is the replay's own record (turns, proposal, grade), and the owner's note is escaped.
+  assert.equal(page.match(/<h2>Grade<\/h2>/g).length, 2);
+  assert.match(page, /<h2>Turn 1<\/h2>/);
+  assert.match(page, /thin &lt;pass&gt;/);
+  assert.match(page, /The model&#39;s private reasoning|<h2>Proposal<\/h2>/);
+});
+
+test('each filter keeps only its runs', async t => {
+  const { notes } = temp(t);
+  await cli(['annotate', FAIL, '--step', 'read_signals', '--mode', 'stops-early'], notes);
+  const rows = runRows(logs, readAnnotations(notes)), ids = filter => filterRows(rows, filter).map(r => r.run_id);
+  assert.deepEqual(ids({ status: 'no_action' }), [FAIL]);
+  assert.deepEqual(ids({ status: 'proposed' }), [PASS]);
+  assert.deepEqual(ids({ part: 'no_action' }), [FAIL]);
+  assert.deepEqual(ids({ part: 'wrong_cause' }), []);
+  assert.deepEqual(ids({ mode: 'stops-early' }), [FAIL]);
+  assert.deepEqual(ids({ tool: 'store_revenue' }), [PASS]);
+  assert.deepEqual(ids({ case: 'dev-05' }), [FAIL, PASS]);
+  assert.deepEqual(ids({ case: 'dev-01' }), []);
+  assert.deepEqual(ids({ case: 'dev-05', status: 'proposed' }), [PASS]);
+  const lines = await cli(['fixture', '--tool', 'store_revenue'], notes);
+  assert.match(lines[0], new RegExp(`^1 of 2 runs\\n${PASS} `));
+});

@@ -5,7 +5,7 @@
 import { inr, ist } from './notices.mjs';
 import { CSS, escapeHtml as h, execution, stamp, strip, usd } from './view-html.mjs';
 
-const RUN_CSS = `pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;margin:4px 0;max-height:480px;overflow-y:auto}
+export const RUN_CSS = `pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;margin:4px 0;max-height:480px;overflow-y:auto}
 summary{cursor:pointer;color:var(--muted);font-size:13px}.calls li{border-top:1px solid var(--line);padding:6px 0}
 .checked{color:var(--quiet)}table{border-collapse:collapse}td,th{text-align:left;padding:2px 8px 2px 0;vertical-align:top}`;
 const REASONING = "The model's private reasoning, as the provider returned it. The merchant never sees this.";
@@ -62,12 +62,16 @@ function grade({ grade: g }) {
 const end = ({ closed: c }) => c ? `<section><h2>End</h2><p>${h(c.status.replaceAll('_', ' '))} after ${h(c.turns ?? '?')} turns and ${h(c.calls ?? '?')} counted calls · ${c.spent_micros === null ? 'spend not recorded' : `${h(usd(c.spent_micros))} spent`}.</p>${c.error ? `<p class="broken">Error: ${h(c.error)}</p>` : ''}</section>`
   : '<section><h2>End</h2><p class="broken">The log was never closed.</p></section>';
 
+// One run's record, every part from the header to the end, for a page to place (this file's own, or a batch's
+// reading page, scripts/e1-runlogs.mjs).
+export const runBody = view => `${strip(view)}${header(view)}
+${view.turns.map(turn).join('\n')}
+${proposal(view)}${execution({ execution: view.execution, cursor: 0, last: 0 })}${guards(view)}${stamp(view.stamp)}${grade(view)}${end(view)}`;
+
 // The page for one run view; `nav`, trusted markup from the site generator (e1/site.mjs), goes under the title.
 export function runHtml(view, { nav = '' } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CrossSignal replay · ${h(view.run.run_id)}</title><style>${CSS}${RUN_CSS}</style></head><body><main>
-<h1>CrossSignal · replay of run ${h(view.run.run_id)}</h1>${nav}${strip(view)}${header(view)}
-${view.turns.map(turn).join('\n')}
-${proposal(view)}${execution({ execution: view.execution, cursor: 0, last: 0 })}${guards(view)}${stamp(view.stamp)}${grade(view)}${end(view)}
+<h1>CrossSignal · replay of run ${h(view.run.run_id)}</h1>${nav}${runBody(view)}
 </main></body></html>`;
 }
