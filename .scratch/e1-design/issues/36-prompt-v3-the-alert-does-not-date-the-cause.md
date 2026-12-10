@@ -10,5 +10,5 @@
 
 - [x] The prompt holds the line; the leak, banned-word and prompt tests pass.
 - [x] Every dev-1 log replays with the same status as before (local logs, reported in the PR).
-- [x] `reports/e1/experiment-log.md` holds fix 2: on dev-09 and dev-10, mark-paid covers at least 90% of the key's recoverable orders in at least 4 of 6 runs, and the earliest order read predates the cause.
+- [x] `reports/e1/experiment-log.md` holds fix 2: on dev-09, mark-paid covers at least 90% of the key's recoverable orders in at least 2 of 3 runs, each reading an order older than the cause; dev-10, the control, stays at 2 of 3 or better.
 - [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

@@ -45,13 +45,15 @@ less, not from the limits.
 a pointer to which records to read. Toolset, loop settings, world, grader and policy versions unchanged. Version 2
 never ran on the model, so it has no frozen copy; dev-1's logs still replay under version 1.
 
-**Decision rule** (dev-2, set before it runs). The fix is kept if both hold:
-- on dev-09 and dev-10, the mark-paid targets cover at least 90% of the key's recoverable orders in at least 4 of 6
-  runs (dev-1: dev-09 0 of 3, 22 of 43 each; dev-10 2 of 3, its third run `malformed_proposal`);
-- in each run counted above, the earliest order read is older than the cause's start.
+**Decision rule** (dev-2, set before it runs). The fix is kept if all hold:
+- on dev-09, the case the line is for, the mark-paid targets cover at least 90% of the key's recoverable orders in at
+  least 2 of 3 runs (dev-1: 0 of 3, 22 of 43 each);
+- in each of those dev-09 runs, the earliest order read is older than the cause's start;
+- on dev-10, the control, coverage does not fall: at least 2 of 3 runs at 90% or more (dev-1: 2 of 3, its third run
+  `malformed_proposal`).
 
-dev-10's cause began 15.5 h before its alert, inside the 24 hours, so it is the control: the line should cost it
-nothing. dev-09, the case the line is for, must reach at least 1 of 3 even if dev-10 makes 3 of 3.
+dev-10's cause began 15.5 h before its alert, inside the 24 hours, so the line should cost it nothing. It guards
+against harm and never counts toward dev-09's bar: pooled, the two would pass the line on 1 of 3 dev-09 runs.
 
 Coverage can also rise by chance (a run that happens to list wider). The count of order reads whose window spans over
 24 hours tells the two apart: a rise the line caused comes with wider reads, one that came by chance does not.
