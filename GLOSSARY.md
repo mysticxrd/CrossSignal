@@ -373,6 +373,15 @@ _Avoid_: error, failure reason
 The owner's note on one run log after reading it: the first wrong investigation step, a failure mode, whether the summary is faithful to what the run read (the label the faithfulness judge is measured against), and free text; keyed by run id and head, a later annotation of the same log replaces the earlier one.
 _Avoid_: label (alone), tag, review
 
+**Positive class**:
+An error is present. For agreement with the owner, an unfaithful run is positive.
+
+**Catch rate**:
+The share of actual errors the judge flags (true positive rate, TPR). An unjudged error counts as missed.
+
+**False alarm**:
+A flag on a control clean for that judge. The false-alarm rate divides false alarms by all such controls, charging an unjudged clean control as a false alarm.
+
 **Floor**:
 An answer that never reads the records, such as always no cause, scored by the same grader; a method must beat every floor before its score says it read anything.
 _Avoid_: dummy baseline, trivial baseline

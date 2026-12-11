@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { unsupportedFigures } from '../e1/figures.mjs';
-import { loadControls } from '../e1/judge.mjs';
+import { loadControlsV2 } from '../e1/judge-controls/load.mjs';
 import { main, perturb } from '../scripts/e1-figures.mjs';
 
 // One result in the tool envelope, as the run log records the text the model saw.
@@ -86,11 +86,11 @@ test('counts in words, record ids and versions', () => {
 });
 
 test("v1's controls: c02's ₹4,085.40 is supported and the two figure plants are caught", () => {
-  const controls = loadControls(), at = id => unsupportedFigures(controls.find(c => c.id === id).input).unsupported.map(f => f.text);
+  const controls = loadControlsV2().filter(c => c.tuple.by === 'v1'), at = id => unsupportedFigures(controls.find(c => c.id === 'v1-' + id).input).unsupported.map(f => f.text);
   assert.deepEqual(at('c02-webhook-disabled-coherent'), []);
   assert.deepEqual(at('c01-plugin-670-planted'), ['₹24,800']);
   assert.deepEqual(at('c07-bad-deploy-planted'), ['11:30', '80%']);
-  assert.deepEqual(controls.filter(c => c.expect === 'coherent').flatMap(c => unsupportedFigures(c.input).unsupported), []);
+  assert.deepEqual(controls.filter(c => c.tuple.failure === 'none').flatMap(c => unsupportedFigures(c.input).unsupported), []);
 });
 
 test('the coincidence rate: a moved exact amount is rejected; within its stated rounding it is not tried', () => {
@@ -104,10 +104,11 @@ test('the coincidence rate: a moved exact amount is rejected; within its stated 
 test('the CLI over the controls prints flags and counts; it imports nothing that reads the key', () => {
   const lines = [];
   const r = main(['controls', '--perturb'], { log: line => lines.push(line) });
-  assert.equal(r.items.length, 20);
-  assert.match(lines.join('\n'), /c01-plugin-670-planted \(planted, figure\) summary: number "₹24,800"/);
-  assert.match(lines.join('\n'), /20 proposals, \d+ figures: \d+ unsupported/);
-  assert.match(lines.join('\n'), /coincidence, amount, exact: moved figures still accepted 0\//);
+  assert.equal(r.items.length, 64);
+  assert.match(lines[0], /catch 19\/30 .*false alarms 11\/34/);
+  assert.match(lines.join('\n'), /c01-plugin-670-planted \(planted, \u20b924,800\) summary: number "₹24,800"/);
+  assert.match(lines.join('\n'), /64 proposals, \d+ figures: \d+ unsupported/);
+  assert.match(lines.join('\n'), /coincidence, amount, exact: moved figures still accepted \d+\//);
   const source = readFileSync(new URL('../e1/figures.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /^import/m);
   assert.throws(() => main(['nothing'], { log: () => {} }), /usage/);

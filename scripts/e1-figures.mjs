@@ -2,7 +2,7 @@
 //   node scripts/e1-figures.mjs runs <dir> [<dir> ...] [--perturb]
 //     each readable run log with a proposal: its figures traced, every unsupported one listed with its run and text.
 //   node scripts/e1-figures.mjs controls [--perturb]
-//     the judge's controls (e1/judge-controls.json): which coherent controls are flagged, which planted ones caught.
+//     the dev controls: flags on clean proposals and catches of planted figures.
 // --perturb: the coincidence rate. Each supported number or percent is moved by ±3, 7, 10 and 15% (beyond 5% only
 // when the text marks it approximate) and traced again; the share still accepted is printed.
 import { readFileSync } from 'node:fs';
@@ -10,7 +10,9 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { derive, pricedFigures, readResult, trace, unsupportedFigures } from '../e1/figures.mjs';
-import { judgeInput, loadControls } from '../e1/judge.mjs';
+import { loadControlsV2 } from '../e1/judge-controls/load.mjs';
+import { figureScore } from '../e1/judge-score.mjs';
+import { judgeInput } from '../e1/judge.mjs';
 import { verifyChain } from '../e1/run-log.mjs';
 import { logFiles } from './e1-replay.mjs';
 
@@ -45,7 +47,16 @@ export function main(args, { log = console.log } = {}) {
   const { values, positionals: [command, ...dirs] } = parseArgs({ args, options: { perturb: { type: 'boolean' } }, allowPositionals: true });
   const items = [];
   if (command === 'controls') {
-    for (const c of loadControls()) items.push({ id: c.id, expect: c.expect, plant: c.plant, input: c.input });
+    const controls = loadControlsV2({ split: 'dev' });
+    const checks = new Map();
+    log('unsupported_figure ' + figureScore(controls, input => {
+      const result = unsupportedFigures(input);
+      checks.set(input, result);
+      return result;
+    }).text);
+    for (const c of controls) if (c.figure || c.tuple.failure === 'none') {
+      items.push({ id: c.id, expect: c.figure ? 'planted' : 'clean', plant: c.figure?.planted, input: c.input, check: checks.get(c.input) });
+    }
   } else if (command === 'runs' && dirs.length) {
     for (const dir of dirs.map(d => resolve(d))) for (const f of logFiles(dir)) {
       const chain = verifyChain(readFileSync(join(dir, f), 'utf8'));
@@ -57,7 +68,7 @@ export function main(args, { log = console.log } = {}) {
   const moved = {};
   const out = [];
   for (const it of items) {
-    const r = unsupportedFigures(it.input);
+    const r = it.check ?? unsupportedFigures(it.input);
     figures += r.figures.length; flagged += r.unsupported.length;
     if (r.unsupported.length) runsFlagged++;
     out.push({ id: it.id, expect: it.expect, plant: it.plant, unsupported: r.unsupported.map(f => ({ text: f.text, where: f.where, kind: f.kind })) });

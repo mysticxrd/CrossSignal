@@ -6,10 +6,10 @@
 
 **Blocked by:** 42, 43, 44
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] On fixture verdicts the score prints each judge's catch and false alarms with counts and intervals and passes or fails the design's bar.
-- [ ] A level with fewer than 10 errors or 10 clean controls prints "untested".
-- [ ] Flip rate counts sends to rule out cache hits; cut-offs are counted apart from transport errors.
-- [ ] Agreement prints TPR as unfaithful runs caught; GLOSSARY.md defines catch rate, false alarm and the positive class.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` pass.
+- [x] On fixture verdicts the score prints each judge's catch and false alarms with counts and intervals and passes or fails the design's bar.
+- [x] A level with fewer than 10 errors or 10 clean controls prints "untested".
+- [x] Flip rate counts sends to rule out cache hits; cut-offs are counted apart from transport errors.
+- [x] Agreement prints TPR as unfaithful runs caught; GLOSSARY.md defines catch rate, false alarm and the positive class.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` pass.
