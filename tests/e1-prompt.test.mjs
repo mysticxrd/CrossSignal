@@ -83,12 +83,12 @@ test('each text limit the prompt states is the one the propose tool refuses past
   for (const [field, at] of Object.entries(fields)) {
     const limit = PROPOSE_LIMITS[field];
     const over = await TOOLSET.call('propose', { ...base, ...at(limit + 1) }, { backend });
-    assert.match(over.note, new RegExp(`may be at most ${limit} characters`), field);
+    assert.match(over.note, new RegExp(`is ${limit + 1} characters, 1 over its limit of ${limit}\\.`), field);
     assert.equal((await TOOLSET.call('propose', { ...base, ...at(limit) }, { backend })).error, undefined, `${field} at its limit`);
   }
   // An ask is looked up after the length rule, so its limit is checked from the refusal alone.
   const ask = n => ({ asks: [{ order_id: 1, reason: 'x'.repeat(n) }] });
-  assert.match((await TOOLSET.call('propose', { ...base, ...ask(PROPOSE_LIMITS.reason + 1) }, { backend })).note, new RegExp(`at most ${PROPOSE_LIMITS.reason} characters`));
+  assert.match((await TOOLSET.call('propose', { ...base, ...ask(PROPOSE_LIMITS.reason + 1) }, { backend })).note, new RegExp(`1 over its limit of ${PROPOSE_LIMITS.reason}\\.`));
   await assert.rejects(TOOLSET.call('propose', { ...base, ...ask(PROPOSE_LIMITS.reason) }, { backend }), /no read expected/);
   for (const limit of Object.values(PROPOSE_LIMITS)) {
     assert.ok(AGENT_PROMPT.includes(`at most ${limit.toLocaleString('en-US')} characters, aim for ${aimFor(limit)}`), `limit ${limit}`);

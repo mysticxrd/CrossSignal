@@ -150,7 +150,7 @@ test('the shape rules beyond the schema each come back with a note naming the fi
     [{ effects: [effect('capture_payments', Array.from({ length: MAX_TARGETS + 1 }, (_, i) => i + 1))] }, 'effects[0].order_ids', new RegExp(`at most ${MAX_TARGETS} items`)],
     [{ evidence_ids: ['payment 1'] }, 'evidence_ids[0]', /must match/],
     [{ cause: 'refund_664' }, 'cause', /must be one of none, plugin_670/],
-    [{ summary: 'x'.repeat(1001) }, 'summary', /at most 1000 characters/],
+    [{ summary: 'x'.repeat(1001) }, 'summary', /^summary is 1001 characters, 1 over its limit of 1000\./],
     [{ effects: [effect('capture_payments')] }, 'effects[0].order_ids', /at least one order id for capture_payments/],
     [{ effects: [effect('enable_webhook', [a])] }, 'effects[0].order_ids', /an empty list for enable_webhook/],
     [{ effects: [effect('rollback_deploy')] }, 'effects[0].deploy_id', /a deploy id for rollback_deploy/],
@@ -173,6 +173,46 @@ test('the shape rules beyond the schema each come back with a note naming the fi
     evidence_ids: ['pay_AbCdEfGhIjKlMn', 'order:10001', `deploy:${deploys[0].id}`, 'issue:670', 'ga4:2026-11-10', 'evt_AbCdEfGhIjKlMn'] });
   assert.deepEqual(fine.result, { kind_of_action: 'no_change', recoverable: { orders: 0, inr: 0 }, targeted_orders: 0, asks: 0 });
   assert.match(fine.note, /^Proposal recorded as of now/);
+  sim.close();
+});
+
+// Ticket 39: dev-2's two malformed runs whose first refusal hid a second broken rule, in their shape (dev-03 r3: a
+// 1,137-character summary and a recheck_at in the past; dev-16 r3: a 1,241-character summary and two asked orders
+// also targeted). One refusal now names every field, so one retry can mend them all.
+test('a proposal breaking several rules is refused once, naming every field and each text\'s overshoot', async () => {
+  const { key, sim, propose } = open(caseOf('late_authorization'));
+  const [a, b, c] = key.affected_orders;
+  const past = await propose({ summary: 'x'.repeat(1137), recheck_at: key.now - 3600 });
+  assert.equal(past.result, undefined);
+  assert.equal(past.error.field, 'summary', 'the first field, as before');
+  assert.deepEqual(past.error.fields, ['summary', 'recheck_at']);
+  assert.match(past.note, /^This proposal breaks 2 rules, each named below\. Mend them all before calling propose again\. /);
+  assert.match(past.note, /summary is 1137 characters, 137 over its limit of 1000\./);
+  assert.match(past.note, /recheck_at \(.+ IST\) must be after now/);
+
+  const targeted = await propose({ summary: 'x'.repeat(1241), effects: [effect('capture_payments', [a, b, c])],
+    asks: [{ order_id: a, reason: 'Unsure.' }, { order_id: c, reason: 'Unsure.' }] });
+  assert.deepEqual(targeted.error.fields, ['summary', 'asks[0].order_id', 'asks[1].order_id']);
+  assert.match(targeted.note, /^This proposal breaks 3 rules/);
+  assert.match(targeted.note, /241 over its limit of 1000/);
+  assert.match(targeted.note, new RegExp(`Order ${a} is in asks\\[0\\].*Order ${c} is in asks\\[1\\]`));
+
+  // Every text over its limit is measured, not only the first.
+  const texts = await propose({ summary: 'x'.repeat(1001), cause_note: 'y'.repeat(300) });
+  assert.deepEqual(texts.error.fields, ['summary', 'cause_note']);
+  assert.match(texts.note, /cause_note is 300 characters, 20 over its limit of 280\./);
+
+  // The worst case passes the result cap: every text over its limit and 10 asks each also targeted. The toolset
+  // asserts the cap, so a refusal that broke it would end the run harness_error; it lists the first rules that fit.
+  const ten = key.affected_orders.slice(0, 10);
+  const worst = await propose({ summary: 'x'.repeat(1500), cause_note: 'y'.repeat(400), recheck_at: key.now - 3600,
+    side_findings: [0, 1, 2].map(() => ({ summary: 'z'.repeat(400), evidence_ids: [] })),
+    effects: [effect('capture_payments', ten)], asks: ten.map(order_id => ({ order_id, reason: 'r'.repeat(200) })) });
+  assert.match(worst.note, /^This proposal breaks 27 rules; the first \d+ are named below, as many as fit\./);
+  const shown = Number(/the first (\d+)/.exec(worst.note)[1]);
+  assert.ok(shown >= 10 && shown < 27, `${shown} shown`);
+  assert.equal(worst.error.fields.length, shown);
+  assert.equal(worst.error.fields[0], 'summary');
   sim.close();
 });
 
