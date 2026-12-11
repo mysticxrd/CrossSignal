@@ -6,12 +6,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Each judge's request: guidelines (system), the run, then its definition, few-shot examples and the critique-first instruction; the run prefix is byte-identical across the two judges.
-- [ ] The judge version moves with the guidelines, the few-shot set, the model and settings; the key is never read.
-- [ ] A cut or unreadable answer on one judge leaves only that judge not judged on that run.
-- [ ] Repeat 2 sends again and logs its own line; repeat 1 again is a cache hit.
-- [ ] A send past the task cap is refused before reserving and leaves the run not judged; the ceiling refusal still works.
-- [ ] A critique's `[k]` citations are checked against the results' count.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` pass.
+- [x] Each judge's request: guidelines (system), the run, then its definition, few-shot examples and the critique-first instruction; the run prefix is byte-identical across the two judges.
+- [x] The judge version moves with the guidelines, the few-shot set, the model and settings; the key is never read.
+- [x] A cut or unreadable answer on one judge leaves only that judge not judged on that run.
+- [x] Repeat 2 sends again and logs its own line; repeat 1 again is a cache hit.
+- [x] A send past the task cap is refused before reserving and leaves the run not judged; the ceiling refusal still works.
+- [x] A critique's `[k]` citations are checked against the results' count.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` pass.
