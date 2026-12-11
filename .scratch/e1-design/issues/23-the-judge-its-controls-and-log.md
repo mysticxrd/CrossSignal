@@ -4,6 +4,8 @@
 
 **Blocked by:** 20: A batch runner that never runs a run twice; 21: Annotation view and query CLI (the labels file the agreement reads)
 
+**Rebuilt as v2:** `.scratch/e1-design/23-judge-v2-design.md`, tickets 42-47; 47 marks this ticket done only if a judge meets the v2 bar on the sealed test.
+
 **Status:** ready-for-agent
 
 - [ ] >=9/10 on the 20 control fixtures. Built and run: GLM-5.3-Flash misses the bar, coherent 9/10 and planted 6/10 on the committed judge (run judge-controls-2026-12-11-01; 9/10 and 8/10 on an earlier edition, judge-controls-2026-12-10-02); the fallback to `zai-org/GLM-5.3` is the owner's call. The ticket stays open until a judge passes.
