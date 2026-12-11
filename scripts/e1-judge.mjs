@@ -1,6 +1,6 @@
 // Ticket 23 (v2, ticket 44): the summary-faithfulness judge (e1/judge.mjs), two narrow judges on GLM-5.3-Flash.
 //   node scripts/e1-judge.mjs controls [--live --run-id <id>] [--repeat n] [--task-cap usd]
-//     without --live: the 20 controls' 40 calls, their worst-case reservation and the ledger's room; nothing is sent.
+//     without --live: the 100 dev controls' 200 calls, their worst-case reservation and the ledger's room; nothing is sent.
 //     with --live: judges them, each call to outputs/e1-judge/<run-id>/judge-<grader>.jsonl, and prints the score.
 //   node scripts/e1-judge.mjs labelled <batch> [--from dir] [--annotations file] [--out dir] [--live]
 //     judges the runs the owner labelled `faithful` (ticket 21) and prints TPR, TNR and each disagreement. The judge
@@ -18,8 +18,10 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
 import { NAME } from '../e1/batch.mjs';
 import { GRADER_VERSION } from '../e1/grader/grade.mjs';
-import { JUDGE_CARD, JUDGE_NAMES, JUDGE_SETTINGS, agreement, controlScore, judgeFile, judgeInput, judgeRequest, judgeRun, judgeVersion,
-  loadControls, renderAgreement, renderInput } from '../e1/judge.mjs';
+import { JUDGE_CARD, JUDGE_NAMES, JUDGE_SETTINGS, agreement, judgeFile, judgeInput, judgeRequest, judgeRun, judgeVersion,
+  renderAgreement, renderInput } from '../e1/judge.mjs';
+import { loadControlsV2 } from '../e1/judge-controls/load.mjs';
+import { controlScore, renderScore } from '../e1/judge-score.mjs';
 import { loadPriceCard, reserveMicros } from '../e1/price-card.mjs';
 import { checkCatalog, validKey } from '../e1/provider.mjs';
 import { headOf, readAnnotations } from '../e1/runlogs.mjs';
@@ -65,26 +67,28 @@ export async function main(args, { log = console.log, env = process.env, envFile
     capMicros: Math.round(capUsd * 1e6), fetchImpl, wait };
   log(`judge ${card.model}, version ${judgeVersion(card).slice(0, 12)}, grader ${GRADER_VERSION.slice(0, 12)}`);
   if (command === 'controls') {
-    const controls = loadControls(), items = controls.map(c => ({ id: c.id, head: sha256(canonicalJson(c.input)), input: c.input }));
+    const controls = loadControlsV2({ split: 'dev' }), items = controls.filter(c => !c.figure).map(c => ({ id: c.id, head: sha256(canonicalJson(c.input)), input: c.input }));
     if (!values.live) {
-      const reserve = controls.reduce((sum, c) => sum + JUDGE_NAMES.reduce((s, q) => s
+      const reserve = items.reduce((sum, c) => sum + JUDGE_NAMES.reduce((s, q) => s
         + reserveMicros(card, Buffer.byteLength(JSON.stringify(judgeRequest(card, renderInput(c.input), q))), JUDGE_SETTINGS.max_completion_tokens), 0), 0);
       const path = ledgerPath ?? sharedLedgerPath(), budget = existsSync(path) ? new OrderBudget(path, ceilingMicros ?? spendCeilingMicros(), { readOnly: true }) : null;
       const room = budget ? budget.ceilingMicros - budget.usedMicros() : null;
       budget?.close();
-      log(`${controls.length} controls, ${controls.length * JUDGE_NAMES.length} calls: worst case ${usd(reserve)} reserved in all${room === null ? '' : `; the ledger has ${usd(room)} left`}`);
+      log(`${items.length} controls, ${items.length * JUDGE_NAMES.length} calls: worst case ${usd(reserve)} reserved in all${room === null ? '' : `; the ledger has ${usd(room)} left`}`);
       return null;
     }
     if (!NAME.test(values['run-id'] ?? '')) throw new Error('controls --live needs --run-id <letters, digits, _ and ->');
     const dir = join(outRoot, values['run-id']);
     mkdirSync(dir, { recursive: true });
-    const judged = await judgeAll(items.map(it => ({ ...it, id: `${values['run-id']}:${it.id}` })), judgeFile(dir, GRADER_VERSION), deps);
-    const score = controlScore(controls, judged.map(j => ({ ...j, run_id: j.run_id.slice(values['run-id'].length + 1) })));
-    log(`coherent ${score.coherent.text} called faithful · planted ${score.planted.text} called unfaithful · ${score.pass ? 'passes' : 'fails'} the 9/10 bar`);
-    for (const id of [...score.coherent.missed, ...score.planted.missed]) {
-      const j = judged.find(x => x.run_id.endsWith(`:${id}`));
-      log(`missed ${id}: ${Object.entries(j.answers ?? {}).map(([q, a]) => `${q} ${a ?? 'not judged'}`).join(', ')}${j.reason ? ` (${j.reason})${j.detail ? `\n  ${j.detail}` : ''}` : ''}`);
-    }
+    const file = judgeFile(dir, GRADER_VERSION), prefix = values['run-id'] + ':';
+    const judged = await judgeAll(items.map(it => ({ ...it, id: prefix + it.id })), file, deps);
+    for (const j of judged) for (const a of Object.values(j.judges)) if (a.detail) log(a.detail);
+    const heads = new Map(items.map(it => [prefix + it.id, it.head])), version = judgeVersion(card);
+    const calls = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+      .filter(c => c.judge_version === version && heads.has(c.run_id) && heads.get(c.run_id) === c.head)
+      .map(c => ({ ...c, id: c.run_id.slice(prefix.length) }));
+    const score = controlScore(controls, calls, repeat);
+    log(renderScore(score));
     return score;
   }
   if (command === 'labelled') {

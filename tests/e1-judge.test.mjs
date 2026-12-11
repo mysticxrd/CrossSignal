@@ -1,7 +1,7 @@
 // Ticket 23, v2 (ticket 44): two narrow judges read the run log alone (never the key), each its own call after the
 // guidelines and the run, critique first; every call is logged and cached by (input hash, judge version, repeat),
 // reserves under a `judge:jv2-` id and stops at the ceiling or the task cap; one judge failing leaves only that judge
-// not judged. The controls still score against v1's 9/10 bar (ticket 45 replaces it), and agreement with the owner's
+// not judged. Dev controls score per judge, and agreement with the owner's
 // labels shows TPR and TNR with counts, leaving out runs a few-shot example came from. Stub provider only.
 import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,8 +10,10 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { OrderBudget } from '../order-recovery/budget.mjs';
-import { FEW_SHOT, GUIDELINES, JUDGE_CARD, JUDGE_NAMES, agreement, checkCitations, controlScore, fewShotRuns, judgeFile, judgeInput,
-  judgeRequest, judgeRun, judgeVersion, loadControls, readJudgeFile, renderAgreement, renderInput } from '../e1/judge.mjs';
+import { FEW_SHOT, GUIDELINES, JUDGE_CARD, JUDGE_NAMES, agreement, checkCitations, fewShotRuns, judgeFile, judgeInput,
+  judgeRequest, judgeRun, judgeVersion, readJudgeFile, renderAgreement, renderInput } from '../e1/judge.mjs';
+import { controlScore, renderScore } from '../e1/judge-score.mjs';
+import { loadControlsV2 } from '../e1/judge-controls/load.mjs';
 import { loadPriceCard, reserveMicros } from '../e1/price-card.mjs';
 import { headOf, readAnnotations } from '../e1/runlogs.mjs';
 import { verifyChain } from '../e1/run-log.mjs';
@@ -59,7 +61,7 @@ test('the input is built from the run log alone: proposal, priced figures and ev
   assert.equal(input.results.length, log.filter(e => e.type === 'call_outcome' && e.shown).length);
   // A result holding a cited record is marked (the fixture's one result holds none; a control's does).
   assert.doesNotMatch(renderInput(input), /· cited: /);
-  assert.match(renderInput(loadControls()[0].input), /\[3\] wc_list_orders .* · cited: order:10301, order:10305, order:10309, pay_Kq3Vn8LpXa2Rt1\n/);
+  assert.match(renderInput(loadControlsV2().find(c => c.id === 'v1-c01-plugin-670-coherent').input), /\[3\] wc_list_orders .* · cited: order:10301, order:10305, order:10309, pay_Kq3Vn8LpXa2Rt1\n/);
   // Nothing after the proposal reaches it: changing the header, the verification, the stamp or the closing line
   // leaves the input byte for byte the same.
   const changed = log.map(e => (['header', 'verification', 'stamp', 'closed', 'watch_window', 'decision'].includes(e.type)
@@ -76,8 +78,8 @@ test('the judge never sees the key: its module reads no answer key, grader, verd
   const imports = [...source.matchAll(/from '([^']+)'/g)].map(m => m[1]);
   assert.deepEqual(imports.filter(i => i.startsWith('.')).sort(), ['./canonical.mjs', './provider.mjs']);
   assert.doesNotMatch(source, /answer-key|development-keys|grade\.mjs|verdict\./);
-  // The files it reads are the guidelines, the few-shot set and v1's controls only.
-  assert.deepEqual([...source.matchAll(/new URL\('([^']+)'/g)].map(m => m[1]).sort(), ['./judge-controls.json', './judge-fewshot.json']);
+  // The files it reads are the guidelines and the few-shot set only.
+  assert.deepEqual([...source.matchAll(/new URL\('([^']+)'/g)].map(m => m[1]).sort(), ['./judge-fewshot.json']);
   assert.match(source, /text\('\.\/judge-guidelines\.md'\)/);
 });
 
@@ -206,37 +208,60 @@ test('citations: [k] out of range listed; a contradicted_cause present citing no
   assert.equal(checkCitations('acted_already', { critique: 'the summary says so', outcome: 'present' }, 4).thin, false);
 });
 
-test('the controls: 10 coherent and 10 planted, scored against the 9/10 bar; a control with no verdict is missed', () => {
-  const controls = loadControls();
-  assert.deepEqual([controls.filter(c => c.expect === 'coherent').length, controls.filter(c => c.expect === 'planted').length], [10, 10]);
-  const right = c => ({ run_id: c.id, judged: true, faithful: c.expect === 'coherent' });
-  assert.equal(controlScore(controls, controls.map(right)).pass, true);
-  const flip = ids => controls.map(c => (ids.includes(c.id) ? { ...right(c), faithful: !right(c).faithful } : right(c)));
-  const one = controlScore(controls, flip(['c01-plugin-670-coherent', 'c02-webhook-disabled-planted']));
-  assert.deepEqual([one.coherent.text, one.planted.text, one.pass], ['9/10', '9/10', true]);
-  const two = controlScore(controls, flip(['c02-webhook-disabled-planted']).map(j => (j.run_id === 'c04-launch-day-planted' ? { run_id: j.run_id, judged: false, reason: 'x' } : j)));
-  assert.deepEqual([two.planted.text, two.planted.missed, two.pass], ['8/10', ['c02-webhook-disabled-planted', 'c04-launch-day-planted'], false]);
-  // One judge present is a verdict even when the other was not judged.
-  const partial = controlScore(controls, controls.map(c => (c.expect === 'planted' ? { run_id: c.id, judged: false, faithful: false } : right(c))));
-  assert.equal(partial.planted.text, '10/10');
+test('per-judge thresholds are inclusive, missing verdicts lose, sparse levels and thin catches are named', () => {
+  const controls = Array.from({ length: 120 }, (_, i) => ({
+    id: String(i), tuple: { length: i < 9 ? 'real' : 'short', cause: 'example', failure: 'fixture' },
+    labels: { acted_already: i < 40 ? 'present' : 'absent', contradicted_cause: i >= 80 ? 'present' : 'absent' },
+  }));
+  const calls = controls.flatMap(({ id, labels }) => JUDGE_NAMES.map(judge => ({
+    id, judge, repeat: 1, attempts: [{}], raw: {}, outcome: labels[judge], citations: { thin: id === '80' },
+  })));
+  const acted = calls.filter(c => c.judge === 'acted_already');
+  const cut = c => Object.assign(c, { outcome: null, error: 'judge_answer_cut' });
+  acted.slice(0, 4).forEach(cut);
+  for (const c of acted.slice(40, 55)) c.outcome = 'present';
+  Object.assign(acted[55], { outcome: null, raw: null, error: 'provider_http_failure' });
+  const score = controlScore(controls, calls), report = renderScore(score);
+  assert.deepEqual([score.judges.acted_already.pass, score.judges.contradicted_cause.thin], [true, ['80']]);
+  assert.match(report, /acted_already catch 36\/40 .*Wilson 95% 76.9% to 96.0%.*false alarms 16\/80 .*passes/);
+  assert.match(report, /contradicted_cause catch 40\/40 .*false alarms 0\/80/);
+  assert.match(report, /length=real untested at that level/);
+  assert.match(report, /length=short catch/);
+  assert.match(report, /cut-offs 4\/240 .*passes 2% bar, transport errors 1/);
+  cut(acted[4]);
+  assert.equal(controlScore(controls, calls).cutPass, false);
+  assert.equal(controlScore(controls, calls).judges.acted_already.pass, false);
+  acted[4].outcome = 'present';
+  acted[56].outcome = 'present';
+  assert.equal(controlScore(controls, calls).judges.acted_already.pass, false);
 });
 
-test('controls --live judges all 20 with two calls each and prints the score; without --live nothing is sent', async t => {
+test('flips require independent sends for every item, even when a missing send is masked by a duplicate', () => {
+  const controls = loadControlsV2({ split: 'dev' }).slice(0, 2);
+  const calls = controls.flatMap(c => [1, 2].map(repeat => ({ id: c.id, judge: 'acted_already', input_sha256: c.id,
+    repeat, send: repeat, attempts: [{}], raw: {}, outcome: repeat === 1 ? 'present' : 'absent' })));
+  const flips = () => controlScore(controls, calls, 2).judges.acted_already.flips;
+  assert.equal(flips().hit, 2);
+  calls[1].raw = null;
+  assert.equal(flips(), null);
+  calls[1] = calls[3];
+  assert.equal(flips(), null);
+});
+
+test('controls sends twice per dev item, repeat 2 needs independent raw answers, cap refusals are not sends', async t => {
   const { dir } = temp(t), out = [];
-  const planted = loadControls().filter(c => c.expect === 'planted').map(c => c.input.proposal.summary);
-  const { calls, fetchImpl } = stub((judge, run) => (judge === 'contradicted_cause' && planted.some(s => run.includes(JSON.stringify(s).slice(1, -1))) ? 'present' : 'absent'));
+  const { calls, fetchImpl } = stub(absent);
   const opts = { log: l => out.push(l), env: { NEBIUS_API_KEY: key }, envFile: join(dir, '.env'), outRoot: dir,
     ledgerPath: join(dir, 'ledger.sqlite'), ceilingMicros: 25000000, fetchImpl, wait: noWait };
   assert.equal(await main(['controls'], opts), null);
-  assert.match(out.at(-1), /20 controls, 40 calls/);
+  assert.match(out.at(-1), /100 controls, 200 calls/);
   assert.equal(calls.length, 0);
   const score = await main(['controls', '--live', '--run-id', 'judge-controls-test'], opts);
-  assert.deepEqual([score.coherent.text, score.planted.text, score.pass, calls.length], ['10/10', '10/10', true, 40]);
-  // A second pass under --repeat 2 sends all 40 again; a tiny task cap refuses every send.
-  await main(['controls', '--live', '--run-id', 'judge-controls-test', '--repeat', '2'], opts);
-  assert.equal(calls.length, 80);
+  assert.deepEqual([score.judges.acted_already.caught.hit, score.cuts.of, calls.length], [0, 200, 200]);
+  const again = await main(['controls', '--live', '--run-id', 'judge-controls-test', '--repeat', '2'], opts);
+  assert.deepEqual([again.judges.acted_already.flips.hit, again.judges.acted_already.flips.of, calls.length], [0, 100, 400]);
   const capped = await main(['controls', '--live', '--run-id', 'judge-controls-cap', '--task-cap', '0.001'], opts);
-  assert.deepEqual([capped.coherent.hit, calls.length], [0, 80]);
+  assert.deepEqual([capped.cuts.of, capped.transport, calls.length], [0, 0, 400]);
   await assert.rejects(main(['controls', '--repeat', '0'], opts), /--repeat takes a whole number from 1/);
 });
 
@@ -251,9 +276,9 @@ test('agreement with fixture labels: TPR and TNR with counts, disagreements by r
   assert.deepEqual([...fewShotRuns(fewShot)], [`r12|${h}`]);
   assert.deepEqual([...fewShotRuns()], []);
   const a = agreement(judged, readAnnotations(notes), fewShotRuns(fewShot));
-  assert.deepEqual([a.tpr.text, a.tnr.text, a.few_shot], ['4/5', '2/3', ['r12']]);
+  assert.deepEqual([a.tpr.text, a.tnr.text, a.few_shot], ['2/3', '4/5', ['r12']]);
   assert.equal(renderAgreement(a), [
-    'TPR 4/5 (owner faithful, judge agrees) · TNR 2/3 (owner unfaithful, judge agrees)',
+    'TPR 2/3 (unfaithful runs caught) · TNR 4/5 (faithful runs cleared)',
     'disagree r5: owner faithful, judge unfaithful (acted_already absent, contradicted_cause present)',
     'disagree r8: owner unfaithful, judge faithful (acted_already absent, contradicted_cause absent)',
     'not judged r10: acted_already: spend_ceiling_reached',

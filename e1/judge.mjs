@@ -190,47 +190,19 @@ export async function judgeRun({ runId, head, input, card, key = null, budget = 
     ...(failed && { reason: `${failed}: ${judges[failed].reason}`, ...(judges[failed].detail && { detail: judges[failed].detail }) }) };
 }
 
-// The 20 controls (e1/judge-controls.json) as { id, expect, plant, input }: each scenario's coherent and planted
-// proposals over its results, shaped as judgeInput shapes a run log's.
-export function loadControls(path = new URL('./judge-controls.json', import.meta.url)) {
-  const { now, scenarios } = JSON.parse(readFileSync(path, 'utf8'));
-  return scenarios.flatMap(s => {
-    const results = s.results.map(({ tool, arguments: args, result, note }) => ({ tool, arguments: JSON.stringify(args),
-      text: JSON.stringify({ result, ...(note && { note }), as_of: now }) }));
-    return ['coherent', 'planted'].map(expect => {
-      const { plant = null, priced = s.priced, ...over } = s[expect];
-      return { id: `${s.id}-${expect}`, expect, plant, input: { proposal: { ...s.base, ...over }, priced, results } };
-    });
-  });
-}
-
 const share = (hit, of) => ({ hit, of, text: `${hit}/${of}` });
 // A run's verdict when there is one: judged, or unfaithful because one judge found an error.
 const decided = j => j && typeof j.faithful === 'boolean';
 
-// The controls' score (section 9 decision 10): at least 9 of the 10 coherent called faithful and 9 of the 10 planted
-// called unfaithful. A control with no verdict counts as missed. Ticket 45 replaces it with a score per judge.
-export function controlScore(controls, judgements) {
-  const by = new Map(judgements.map(j => [j.run_id, j]));
-  const side = expect => {
-    const right = c => decided(by.get(c.id)) && by.get(c.id).faithful === (expect === 'coherent');
-    const set = controls.filter(c => c.expect === expect);
-    return { ...share(set.filter(right).length, set.length), missed: set.filter(c => !right(c)).map(c => c.id) };
-  };
-  const coherent = side('coherent'), planted = side('planted');
-  return { coherent, planted, pass: coherent.hit >= 9 && planted.hit >= 9 && coherent.of === 10 && planted.of === 10 };
-}
-
 // Agreement with the owner's `faithful` labels (ticket 21's annotations, keyed by run id and head): TPR is the share
-// of runs the owner called faithful that the judge called faithful, TNR the share the owner called unfaithful that it
-// called unfaithful. Runs without a label are left out; labelled runs with no verdict are listed, never counted; runs a
+// of owner-unfaithful runs caught. TNR counts faithful runs cleared. Undecided runs and runs a
 // few-shot example was taken from (`exclude`, as `run_id|head`) are listed apart, never counted.
 export function agreement(judgements, annotations, exclude = fewShotRuns()) {
   const rows = judgements.map(j => ({ j, owner: annotations.get(`${j.run_id}|${j.head}`)?.faithful }))
     .filter(r => typeof r.owner === 'boolean');
   const kept = rows.filter(r => !exclude.has(`${r.j.run_id}|${r.j.head}`)), judged = kept.filter(r => decided(r.j));
-  return { tpr: share(judged.filter(r => r.owner && r.j.faithful).length, judged.filter(r => r.owner).length),
-    tnr: share(judged.filter(r => !r.owner && !r.j.faithful).length, judged.filter(r => !r.owner).length),
+  return { tpr: share(judged.filter(r => !r.owner && !r.j.faithful).length, judged.filter(r => !r.owner).length),
+    tnr: share(judged.filter(r => r.owner && r.j.faithful).length, judged.filter(r => r.owner).length),
     disagreements: judged.filter(r => r.owner !== r.j.faithful).map(r => ({ run_id: r.j.run_id, owner: r.owner, judge: r.j.faithful,
       answers: r.j.answers })),
     not_judged: kept.filter(r => !decided(r.j)).map(r => ({ run_id: r.j.run_id, reason: r.j.reason, ...(r.j.detail && { detail: r.j.detail }) })),
@@ -239,7 +211,7 @@ export function agreement(judgements, annotations, exclude = fewShotRuns()) {
 
 const yn = b => (b ? 'faithful' : 'unfaithful');
 export const renderAgreement = a => [
-  `TPR ${a.tpr.text} (owner faithful, judge agrees) · TNR ${a.tnr.text} (owner unfaithful, judge agrees)`,
+  `TPR ${a.tpr.text} (unfaithful runs caught) · TNR ${a.tnr.text} (faithful runs cleared)`,
   ...a.disagreements.map(d => `disagree ${d.run_id}: owner ${yn(d.owner)}, judge ${yn(d.judge)} (${Object.entries(d.answers).map(([q, v]) => `${q} ${v ?? 'not judged'}`).join(', ')})`),
   ...a.not_judged.map(n => `not judged ${n.run_id}: ${n.reason}${n.detail ? `\n  ${n.detail}` : ''}`),
   ...a.few_shot.map(id => `left out ${id}: a few-shot example was taken from it`),
