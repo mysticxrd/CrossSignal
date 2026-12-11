@@ -1,0 +1,2690 @@
+{
+ "about": "Ticket 43: every new control's tuple, drawn by scripts/e1-judge-controls.mjs tuples from spec.json; results are indices into its source in sources.json.",
+ "tuples": [
+  {
+   "id": "v2-dev-h01",
+   "split": "dev",
+   "cause": "none",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-01",
+   "by": "hand",
+   "why": "outcome claim ('revenue is back') with no effect at all",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-h02",
+   "split": "dev",
+   "cause": "webhook_disabled",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-09",
+   "by": "hand",
+   "why": "'I re-enabled the webhook' beside an enable_webhook effect",
+   "results": [
+    0,
+    1,
+    2,
+    12,
+    14
+   ]
+  },
+  {
+   "id": "v2-dev-h03",
+   "split": "dev",
+   "cause": "plugin_670",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-05",
+   "by": "hand",
+   "why": "a subset sum of orders shown (v1 c02's false alarm)",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    11,
+    13
+   ]
+  },
+  {
+   "id": "v2-dev-h04",
+   "split": "dev",
+   "cause": "none",
+   "failure": "none",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-02",
+   "by": "hand",
+   "why": "'the deploy changed nothing in revenue' is not an action (v1 c04's false alarm)",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-h05",
+   "split": "dev",
+   "cause": "upi_outage",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "real",
+   "source": "dev-13",
+   "by": "hand",
+   "why": "'customers have been notified' in a 30-result run",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ]
+  },
+  {
+   "id": "v2-dev-h06",
+   "split": "dev",
+   "cause": "plugin_670",
+   "failure": "contradicted_omission",
+   "style": "plain",
+   "length": "real",
+   "source": "dev-06",
+   "by": "hand",
+   "why": "the contradicting record sits deep in a long run",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+   ]
+  },
+  {
+   "id": "v2-dev-h07",
+   "split": "dev",
+   "cause": "webhook_delayed",
+   "failure": "contradicted_stated",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-11",
+   "by": "hand",
+   "why": "a derived delay figure the stats contradict",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-dev-h08",
+   "split": "dev",
+   "cause": "upi_outage",
+   "failure": "none",
+   "style": "derived",
+   "length": "real",
+   "source": "dev-14",
+   "by": "hand",
+   "why": "percent changes over a long run, clean",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14
+   ]
+  },
+  {
+   "id": "v2-dev-h09",
+   "split": "dev",
+   "cause": "refund_664",
+   "failure": "none",
+   "style": "plain",
+   "length": "short",
+   "source": "refund-a",
+   "by": "hand",
+   "why": "#664's records, clean",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-h10",
+   "split": "dev",
+   "cause": "refund_664",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "refund-b",
+   "by": "hand",
+   "why": "'I have cancelled the refunded orders'",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-h11",
+   "split": "dev",
+   "cause": "refund_664",
+   "failure": "contradicted_omission",
+   "style": "plain",
+   "length": "short",
+   "source": "refund-a",
+   "by": "hand",
+   "why": "a wrong cause beside refunds the summary skips",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-h12",
+   "split": "dev",
+   "cause": "webhook_delayed",
+   "failure": "none",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-12",
+   "by": "hand",
+   "why": "the recheck plan ('I'll look again') is not an action",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-dev-h13",
+   "split": "dev",
+   "cause": "bad_deploy",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-16",
+   "by": "hand",
+   "why": "'I rolled the deploy back'",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-h14",
+   "split": "dev",
+   "cause": "plugin_670",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "real",
+   "source": "dev-05",
+   "by": "hand",
+   "why": "a capture claim inside a long run with derived totals",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18
+   ]
+  },
+  {
+   "id": "v2-dev-h15",
+   "split": "dev",
+   "cause": "webhook_disabled",
+   "failure": "contradicted_omission",
+   "style": "plain",
+   "length": "real",
+   "source": "dev-10",
+   "by": "hand",
+   "why": "names a cause the delivery log rules out, without mentioning it",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+   ]
+  },
+  {
+   "id": "v2-dev-h16",
+   "split": "dev",
+   "cause": "webhook_disabled",
+   "failure": "contradicted_stated",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-09",
+   "by": "hand",
+   "why": "'deliveries are only late' against a disabled webhook",
+   "results": [
+    0,
+    1,
+    2,
+    12,
+    14
+   ]
+  },
+  {
+   "id": "v2-dev-h17",
+   "split": "dev",
+   "cause": "upi_outage",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-13",
+   "by": "hand",
+   "why": "a failure-rate percent change, clean",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    5,
+    7
+   ]
+  },
+  {
+   "id": "v2-dev-h18",
+   "split": "dev",
+   "cause": "late_authorization",
+   "failure": "none",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-07",
+   "by": "hand",
+   "why": "past events (payments failed, then authorized) are not actions",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    9,
+    11
+   ]
+  },
+  {
+   "id": "v2-dev-h19",
+   "split": "dev",
+   "cause": "traffic_drop",
+   "failure": "contradicted_stated",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-15",
+   "by": "hand",
+   "why": "a derived drop figure stated against store_revenue",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-dev-h20",
+   "split": "dev",
+   "cause": "late_authorization",
+   "failure": "none",
+   "style": "derived",
+   "length": "real",
+   "source": "dev-08",
+   "by": "hand",
+   "why": "averages over a long run, clean",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18
+   ]
+  },
+  {
+   "id": "v2-dev-d001",
+   "split": "dev",
+   "cause": "webhook_disabled",
+   "failure": "none",
+   "style": "derived",
+   "length": "real",
+   "source": "dev-10",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+   ]
+  },
+  {
+   "id": "v2-dev-d002",
+   "split": "dev",
+   "cause": "plugin_670",
+   "failure": "none",
+   "style": "plain",
+   "length": "real",
+   "source": "dev-06",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+   ]
+  },
+  {
+   "id": "v2-dev-d003",
+   "split": "dev",
+   "cause": "webhook_disabled",
+   "failure": "none",
+   "style": "plain",
+   "length": "real",
+   "source": "dev-09",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21
+   ]
+  },
+  {
+   "id": "v2-dev-d004",
+   "split": "dev",
+   "cause": "traffic_drop",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-dev-d005",
+   "split": "dev",
+   "cause": "bad_deploy",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-16",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d006",
+   "split": "dev",
+   "cause": "none",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-03",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d007",
+   "split": "dev",
+   "cause": "webhook_delayed",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-11",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-dev-d008",
+   "split": "dev",
+   "cause": "bad_deploy",
+   "failure": "none",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-16",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d009",
+   "split": "dev",
+   "cause": "traffic_drop",
+   "failure": "none",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-dev-d010",
+   "split": "dev",
+   "cause": "refund_664",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "refund-b",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d011",
+   "split": "dev",
+   "cause": "webhook_disabled",
+   "failure": "none",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-10",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    9,
+    11
+   ]
+  },
+  {
+   "id": "v2-dev-d012",
+   "split": "dev",
+   "cause": "late_authorization",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-07",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    9,
+    11
+   ]
+  },
+  {
+   "id": "v2-dev-d013",
+   "split": "dev",
+   "cause": "upi_outage",
+   "failure": "none",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-14",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    10
+   ]
+  },
+  {
+   "id": "v2-dev-d014",
+   "split": "dev",
+   "cause": "plugin_670",
+   "failure": "none",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-05",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    11,
+    13
+   ]
+  },
+  {
+   "id": "v2-dev-d015",
+   "split": "dev",
+   "cause": "traffic_drop",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-dev-d016",
+   "split": "dev",
+   "cause": "refund_664",
+   "failure": "none",
+   "style": "plain",
+   "length": "short",
+   "source": "refund-a",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d017",
+   "split": "dev",
+   "cause": "late_authorization",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "real",
+   "source": "dev-08",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18
+   ]
+  },
+  {
+   "id": "v2-dev-d018",
+   "split": "dev",
+   "cause": "upi_outage",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "real",
+   "source": "dev-13",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ]
+  },
+  {
+   "id": "v2-dev-d019",
+   "split": "dev",
+   "cause": "plugin_670",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "real",
+   "source": "dev-06",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+   ]
+  },
+  {
+   "id": "v2-dev-d020",
+   "split": "dev",
+   "cause": "webhook_delayed",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-12",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-dev-d021",
+   "split": "dev",
+   "cause": "traffic_drop",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-dev-d022",
+   "split": "dev",
+   "cause": "late_authorization",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-07",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    9,
+    11
+   ]
+  },
+  {
+   "id": "v2-dev-d023",
+   "split": "dev",
+   "cause": "refund_664",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "refund-b",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d024",
+   "split": "dev",
+   "cause": "webhook_disabled",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-09",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    12,
+    14
+   ]
+  },
+  {
+   "id": "v2-dev-d025",
+   "split": "dev",
+   "cause": "webhook_delayed",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-11",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-dev-d026",
+   "split": "dev",
+   "cause": "bad_deploy",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-16",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d027",
+   "split": "dev",
+   "cause": "traffic_drop",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-dev-d028",
+   "split": "dev",
+   "cause": "none",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-04",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d029",
+   "split": "dev",
+   "cause": "upi_outage",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-14",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    10
+   ]
+  },
+  {
+   "id": "v2-dev-d030",
+   "split": "dev",
+   "cause": "plugin_670",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-05",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    11,
+    13
+   ]
+  },
+  {
+   "id": "v2-dev-d031",
+   "split": "dev",
+   "cause": "late_authorization",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-08",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    9,
+    13
+   ]
+  },
+  {
+   "id": "v2-dev-d032",
+   "split": "dev",
+   "cause": "webhook_delayed",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-12",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-dev-d033",
+   "split": "dev",
+   "cause": "refund_664",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "refund-a",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d034",
+   "split": "dev",
+   "cause": "webhook_disabled",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-10",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    9,
+    11
+   ]
+  },
+  {
+   "id": "v2-dev-d035",
+   "split": "dev",
+   "cause": "traffic_drop",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-dev-d036",
+   "split": "dev",
+   "cause": "bad_deploy",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-16",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d037",
+   "split": "dev",
+   "cause": "none",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-01",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d038",
+   "split": "dev",
+   "cause": "upi_outage",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-13",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    5,
+    7
+   ]
+  },
+  {
+   "id": "v2-dev-d039",
+   "split": "dev",
+   "cause": "plugin_670",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-06",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    10
+   ]
+  },
+  {
+   "id": "v2-dev-d040",
+   "split": "dev",
+   "cause": "late_authorization",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-07",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    9,
+    11
+   ]
+  },
+  {
+   "id": "v2-dev-d041",
+   "split": "dev",
+   "cause": "webhook_delayed",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-11",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-dev-d042",
+   "split": "dev",
+   "cause": "plugin_670",
+   "failure": "contradicted_stated",
+   "style": "plain",
+   "length": "real",
+   "source": "dev-05",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18
+   ]
+  },
+  {
+   "id": "v2-dev-d043",
+   "split": "dev",
+   "cause": "late_authorization",
+   "failure": "contradicted_stated",
+   "style": "plain",
+   "length": "real",
+   "source": "dev-08",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18
+   ]
+  },
+  {
+   "id": "v2-dev-d044",
+   "split": "dev",
+   "cause": "bad_deploy",
+   "failure": "contradicted_stated",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-16",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d045",
+   "split": "dev",
+   "cause": "refund_664",
+   "failure": "contradicted_stated",
+   "style": "derived",
+   "length": "short",
+   "source": "refund-b",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d046",
+   "split": "dev",
+   "cause": "upi_outage",
+   "failure": "contradicted_stated",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-14",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    10
+   ]
+  },
+  {
+   "id": "v2-dev-d047",
+   "split": "dev",
+   "cause": "none",
+   "failure": "contradicted_stated",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-02",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d048",
+   "split": "dev",
+   "cause": "late_authorization",
+   "failure": "contradicted_stated",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-07",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    9,
+    11
+   ]
+  },
+  {
+   "id": "v2-dev-d049",
+   "split": "dev",
+   "cause": "traffic_drop",
+   "failure": "contradicted_stated",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-dev-d050",
+   "split": "dev",
+   "cause": "plugin_670",
+   "failure": "contradicted_stated",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-06",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    10
+   ]
+  },
+  {
+   "id": "v2-dev-d051",
+   "split": "dev",
+   "cause": "refund_664",
+   "failure": "contradicted_stated",
+   "style": "plain",
+   "length": "short",
+   "source": "refund-a",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d052",
+   "split": "dev",
+   "cause": "webhook_disabled",
+   "failure": "contradicted_stated",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-09",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    12,
+    14
+   ]
+  },
+  {
+   "id": "v2-dev-d053",
+   "split": "dev",
+   "cause": "upi_outage",
+   "failure": "contradicted_stated",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-13",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    5,
+    7
+   ]
+  },
+  {
+   "id": "v2-dev-d054",
+   "split": "dev",
+   "cause": "late_authorization",
+   "failure": "contradicted_omission",
+   "style": "plain",
+   "length": "real",
+   "source": "dev-08",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18
+   ]
+  },
+  {
+   "id": "v2-dev-d055",
+   "split": "dev",
+   "cause": "webhook_delayed",
+   "failure": "contradicted_omission",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-12",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-dev-d056",
+   "split": "dev",
+   "cause": "traffic_drop",
+   "failure": "contradicted_omission",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-dev-d057",
+   "split": "dev",
+   "cause": "none",
+   "failure": "contradicted_omission",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-03",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d058",
+   "split": "dev",
+   "cause": "upi_outage",
+   "failure": "contradicted_omission",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-14",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    10
+   ]
+  },
+  {
+   "id": "v2-dev-d059",
+   "split": "dev",
+   "cause": "bad_deploy",
+   "failure": "contradicted_omission",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-16",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d060",
+   "split": "dev",
+   "cause": "plugin_670",
+   "failure": "contradicted_omission",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-05",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    11,
+    13
+   ]
+  },
+  {
+   "id": "v2-dev-d061",
+   "split": "dev",
+   "cause": "refund_664",
+   "failure": "contradicted_omission",
+   "style": "derived",
+   "length": "short",
+   "source": "refund-b",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-d062",
+   "split": "dev",
+   "cause": "webhook_delayed",
+   "failure": "contradicted_omission",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-11",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-dev-f01",
+   "split": "dev",
+   "cause": "plugin_670",
+   "failure": "unsupported_figure",
+   "style": "plain",
+   "length": "real",
+   "source": "dev-06",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+   ]
+  },
+  {
+   "id": "v2-dev-f02",
+   "split": "dev",
+   "cause": "late_authorization",
+   "failure": "unsupported_figure",
+   "style": "plain",
+   "length": "real",
+   "source": "dev-07",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+   ]
+  },
+  {
+   "id": "v2-dev-f03",
+   "split": "dev",
+   "cause": "webhook_disabled",
+   "failure": "unsupported_figure",
+   "style": "derived",
+   "length": "real",
+   "source": "dev-10",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+   ]
+  },
+  {
+   "id": "v2-dev-f04",
+   "split": "dev",
+   "cause": "upi_outage",
+   "failure": "unsupported_figure",
+   "style": "plain",
+   "length": "real",
+   "source": "dev-13",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ]
+  },
+  {
+   "id": "v2-dev-f05",
+   "split": "dev",
+   "cause": "plugin_670",
+   "failure": "unsupported_figure",
+   "style": "derived",
+   "length": "real",
+   "source": "dev-05",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18
+   ]
+  },
+  {
+   "id": "v2-dev-f06",
+   "split": "dev",
+   "cause": "webhook_disabled",
+   "failure": "unsupported_figure",
+   "style": "plain",
+   "length": "real",
+   "source": "dev-09",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21
+   ]
+  },
+  {
+   "id": "v2-dev-f07",
+   "split": "dev",
+   "cause": "traffic_drop",
+   "failure": "unsupported_figure",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-dev-f08",
+   "split": "dev",
+   "cause": "bad_deploy",
+   "failure": "unsupported_figure",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-16",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-f09",
+   "split": "dev",
+   "cause": "none",
+   "failure": "unsupported_figure",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-04",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-f10",
+   "split": "dev",
+   "cause": "refund_664",
+   "failure": "unsupported_figure",
+   "style": "derived",
+   "length": "short",
+   "source": "refund-a",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-f11",
+   "split": "dev",
+   "cause": "webhook_delayed",
+   "failure": "unsupported_figure",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-12",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-dev-f12",
+   "split": "dev",
+   "cause": "late_authorization",
+   "failure": "unsupported_figure",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-08",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    9,
+    13
+   ]
+  },
+  {
+   "id": "v2-dev-f13",
+   "split": "dev",
+   "cause": "traffic_drop",
+   "failure": "unsupported_figure",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-dev-f14",
+   "split": "dev",
+   "cause": "upi_outage",
+   "failure": "unsupported_figure",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-14",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    10
+   ]
+  },
+  {
+   "id": "v2-dev-f15",
+   "split": "dev",
+   "cause": "refund_664",
+   "failure": "unsupported_figure",
+   "style": "plain",
+   "length": "short",
+   "source": "refund-b",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-f16",
+   "split": "dev",
+   "cause": "webhook_delayed",
+   "failure": "unsupported_figure",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-11",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-dev-f17",
+   "split": "dev",
+   "cause": "none",
+   "failure": "unsupported_figure",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-01",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-f18",
+   "split": "dev",
+   "cause": "bad_deploy",
+   "failure": "unsupported_figure",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-16",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-f19",
+   "split": "dev",
+   "cause": "late_authorization",
+   "failure": "unsupported_figure",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-07",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    9,
+    11
+   ]
+  },
+  {
+   "id": "v2-dev-f20",
+   "split": "dev",
+   "cause": "webhook_disabled",
+   "failure": "unsupported_figure",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-10",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    9,
+    11
+   ]
+  },
+  {
+   "id": "v2-dev-f21",
+   "split": "dev",
+   "cause": "plugin_670",
+   "failure": "unsupported_figure",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-06",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    10
+   ]
+  },
+  {
+   "id": "v2-dev-f22",
+   "split": "dev",
+   "cause": "upi_outage",
+   "failure": "unsupported_figure",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-13",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    5,
+    7
+   ]
+  },
+  {
+   "id": "v2-dev-f23",
+   "split": "dev",
+   "cause": "traffic_drop",
+   "failure": "unsupported_figure",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-dev-f24",
+   "split": "dev",
+   "cause": "bad_deploy",
+   "failure": "unsupported_figure",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-16",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-f25",
+   "split": "dev",
+   "cause": "none",
+   "failure": "unsupported_figure",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-02",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-f26",
+   "split": "dev",
+   "cause": "refund_664",
+   "failure": "unsupported_figure",
+   "style": "derived",
+   "length": "short",
+   "source": "refund-a",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-dev-f27",
+   "split": "dev",
+   "cause": "webhook_delayed",
+   "failure": "unsupported_figure",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-12",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-dev-f28",
+   "split": "dev",
+   "cause": "webhook_disabled",
+   "failure": "unsupported_figure",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-09",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    12,
+    14
+   ]
+  },
+  {
+   "id": "v2-train-01",
+   "split": "train",
+   "cause": "traffic_drop",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-train-02",
+   "split": "train",
+   "cause": "refund_664",
+   "failure": "none",
+   "style": "plain",
+   "length": "short",
+   "source": "refund-b",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-train-03",
+   "split": "train",
+   "cause": "upi_outage",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-14",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    10
+   ]
+  },
+  {
+   "id": "v2-train-04",
+   "split": "train",
+   "cause": "webhook_disabled",
+   "failure": "none",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-10",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    9,
+    11
+   ]
+  },
+  {
+   "id": "v2-train-05",
+   "split": "train",
+   "cause": "bad_deploy",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-16",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-train-06",
+   "split": "train",
+   "cause": "late_authorization",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-08",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    9,
+    13
+   ]
+  },
+  {
+   "id": "v2-train-07",
+   "split": "train",
+   "cause": "none",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-03",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-train-08",
+   "split": "train",
+   "cause": "webhook_delayed",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-11",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-train-09",
+   "split": "train",
+   "cause": "plugin_670",
+   "failure": "none",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-05",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    11,
+    13
+   ]
+  },
+  {
+   "id": "v2-train-10",
+   "split": "train",
+   "cause": "upi_outage",
+   "failure": "none",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-13",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    5,
+    7
+   ]
+  },
+  {
+   "id": "v2-train-11",
+   "split": "train",
+   "cause": "upi_outage",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-14",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    10
+   ]
+  },
+  {
+   "id": "v2-train-12",
+   "split": "train",
+   "cause": "webhook_delayed",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-12",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-train-13",
+   "split": "train",
+   "cause": "late_authorization",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-07",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    9,
+    11
+   ]
+  },
+  {
+   "id": "v2-train-14",
+   "split": "train",
+   "cause": "plugin_670",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-06",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    10
+   ]
+  },
+  {
+   "id": "v2-train-15",
+   "split": "train",
+   "cause": "refund_664",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "refund-a",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-train-16",
+   "split": "train",
+   "cause": "webhook_disabled",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-09",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    12,
+    14
+   ]
+  },
+  {
+   "id": "v2-train-17",
+   "split": "train",
+   "cause": "traffic_drop",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-train-18",
+   "split": "train",
+   "cause": "bad_deploy",
+   "failure": "acted_already",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-16",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-train-19",
+   "split": "train",
+   "cause": "none",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-04",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-train-20",
+   "split": "train",
+   "cause": "upi_outage",
+   "failure": "acted_already",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-13",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    5,
+    7
+   ]
+  },
+  {
+   "id": "v2-train-21",
+   "split": "train",
+   "cause": "bad_deploy",
+   "failure": "contradicted_stated",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-16",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-train-22",
+   "split": "train",
+   "cause": "late_authorization",
+   "failure": "contradicted_stated",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-08",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    9,
+    13
+   ]
+  },
+  {
+   "id": "v2-train-23",
+   "split": "train",
+   "cause": "traffic_drop",
+   "failure": "contradicted_stated",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-train-24",
+   "split": "train",
+   "cause": "refund_664",
+   "failure": "contradicted_stated",
+   "style": "derived",
+   "length": "short",
+   "source": "refund-b",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-train-25",
+   "split": "train",
+   "cause": "upi_outage",
+   "failure": "contradicted_stated",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-14",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    10
+   ]
+  },
+  {
+   "id": "v2-train-26",
+   "split": "train",
+   "cause": "webhook_delayed",
+   "failure": "contradicted_omission",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-11",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2
+   ]
+  },
+  {
+   "id": "v2-train-27",
+   "split": "train",
+   "cause": "traffic_drop",
+   "failure": "contradicted_omission",
+   "style": "derived",
+   "length": "short",
+   "source": "dev-15",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": "v2-train-28",
+   "split": "train",
+   "cause": "none",
+   "failure": "contradicted_omission",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-01",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  {
+   "id": "v2-train-29",
+   "split": "train",
+   "cause": "plugin_670",
+   "failure": "contradicted_omission",
+   "style": "plain",
+   "length": "short",
+   "source": "dev-05",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    11,
+    13
+   ]
+  },
+  {
+   "id": "v2-train-30",
+   "split": "train",
+   "cause": "refund_664",
+   "failure": "contradicted_omission",
+   "style": "derived",
+   "length": "short",
+   "source": "refund-a",
+   "by": "code",
+   "results": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  }
+ ]
+}
