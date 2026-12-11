@@ -152,6 +152,7 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
         const outcome = await answer(call, lone ? null : refusal('alone', { tool: name }), { counted: false, proposal: lone });
         if (outcome.harnessError) return end('harness_error', { error: outcome.harnessError });
         if (outcome.voided) return end(...outcome.voided);
+        if (outcome.overdue) return end(outcome.overdue);
         if (outcome.proposed) {
           const shortened = outcome.shortening?.accepted ? { summary_shortened: outcome.shortening } : {};
           log.append('proposal', { turn, intent: outcome.intent, forced, ...(forced && { forced_by: forcedBy }), arguments: outcome.args,
@@ -215,11 +216,12 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
     // Ticket 40: a model run's proposal refused for its summary's length alone gets up to `shorten_tries` model calls
     // that shorten the summary, between this call's intent and its outcome. An accepted one is proposed in place of
     // the model's, which call_intent keeps. A code card has no model to ask, so its refusal goes back as before.
-    let shortening = null;
+    let shortening = null, overdue = null;
     if (proposal && byLoop === null && summaryOnly(envelope) && caps.shorten_tries > 0 && card.provider !== 'code') {
       const tried = await shorten(args.summary);
       if (tried.voided) return { voided: tried.voided };
       shortening = tried.shortening;
+      overdue = tried.overdue ?? null;
       if (shortening.accepted) {
         args = { ...args, summary: tried.text };
         const again = ms();
@@ -238,17 +240,19 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
       result_sha256: sha256(text), clock: clock.now(), ...(stateHash && { state: stateHash() }), ...(shortening && { shortening }),
       latency_ms: Math.round(ms() - began), t_ms: at() });
     if (!proposed) history.push({ role: 'tool', tool_call_id: call.id, content: text });
-    return { intent: intent.seq, proposed, args, envelope, shortening };
+    return { intent: intent.seq, proposed, args, envelope, shortening, overdue };
   }
 
   // Shortens `original` by up to `shorten_tries` sends, each reserved in the ledger like any send and logged as one
   // (purpose shorten_summary), none of them a counted call or a proposal attempt. The loop ends at the first reply code
-  // accepts (judgeShortening) or after the last try; a try the run's money left cannot reserve is not sent. Provider
-  // trouble voids the run, as on any send.
+  // accepts (judgeShortening) or after the last try; a try the run's money left cannot reserve is not sent, nor one
+  // after a time cap, which then ends the run. Provider trouble voids the run, as on any send.
   async function shorten(original) {
     const sends = [];
-    let last = null, tries = 0, money = false;
+    let last = null, tries = 0, money = false, overdue = null;
     while (tries < caps.shorten_tries) {
+      overdue = late();
+      if (overdue) break;
       const body = shortenRequest({ card, text: original, last }), payload = JSON.stringify(body);
       if (caps.run_micros - spent < reserveMicros(card, Buffer.byteLength(payload), SHORTEN.output_tokens)) { money = true; break; }
       tries += 1;
@@ -261,7 +265,8 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
           dropped: last.dropped, sends } };
       }
     }
-    return { shortening: { accepted: false, original_chars: chars(original), tries, sends, ...(money && { stopped: 'money' }),
+    return { overdue, shortening: { accepted: false, original_chars: chars(original), tries, sends,
+      ...(money && { stopped: 'money' }), ...(overdue && { stopped: 'time' }),
       ...(last && { last_chars: last.length, last_added: last.added.length }) } };
   }
 

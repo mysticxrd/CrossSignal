@@ -9,6 +9,7 @@ import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { openCaseClock } from '../e1/clock.mjs';
 import { codeProvider } from '../e1/code-provider.mjs';
+import { checkRecordedWorld } from '../e1/replay-world.mjs';
 import { LOOP_CAPS, countCalls, runLoop } from '../e1/loop.mjs';
 import { loadPriceCard } from '../e1/price-card.mjs';
 import { cardinality, createRunLog, verifyChain } from '../e1/run-log.mjs';
@@ -33,7 +34,7 @@ delete spec.from;
 const world = buildCase(spec);
 
 // One run on the real toolset and a simulator of case `c`, the stub scripted with `turns`.
-async function run(t, turns, caps = LOOP_CAPS) {
+async function run(t, turns, caps = LOOP_CAPS, { ms } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'e1-shorten-'));
   const budget = new OrderBudget(join(dir, 'budget.sqlite'), 25_000_000);
   const clock = openCaseClock({ world, now: c.key.now });
@@ -44,9 +45,10 @@ async function run(t, turns, caps = LOOP_CAPS) {
   const path = join(dir, `${runId}.jsonl`);
   const log = createRunLog(path, { run_id: runId, world: 'simulated' });
   const stub = stubProvider(card, turns);
+  const fetchImpl = ms ? async (...a) => { const r = await stub.fetchImpl(...a); ms.tick(); return r; } : stub.fetchImpl;
   const result = await runLoop({ log, runId, card, key: KEY, budget, system: 'You investigate revenue dips.',
     trigger: { alert: 'store_revenue_dip', now: ist(c.key.now) }, toolset: TOOLSET, backend: sim.backend, clock,
-    stateHash: sim.stateHash, fetchImpl: stub.fetchImpl, providerWait: async () => {}, caps });
+    stateHash: sim.stateHash, fetchImpl, providerWait: async () => {}, caps, ...(ms && { ms: ms.now }) });
   return { result, stub, budget, runId, events: verifyChain(readFileSync(path, 'utf8')).events };
 }
 const of = (events, type) => events.filter(e => e.type === type);
@@ -68,6 +70,11 @@ test('code measures a shortening: within the limit, not empty, adding no number 
   assert.equal(judgeShortening(LONG, 'x'.repeat(SHORTEN.limit + 1)).accepted, false);
   assert.equal(judgeShortening(LONG, 'x'.repeat(SHORTEN.limit)).accepted, true, 'the limit itself fits');
   for (const empty of ['', '   ', null]) assert.equal(judgeShortening(LONG, empty).accepted, false);
+  // A store reference is a token whole: a reply may not turn order:123 into another record, but may write its number.
+  const ref = `Records show order:123. ${LONG}`;
+  assert.deepEqual(judgeShortening(ref, 'Records show deploy:123.').added, ['deploy:123']);
+  assert.deepEqual(judgeShortening(ref, 'Records show ga4:2026-11-02.').added, ['ga4:2026-11-02']);
+  assert.equal(judgeShortening(ref, 'Order 123 shows it.').accepted, true);
 });
 
 test('the shortener\'s limit is propose\'s, and only a summary-only refusal is shortened', async () => {
@@ -147,6 +154,16 @@ test('with shorten_tries 0 the refusal goes back as before, and nothing more is 
   assert.deepEqual(cardinality(events), []);
 });
 
+test('no shortening is sent after a time cap: the run ends run_timeout, not proposed', async t => {
+  let now = 0;
+  const ms = { now: () => now, tick: () => { now += 16 * 60000; } };
+  const { result, stub, events } = await run(t, [{ calls: [['propose', proposal()]] }, { content: SHORT }], LOOP_CAPS, { ms });
+  assert.equal(result.status, 'run_timeout');
+  assert.equal(stub.requests.length, 1, 'the shortener sent nothing');
+  assert.deepEqual(of(events, 'call_outcome')[0].shortening, { accepted: false, original_chars: [...LONG].length, tries: 0, sends: [], stopped: 'time' });
+  assert.deepEqual(cardinality(events), []);
+});
+
 test('provider trouble on a shortening send voids the run, citing the attempt, like any send', async t => {
   const { result, events } = await run(t, [{ calls: [['propose', proposal()]] }, { http: 400 }]);
   assert.equal(result.status, 'provider_unavailable');
@@ -193,6 +210,16 @@ test('a stub-DeepSeek batch whose proposal is shortened replays reproduced, with
   const before = shortenings;
   assert.equal((await checkLog(join(folder, file))).status, 'reproduced');
   assert.equal(shortenings, before, 'a replay sends nothing');
+  // The recorded-world check, which the results file runs, reruns the proposal with the shortener's reply, and refuses
+  // a log whose reply would not have been accepted.
+  const d = committed.find(x => x.id === 'dev-01'), dSpec = { ...d.spec, rows: loadDaily() };
+  delete dSpec.from;
+  const dWorld = buildCase(dSpec);
+  await checkRecordedWorld(events, dWorld, d.key);
+  const send = of(events, 'proposal')[0].summary_shortened.sends[0];
+  const forged = structuredClone(events);
+  forged.find(e => e.type === 'send_outcome' && e.intent === send).response.choices[0].message.content += ' Refund order 999999.';
+  await assert.rejects(checkRecordedWorld(forged, dWorld, d.key), { code: 'replay_mismatch' });
 });
 
 test('the run view names the shortener\'s replies and keeps the agent\'s own summary beside the short one', async t => {

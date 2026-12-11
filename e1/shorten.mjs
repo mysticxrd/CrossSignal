@@ -33,9 +33,15 @@ export const shortenRequest = ({ card, text, last = null }) => ({
   messages: [{ role: 'system', content: SHORTEN_PROMPT }, { role: 'user', content: shortenMessage(text, { last }) }],
 });
 
-// Numbers and record ids, as code compares them: a number's thousands commas dropped, so 1,23,456 is 123456.
-const TOKEN = /\b(?:pay|order|rfnd|evt|msg)_[0-9A-Za-z]{14}\b|\d[\d,]*(?:\.\d+)?/g;
-export const tokensOf = text => new Set((text.match(TOKEN) ?? []).map(t => t.replace(/,/g, '').replace(/\.$/, '')));
+// Numbers and record ids, as code compares them: a number's thousands commas dropped, so 1,23,456 is 123456. A store
+// reference (propose's REF: order:, issue:, deploy:, ga4:) is a token whole, so deploy:123 is not order:123, and its
+// number is one too, so a reply may write order:123 as order 123.
+const TOKEN = /\b(?:pay|order|rfnd|evt|msg)_[0-9A-Za-z]{14}\b|\b(?:order|issue|deploy):\d+|\bga4:\d{4}-\d{2}-\d{2}|\d[\d,]*(?:\.\d+)?/g;
+const STORE_REF = /^(?:order|issue|deploy):(\d+)$/;
+export const tokensOf = text => new Set((text.match(TOKEN) ?? []).flatMap(t => {
+  const token = t.replace(/,/g, '').replace(/\.$/, ''), ref = STORE_REF.exec(token);
+  return ref ? [token, ref[1]] : [token];
+}));
 export const chars = text => [...text].length;
 
 // Code's verdict on one reply: accepted only when it fits the limit, is not empty and adds no token. `dropped`
