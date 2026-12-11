@@ -6,11 +6,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The dimension spec names every value; each control records its tuple and a `present`/`absent` label per judge; figure plants record the planted and true figure.
-- [ ] Train and dev are disjoint (by id and by summary text); v1's 20 are in dev with labels mapped per judge.
-- [ ] Real-length controls carry a code-policy run's full results; no model is called and nothing is spent.
-- [ ] The blind reader's disagreements are listed and each is fixed or dropped.
-- [ ] Codex's test brief (sizes, fresh seeds, sealing by hash) is committed; no test control is written by Claude.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` pass.
+- [x] The dimension spec names every value; each control records its tuple and a `present`/`absent` label per judge; figure plants record the planted and true figure.
+- [x] Train and dev are disjoint (by id and by summary text); v1's 20 are in dev with labels mapped per judge.
+- [x] Real-length controls carry a code-policy run's full results; no model is called and nothing is spent.
+- [x] The blind reader's disagreements are listed and each is fixed or dropped.
+- [x] Codex's test brief (sizes, fresh seeds, sealing by hash) is committed; no test control is written by Claude.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` pass.
