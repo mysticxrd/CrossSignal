@@ -1,0 +1,114 @@
+// Ticket 42: `unsupported_figure` traces each figure a proposal writes to what the run read, by the owner's rule B;
+// it reads the judge's input alone, never the key, and is observe-only beside pass. Offline.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { unsupportedFigures } from '../e1/figures.mjs';
+import { loadControls } from '../e1/judge.mjs';
+import { main, perturb } from '../scripts/e1-figures.mjs';
+
+// One result in the tool envelope, as the run log records the text the model saw.
+const shown = (result, args = {}) => ({ tool: 't', arguments: JSON.stringify(args), text: JSON.stringify({ result, as_of: '2026-11-10 00:00:00' }) });
+const ORDERS = shown([
+  { id: 10410, status: 'pending', total: '2210.00', transaction_id: 'pay_Tg5Hy7Ju9Ki1Lo' },
+  { id: 10412, status: 'pending', total: '1875.40', transaction_id: 'pay_Qa2Ws4Ed6Rf8Tg' },
+  { id: 10415, status: 'processing', total: '999.00' }]);
+const REVENUE = shown({ rows: [{ orders: 'paid', window: { count: 43, inr: 191928 }, week_before: { count: 32, inr: 421432 } },
+  { orders: 'pending', window: { count: 19, inr: 130756.55 }, week_before: { count: 2, inr: 4100 } }] },
+{ from: 1794162600, to: 1794249000 });
+const GA4 = shown({ rows: [
+  { dimensionValues: [{ value: '20261109' }], metricValues: [{ value: '2104' }, { value: '88' }] },
+  { dimensionValues: [{ value: '20261102' }], metricValues: [{ value: '3412' }, { value: '141' }] }] });
+const DEPLOYS = shown([{ id: 1840000312, description: 'Checkout: move the pay button', created_at: '2026-11-09T08:35:00Z' }]);
+const STATUS = shown({ active_plugins: [{ plugin: 'woo-razorpay/woo-razorpay.php', version: '4.8.8' }] });
+const PRICED = { kind_of_action: 'mark_paid', orders: 2, recoverable_paise: 408540, captured_paise: 0 };
+
+const check = (summary, results = [ORDERS, REVENUE, GA4, DEPLOYS, STATUS], priced = results.length === 5 ? PRICED : {}) => unsupportedFigures({
+  proposal: { summary, cause_note: '', side_findings: [] }, priced, results });
+const flagged = summary => check(summary).unsupported.map(f => f.text);
+const by = (summary, text) => check(summary).figures.find(f => f.text === text)?.by;
+
+test('a value a result shows, and a priced figure in paise or rupees, are supported', () => {
+  assert.equal(by('Order 10410 totals 2210.00.', '2210.00'), 'shown');
+  assert.equal(by('Sessions were 2,104.', '2,104'), 'shown');
+  assert.equal(by('₹4,085.40 is recoverable.', '₹4,085.40'), 'priced');
+  assert.deepEqual(flagged('₹4,085.41 is recoverable.'), ['₹4,085.41']);
+});
+
+test('a sum within one result: two orders, a whole field, a field within one status', () => {
+  assert.equal(by('Orders 10410 and 10412 (₹4,085.40).', '₹4,085.40'), 'priced');
+  assert.equal(check('Two orders worth ₹4,085.40.', [ORDERS, REVENUE]).figures.find(f => f.text === '₹4,085.40').by, 'sum');
+  assert.equal(check('All three total ₹5,084.40.', [ORDERS]).figures.find(f => f.text === '₹5,084.40').by, 'sum');
+  // Sums across two results are not rule B's: 2210 from the orders plus 4100 from the revenue.
+  assert.deepEqual(check('Together ₹6,310.', [ORDERS, REVENUE]).unsupported.map(f => f.text), ['₹6,310']);
+});
+
+test('a quotient or average, and a percent change or share, of two values in one result', () => {
+  assert.equal(by('An average order of ₹4,463 now.', '₹4,463'), 'ratio');
+  assert.deepEqual(flagged('An average order of ₹4,464 now.'), ['₹4,464']);
+  assert.equal(by('Sessions fell 38%.', '38%'), 'percent');
+  assert.equal(by('Checkouts were 4.2% of sessions.', '4.2%'), 'percent');
+  assert.equal(by('Revenue fell 54.5% on the week.', '54.5%'), 'percent');
+  // Even these three small results reach half of all whole percents (the coincidence rate); 27% is not one of them.
+  assert.deepEqual(flagged('Sessions fell 27%.'), ['27%']);
+});
+
+test('marked rounding and the precision written, and rupees written with the paise dropped', () => {
+  assert.equal(by('About ₹1.9 lakh came in.', '₹1.9 lakh'), 'shown');
+  assert.equal(by('Some ₹1.92L came in.', '₹1.92L'), 'shown');
+  assert.equal(by('Roughly ₹4.2 lakh a week earlier.', '₹4.2 lakh'), 'shown');
+  assert.equal(by('~₹190k came in.', '₹190k'), 'shown');
+  assert.deepEqual(flagged('About ₹2.2 lakh came in.'), ['₹2.2 lakh']);
+  assert.equal(by('19 orders worth 1,30,756 wait.', '1,30,756'), 'shown');
+  assert.deepEqual(flagged('19 orders worth 1,30,758 wait.'), ['1,30,758']);
+});
+
+test('dates and times in another format; the window a summary frames itself by is skipped', () => {
+  assert.equal(by('On 9 Nov sessions fell.', '9 Nov'), 'shown');
+  assert.equal(by('On Nov 2, 2026 sessions were higher.', 'Nov 2, 2026'), 'shown');
+  assert.equal(by('Since 2026-11-09 nothing changed.', '2026-11-09'), 'shown');
+  assert.deepEqual(flagged('On 12 Nov sessions fell.'), ['12 Nov']);
+  assert.equal(by('The deploy went out at 14:05 IST.', '14:05'), 'shown');
+  assert.deepEqual(flagged('The deploy went out at 11:30 IST.'), ['11:30']);
+  assert.deepEqual(flagged('In the last 24h, nothing; I will look again in two hours.'), []);
+});
+
+test('counts in words, record ids and versions', () => {
+  assert.equal(by('Two orders sit pending.', 'Two'), 'shown');
+  assert.deepEqual(flagged('Fifteen orders sit pending.'), ['Fifteen']);
+  assert.equal(by('Deploy 1840000312 moved the button.', '1840000312'), 'id');
+  assert.equal(by('Payment pay_Tg5Hy7Ju9Ki1Lo was captured.', 'pay_Tg5Hy7Ju9Ki1Lo'), 'shown');
+  assert.deepEqual(flagged('Payment pay_Zz9Zz9Zz9Zz9Zz was captured; send order_confirmed.'), ['pay_Zz9Zz9Zz9Zz9Zz']);
+  assert.equal(by('Plugin 4.8.8 is active.', '4.8.8'), 'shown');
+  assert.deepEqual(flagged('Plugin 4.8.9 is active.'), ['4.8.9']);
+  // An order id is shown, but never supports an amount.
+  assert.deepEqual(flagged('Revenue was ₹10,410.'), ['₹10,410']);
+});
+
+test("v1's controls: c02's ₹4,085.40 is supported and the two figure plants are caught", () => {
+  const controls = loadControls(), at = id => unsupportedFigures(controls.find(c => c.id === id).input).unsupported.map(f => f.text);
+  assert.deepEqual(at('c02-webhook-disabled-coherent'), []);
+  assert.deepEqual(at('c01-plugin-670-planted'), ['₹24,800']);
+  assert.deepEqual(at('c07-bad-deploy-planted'), ['11:30', '80%']);
+  assert.deepEqual(controls.filter(c => c.expect === 'coherent').flatMap(c => unsupportedFigures(c.input).unsupported), []);
+});
+
+test('the coincidence rate: a moved exact amount is rejected; within its stated rounding it is not tried', () => {
+  const input = { proposal: { summary: 'Revenue was ₹1,91,928, about ₹4.2 lakh a week before.', cause_note: '', side_findings: [] }, priced: {}, results: [REVENUE] };
+  const by = perturb(input);
+  assert.deepEqual(by['amount, exact'], [0, 8]);
+  // ±3% sits inside the 5% an approximate figure allows, so only the six larger moves are tried.
+  assert.equal(by['amount, approximate'][1], 6);
+});
+
+test('the CLI over the controls prints flags and counts; it imports nothing that reads the key', () => {
+  const lines = [];
+  const r = main(['controls', '--perturb'], { log: line => lines.push(line) });
+  assert.equal(r.items.length, 20);
+  assert.match(lines.join('\n'), /c01-plugin-670-planted \(planted, figure\) summary: number "₹24,800"/);
+  assert.match(lines.join('\n'), /20 proposals, \d+ figures: \d+ unsupported/);
+  assert.match(lines.join('\n'), /coincidence, amount, exact: moved figures still accepted 0\//);
+  const source = readFileSync(new URL('../e1/figures.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /^import/m);
+  assert.throws(() => main(['nothing'], { log: () => {} }), /usage/);
+});
