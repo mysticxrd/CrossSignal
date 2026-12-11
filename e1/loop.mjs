@@ -18,11 +18,13 @@ import { reserveMicros } from './price-card.mjs';
 import { sendE1 } from './provider.mjs';
 import { e1Request } from './request.mjs';
 import { VOID_STATUSES, closeNotRun, sha256 } from './run-log.mjs';
+import { SHORTEN, SHORTEN_PROMPT, chars, judgeShortening, shortenRequest, summaryOnly } from './shorten.mjs';
 import { ist } from './tools/core.mjs';
 
 // The loop's settings, a part of the harness version beside the prompt version and the toolset version (GLOSSARY).
+// `shorten_tries` (ticket 40): model calls that may shorten an over-length summary, 0 to send none.
 export const LOOP_CAPS = Object.freeze({ calls: 30, reads_per_turn: 5, proposal_attempts: 2, nudges: 1, send_bytes: 300000,
-  output_tokens: 8192, run_micros: 500000, agent_ms: 15 * 60000, wall_ms: 30 * 60000, send_ms: 180000 });
+  output_tokens: 8192, run_micros: 500000, agent_ms: 15 * 60000, wall_ms: 30 * 60000, send_ms: 180000, shorten_tries: 3 });
 // What the loop itself tells the model. Fixed text, as the toolset's notes are; slots take tool names and numbers.
 export const LOOP_NOTES = Object.freeze({
   alone: '{tool} must be alone in its turn, so it was not run. Call it again in a turn of its own.',
@@ -34,7 +36,8 @@ export const LOOP_NOTES = Object.freeze({
   forced: 'No calls are left: this reply may call only propose.',
   forced_money: 'The run\'s budget is nearly spent: this reply may call only propose.',
 });
-export const LOOP_SETTINGS = Object.freeze({ caps: LOOP_CAPS, notes: LOOP_NOTES, alone: ['propose', 'wait'], reasoning_passed_back: false });
+export const LOOP_SETTINGS = Object.freeze({ caps: LOOP_CAPS, notes: LOOP_NOTES, alone: ['propose', 'wait'], reasoning_passed_back: false,
+  shorten: { ...SHORTEN, prompt: SHORTEN_PROMPT } });
 export const LOOP_HASH = sha256(canonicalJson(LOOP_SETTINGS));
 
 // A tool name goes into a note only when the toolset defines it; the model's own text never reaches a fixed note.
@@ -118,47 +121,12 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
     const bytes = Buffer.byteLength(payload);
     // Spec step 3: more than 300k bytes in one send is a fail, found before anything is sent or reserved.
     if (bytes > caps.send_bytes) return end('context_overflow', { request_bytes: bytes });
-    sent += 1;
-    const intent = log.append('send_intent', { turn, send: sent, forced, ...(forced && { forced_by: forcedBy }),
-      request_sha256: sha256(payload), request_bytes: bytes, new_messages: body.messages.slice(logged), clock: clock.now(), t_ms: at() });
+    const sending = await transmit(body, payload, { forced, ...(forced && { forced_by: forcedBy }), new_messages: body.messages.slice(logged) });
     logged = body.messages.length;
-    const before = ms();
-    let waited = 0, persisted = false;
-    // Backoff is timed as it happens, so agent time leaves it out however long Retry-After asks for.
-    const wait = async (...args) => {
-      const began = ms();
-      try { await providerWait(...args); } finally { waited += ms() - began; }
-    };
-    let result;
-    try {
-      result = await sendE1({ body, card, key, budget, runId, send: sent, fetchImpl, wait, utc,
-        // AbortSignal.timeout takes whole milliseconds only, and performance.now() is fractional.
-        timeoutMs: Math.max(1, Math.floor(Math.min(caps.send_ms, caps.wall_ms - (ms() - start)))),
-        persist: async answer => {
-          for (const a of answer.attempts) log.append('send_attempt', attemptFields(intent.seq, a));
-          log.append('send_outcome', { intent: intent.seq, turn, response: answer.raw, settled_micros: answer.attempts.at(-1).settledMicros,
-            latency_ms: Math.round(ms() - before), backoff_ms: Math.round(waited), t_ms: at() });
-          persisted = true;
-        } });
-    } catch (error) {
-      const status = voidStatus(error);
-      if (status === null) throw error;
-      // The void cites every attempt, unless the answer was already logged and only the ledger's settle failed. A
-      // broken reservation bound keeps the answer it came with as the send's outcome.
-      const made = error.attempts ?? [];
-      if (!persisted) for (const a of made) log.append('send_attempt', attemptFields(intent.seq, a));
-      if (error.result && !persisted) {
-        log.append('send_outcome', { intent: intent.seq, turn, response: error.result.raw, settled_micros: null,
-          latency_ms: Math.round(ms() - before), backoff_ms: Math.round(waited), t_ms: at() });
-      }
-      charge(made, false);
-      agentMs += ms() - before - waited;
-      return end(status, { error: error.message, send: intent.seq, attempts: made.length });
-    }
-    charge(result.attempts, true);
+    if (sending.voided) return end(...sending.voided);
     // The time caps are checked before each send and each call, not here: a reply that arrives after a cap is paid
     // for, so a lone valid proposal in it still counts, while any read it asks for is not run.
-    agentMs += ms() - before - waited;
+    const result = sending.result;
     const message = result.message, asked = message.tool_calls ?? [];
     // Reasoning stays in the run log only (ticket 02, finding 4): the assistant turn goes back without it. A turn
     // with no calls goes back with text, never null, since an OpenAI-style API may refuse an empty assistant turn.
@@ -183,9 +151,12 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
       if (name === 'propose') {
         const outcome = await answer(call, lone ? null : refusal('alone', { tool: name }), { counted: false, proposal: lone });
         if (outcome.harnessError) return end('harness_error', { error: outcome.harnessError });
+        if (outcome.voided) return end(...outcome.voided);
+        if (outcome.overdue) return end(outcome.overdue);
         if (outcome.proposed) {
+          const shortened = outcome.shortening?.accepted ? { summary_shortened: outcome.shortening } : {};
           log.append('proposal', { turn, intent: outcome.intent, forced, ...(forced && { forced_by: forcedBy }), arguments: outcome.args,
-            result: outcome.envelope });
+            result: outcome.envelope, ...shortened });
           if (spent > caps.run_micros) return end('reservation_bound_broken');
           return { status: 'proposed', calls, turns: turn, forced, forced_by: forcedBy, proposal: outcome.args,
             priced: outcome.envelope.result, ...times(), spent_micros: spent };
@@ -242,14 +213,105 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
         return { harnessError: String(error?.message ?? error) };
       }
     }
+    // Ticket 40: a model run's proposal refused for its summary's length alone gets up to `shorten_tries` model calls
+    // that shorten the summary, between this call's intent and its outcome. An accepted one is proposed in place of
+    // the model's, which call_intent keeps. A code card has no model to ask, so its refusal goes back as before.
+    let shortening = null, overdue = null;
+    if (proposal && byLoop === null && summaryOnly(envelope) && caps.shorten_tries > 0 && card.provider !== 'code') {
+      const tried = await shorten(args.summary);
+      if (tried.voided) return { voided: tried.voided };
+      shortening = tried.shortening;
+      overdue = tried.overdue ?? null;
+      if (shortening.accepted) {
+        args = { ...args, summary: tried.text };
+        const again = ms();
+        try { envelope = await toolset.call(name, args, { backend, clock }); agentMs += ms() - again; } catch (error) {
+          agentMs += ms() - again;
+          log.append('call_outcome', { intent: intent.seq, counted, ran: true, shown: false, harness_error: String(error?.message ?? error),
+            shortening, clock: clock.now(), latency_ms: Math.round(ms() - began), t_ms: at() });
+          return { harnessError: String(error?.message ?? error) };
+        }
+      }
+    }
     const proposed = proposal && envelope.error === undefined;
     const text = JSON.stringify({ ...envelope, as_of: ist(clock.now()), calls_left: Math.max(caps.calls - calls, 0) });
     // `shown`: the model was sent this result; a valid proposal's is not (spec step 3), which the thin-pass check needs.
     log.append('call_outcome', { intent: intent.seq, counted, ran: byLoop === null, shown: !proposed, result: text,
-      result_sha256: sha256(text), clock: clock.now(), ...(stateHash && { state: stateHash() }),
+      result_sha256: sha256(text), clock: clock.now(), ...(stateHash && { state: stateHash() }), ...(shortening && { shortening }),
       latency_ms: Math.round(ms() - began), t_ms: at() });
     if (!proposed) history.push({ role: 'tool', tool_call_id: call.id, content: text });
-    return { intent: intent.seq, proposed, args, envelope };
+    return { intent: intent.seq, proposed, args, envelope, shortening, overdue };
+  }
+
+  // Shortens `original` by up to `shorten_tries` sends, each reserved in the ledger like any send and logged as one
+  // (purpose shorten_summary), none of them a counted call or a proposal attempt. The loop ends at the first reply code
+  // accepts (judgeShortening) or after the last try; a try the run's money left cannot reserve is not sent, nor one
+  // after a time cap, which then ends the run. Provider trouble voids the run, as on any send.
+  async function shorten(original) {
+    const sends = [];
+    let last = null, tries = 0, money = false, overdue = null;
+    while (tries < caps.shorten_tries) {
+      overdue = late();
+      if (overdue) break;
+      const body = shortenRequest({ card, text: original, last }), payload = JSON.stringify(body);
+      if (caps.run_micros - spent < reserveMicros(card, Buffer.byteLength(payload), SHORTEN.output_tokens)) { money = true; break; }
+      tries += 1;
+      const sending = await transmit(body, payload, { purpose: 'shorten_summary', try: tries, new_messages: body.messages.slice(1) });
+      if (sending.voided) return { voided: sending.voided };
+      sends.push(sending.intent);
+      last = judgeShortening(original, sending.result.message.content);
+      if (last.accepted) {
+        return { text: last.text, shortening: { accepted: true, original_chars: chars(original), final_chars: last.length, tries,
+          dropped: last.dropped, sends } };
+      }
+    }
+    return { overdue, shortening: { accepted: false, original_chars: chars(original), tries, sends,
+      ...(money && { stopped: 'money' }), ...(overdue && { stopped: 'time' }),
+      ...(last && { last_chars: last.length, last_added: last.added.length }) } };
+  }
+
+  // One send: its intent, its attempts and outcome in the run log, its charge and agent time. Returns { result, intent }
+  // or, on provider or ledger trouble, { voided: [status, fields] } for `end`; an error the loop doesn't know is thrown.
+  async function transmit(body, payload, fields) {
+    sent += 1;
+    const intent = log.append('send_intent', { turn, send: sent, ...fields,
+      request_sha256: sha256(payload), request_bytes: Buffer.byteLength(payload), clock: clock.now(), t_ms: at() });
+    const before = ms();
+    let waited = 0, persisted = false;
+    // Backoff is timed as it happens, so agent time leaves it out however long Retry-After asks for.
+    const wait = async (...args) => {
+      const began = ms();
+      try { await providerWait(...args); } finally { waited += ms() - began; }
+    };
+    let result;
+    try {
+      result = await sendE1({ body, card, key, budget, runId, send: sent, fetchImpl, wait, utc,
+        // AbortSignal.timeout takes whole milliseconds only, and performance.now() is fractional.
+        timeoutMs: Math.max(1, Math.floor(Math.min(caps.send_ms, caps.wall_ms - (ms() - start)))),
+        persist: async answer => {
+          for (const a of answer.attempts) log.append('send_attempt', attemptFields(intent.seq, a));
+          log.append('send_outcome', { intent: intent.seq, turn, response: answer.raw, settled_micros: answer.attempts.at(-1).settledMicros,
+            latency_ms: Math.round(ms() - before), backoff_ms: Math.round(waited), t_ms: at() });
+          persisted = true;
+        } });
+    } catch (error) {
+      const status = voidStatus(error);
+      if (status === null) throw error;
+      // The void cites every attempt, unless the answer was already logged and only the ledger's settle failed. A
+      // broken reservation bound keeps the answer it came with as the send's outcome.
+      const made = error.attempts ?? [];
+      if (!persisted) for (const a of made) log.append('send_attempt', attemptFields(intent.seq, a));
+      if (error.result && !persisted) {
+        log.append('send_outcome', { intent: intent.seq, turn, response: error.result.raw, settled_micros: null,
+          latency_ms: Math.round(ms() - before), backoff_ms: Math.round(waited), t_ms: at() });
+      }
+      charge(made, false);
+      agentMs += ms() - before - waited;
+      return { voided: [status, { error: error.message, send: intent.seq, attempts: made.length }] };
+    }
+    charge(result.attempts, true);
+    agentMs += ms() - before - waited;
+    return { result, intent: intent.seq };
   }
 }
 

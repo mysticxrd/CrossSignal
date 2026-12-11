@@ -7,6 +7,7 @@ import { pricedProposal } from './approval.mjs';
 import { openCaseClock } from './clock.mjs';
 import { gapAt } from './finish.mjs';
 import { sha256 } from './run-log.mjs';
+import { judgeShortening } from './shorten.mjs';
 import { openSimulator } from './simulator.mjs';
 import { ist } from './tools/core.mjs';
 import { TOOLSET } from './tools/index.mjs';
@@ -22,6 +23,16 @@ export async function checkRecordedWorld(events, world, key) {
       throw Object.assign(new Error(message), { code: 'replay_mismatch' });
     }
   }
+  // Ticket 40: an accepted shortening proposed the shortener's reply in place of the agent's summary. Code's verdict is
+  // rerun on the logged reply, so the check proposes what the loop proposed, and only if the rule held.
+  function argumentsOf(outcome, intent) {
+    const args = JSON.parse(intent.arguments);
+    if (!outcome.shortening?.accepted) return args;
+    const reply = events.find(e => e.type === 'send_outcome' && e.intent === outcome.shortening.sends.at(-1));
+    const judged = judgeShortening(args.summary, reply?.response?.choices?.[0]?.message?.content);
+    check(outcome, 'shortening', { ...outcome.shortening, accepted: judged.accepted, final_chars: judged.length, dropped: judged.dropped });
+    return { ...args, summary: judged.text };
+  }
   try {
     sim = openSimulator({ world, clock: clock.now, journal: join(dir, 'replay.sim.jsonl') });
     const { backend } = sim;
@@ -35,7 +46,8 @@ export async function checkRecordedWorld(events, world, key) {
         if (event.ran) {
           const intent = events[event.intent];
           let envelope;
-          try { envelope = await TOOLSET.call(intent.tool, JSON.parse(intent.arguments), { clock, backend }); }
+          const args = argumentsOf(event, intent);
+          try { envelope = await TOOLSET.call(intent.tool, args, { clock, backend }); }
           catch (error) { check(event, 'harness_error', error.message); }
           if (envelope) {
             let callsLeft;

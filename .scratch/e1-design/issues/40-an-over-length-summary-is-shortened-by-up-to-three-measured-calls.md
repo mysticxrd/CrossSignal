@@ -10,12 +10,12 @@ counted call, no proposal attempt. The run view shows both texts. Loop and harne
 
 **Blocked by:** 39: A refused proposal lists every failing field
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A recorded over-length proposal runs through `runLoop` on a fetch stub with no paid send: accepted on try 1 and
+- [x] A recorded over-length proposal runs through `runLoop` on a fetch stub with no paid send: accepted on try 1 and
       on try 3; three failures end in one `proposal_retry` and the listing refusal; a reply adding a number is
       rejected.
-- [ ] Each shortener send is reserved and settled in the ledger, counts in the run's spend, and leaves the call count
+- [x] Each shortener send is reserved and settled in the ledger, counts in the run's spend, and leaves the call count
       unchanged.
-- [ ] The run log replays as `reproduced`.
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] The run log replays as `reproduced`.
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.

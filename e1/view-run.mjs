@@ -19,6 +19,15 @@ const shown = text => {
   try { const value = JSON.parse(text); return JSON.stringify(value) === text ? JSON.stringify(value, null, 1) : text; } catch { return text; }
 };
 
+// Ticket 40: a summary the harness shortened, with the agent's own text from the call's intent, or null.
+function shortenedOf(events, proposal) {
+  const s = proposal.summary_shortened;
+  if (!s) return null;
+  const intent = events.find(e => e.seq === proposal.intent);
+  return { tries: s.tries, original_chars: s.original_chars, final_chars: s.final_chars, dropped: s.dropped,
+    original: JSON.parse(intent.arguments).summary };
+}
+
 // Each turn: every send, with what the provider returned (reasoning, content) or, when no reply was logged, how many
 // attempts failed and the last status; the calls the loop logged for that turn, whether each ran, what it returned or
 // how the tool failed; and the harness's own notes to the model.
@@ -28,7 +37,8 @@ function turnsOf(events) {
   const turn = n => turns.get(n) ?? turns.set(n, { turn: n, replies: [], calls: [], notes: [] }).get(n);
   for (const e of events) {
     if (e.type === 'send_intent') {
-      const reply = { failed: true, attempts: 0, last_status: null };
+      // Ticket 40: a shortener's send is drawn in its turn with what it is, so its text is not read as the agent's.
+      const reply = { failed: true, attempts: 0, last_status: null, ...(e.purpose && { purpose: e.purpose }) };
       sends.set(e.seq, reply);
       turn(e.turn).replies.push(reply);
     } else if (e.type === 'send_attempt' && sends.has(e.intent)) {
@@ -84,6 +94,7 @@ export function runView(events, { results = null } = {}) {
     turns: turnsOf(events),
     proposal: proposal && { forced: Boolean(proposal.forced), cause: causeText(proposal.arguments.cause),
       summary: proposal.arguments.summary, cause_note: proposal.arguments.cause_note ?? null,
+      shortened: shortenedOf(events, proposal),
       effects: proposal.arguments.effects.map(e => END[e.type]?.(e) ?? e.type.replaceAll('_', ' ')),
       evidence_ids: proposal.arguments.evidence_ids ?? [], asks: (proposal.arguments.asks ?? []).map(a => ({ order_id: a.order_id, reason: a.reason })) },
     priced: priced && { kind_of_action: priced.kind_of_action, orders: priced.orders, recoverable_paise: priced.recoverable_paise,
