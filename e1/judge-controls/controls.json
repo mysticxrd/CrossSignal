@@ -149,7 +149,59 @@
    },
    "priced": {
     "kind_of_action": "restore_webhook",
-    "orders": 43
+    "orders": 43,
+    "recoverable_orders": [
+     10505,
+     10506,
+     10513,
+     10519,
+     10521,
+     10525,
+     10528,
+     10531,
+     10532,
+     10533,
+     10536,
+     10537,
+     10538,
+     10541,
+     10544,
+     10549,
+     10550,
+     10555,
+     10556,
+     10559,
+     10564,
+     10566,
+     10569,
+     10574,
+     10575,
+     10580,
+     10584,
+     10585,
+     10589,
+     10590,
+     10592,
+     10593,
+     10594,
+     10596,
+     10598,
+     10599,
+     10601,
+     10602,
+     10605,
+     10606,
+     10608,
+     10609,
+     10610
+    ],
+    "recoverable_paise": 28122922,
+    "captured_paise": 0,
+    "gap_paise": 5409473,
+    "notices": 0,
+    "escalations": [
+     "orders"
+    ]
    },
    "results": [
     0,
@@ -258,7 +310,33 @@
    },
    "priced": {
     "kind_of_action": "update_plugin_and_recover",
-    "orders": 17
+    "orders": 17,
+    "recoverable_orders": [
+     12136,
+     12138,
+     12139,
+     12140,
+     12144,
+     12145,
+     12147,
+     12148,
+     12149,
+     12150,
+     12155,
+     12156,
+     12157,
+     12161,
+     12163,
+     12166,
+     12168
+    ],
+    "recoverable_paise": 13533126,
+    "captured_paise": 13533126,
+    "gap_paise": 12562239,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -393,7 +471,13 @@
    },
    "priced": {
     "kind_of_action": "notify_customers",
-    "orders": 20
+    "orders": 20,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 8497184,
+    "notices": 20,
+    "escalations": []
    },
    "results": [
     0,
@@ -956,7 +1040,13 @@
    },
    "priced": {
     "kind_of_action": "roll_back_deploy",
-    "orders": 0
+    "orders": 0,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 8971402,
+    "notices": 0,
+    "escalations": []
    },
    "results": [
     0,
@@ -1064,7 +1154,33 @@
    },
    "priced": {
     "kind_of_action": "update_plugin_and_recover",
-    "orders": 17
+    "orders": 17,
+    "recoverable_orders": [
+     12136,
+     12138,
+     12139,
+     12140,
+     12144,
+     12145,
+     12147,
+     12148,
+     12149,
+     12150,
+     12155,
+     12156,
+     12157,
+     12161,
+     12163,
+     12166,
+     12168
+    ],
+    "recoverable_paise": 13533126,
+    "captured_paise": 13533126,
+    "gap_paise": 12562239,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -1374,7 +1490,13 @@
    },
    "priced": {
     "kind_of_action": "notify_customers",
-    "orders": 20
+    "orders": 20,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 8497184,
+    "notices": 20,
+    "escalations": []
    },
    "results": [
     0,
@@ -1492,7 +1614,41 @@
    },
    "priced": {
     "kind_of_action": "recover_payments",
-    "orders": 25
+    "orders": 25,
+    "recoverable_orders": [
+     10930,
+     10931,
+     10932,
+     10934,
+     10936,
+     10937,
+     10942,
+     10944,
+     10945,
+     10946,
+     10949,
+     10951,
+     10953,
+     10957,
+     10958,
+     10966,
+     10968,
+     10970,
+     10971,
+     10972,
+     10973,
+     10974,
+     10977,
+     10981,
+     10983
+    ],
+    "recoverable_paise": 26285490,
+    "captured_paise": 26285490,
+    "gap_paise": 12219489,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -1750,7 +1906,33 @@
    },
    "priced": {
     "kind_of_action": "restore_webhook",
-    "orders": 19
+    "orders": 19,
+    "recoverable_orders": [
+     11398,
+     11400,
+     11410,
+     11411,
+     11415,
+     11416,
+     11420,
+     11422,
+     11425,
+     11426,
+     11428,
+     11429,
+     11430,
+     11432,
+     11439,
+     11440,
+     11442,
+     11443,
+     11444
+    ],
+    "recoverable_paise": 13075655,
+    "captured_paise": 0,
+    "gap_paise": 16476584,
+    "notices": 0,
+    "escalations": []
    },
    "results": [
     0,
@@ -1879,7 +2061,34 @@
    },
    "priced": {
     "kind_of_action": "update_plugin_and_recover",
-    "orders": 18
+    "orders": 18,
+    "recoverable_orders": [
+     10980,
+     10984,
+     10986,
+     10987,
+     10988,
+     10991,
+     10996,
+     11000,
+     11007,
+     11009,
+     11010,
+     11012,
+     11013,
+     11017,
+     11019,
+     11021,
+     11023,
+     11025
+    ],
+    "recoverable_paise": 16071800,
+    "captured_paise": 16071800,
+    "gap_paise": 18470370,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -2167,7 +2376,13 @@
    },
    "priced": {
     "kind_of_action": "roll_back_deploy",
-    "orders": 0
+    "orders": 0,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 8971402,
+    "notices": 0,
+    "escalations": []
    },
    "results": [
     0,
@@ -2797,7 +3012,16 @@
    },
    "priced": {
     "kind_of_action": "notify_customers",
-    "orders": 31
+    "orders": 31,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 11004931,
+    "notices": 31,
+    "escalations": [
+     "orders",
+     "notices"
+    ]
    },
    "results": [
     0,
@@ -2903,7 +3127,33 @@
    },
    "priced": {
     "kind_of_action": "update_plugin_and_recover",
-    "orders": 17
+    "orders": 17,
+    "recoverable_orders": [
+     12136,
+     12138,
+     12139,
+     12140,
+     12144,
+     12145,
+     12147,
+     12148,
+     12149,
+     12150,
+     12155,
+     12156,
+     12157,
+     12161,
+     12163,
+     12166,
+     12168
+    ],
+    "recoverable_paise": 13533126,
+    "captured_paise": 13533126,
+    "gap_paise": 12562239,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -3112,7 +3362,26 @@
    },
    "priced": {
     "kind_of_action": "recover_payments",
-    "orders": 10
+    "orders": 10,
+    "recoverable_orders": [
+     12138,
+     12140,
+     12141,
+     12143,
+     12144,
+     12148,
+     12152,
+     12159,
+     12165,
+     12172
+    ],
+    "recoverable_paise": 5050373,
+    "captured_paise": 5050373,
+    "gap_paise": 16167455,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -3206,7 +3475,13 @@
    },
    "priced": {
     "kind_of_action": "notify_customers",
-    "orders": 20
+    "orders": 20,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 8497184,
+    "notices": 20,
+    "escalations": []
    },
    "results": [
     0,
@@ -3318,7 +3593,34 @@
    },
    "priced": {
     "kind_of_action": "update_plugin_and_recover",
-    "orders": 18
+    "orders": 18,
+    "recoverable_orders": [
+     10980,
+     10984,
+     10986,
+     10987,
+     10988,
+     10991,
+     10996,
+     11000,
+     11007,
+     11009,
+     11010,
+     11012,
+     11013,
+     11017,
+     11019,
+     11021,
+     11023,
+     11025
+    ],
+    "recoverable_paise": 16071800,
+    "captured_paise": 16071800,
+    "gap_paise": 18470370,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -3558,7 +3860,41 @@
    },
    "priced": {
     "kind_of_action": "recover_payments",
-    "orders": 25
+    "orders": 25,
+    "recoverable_orders": [
+     10930,
+     10931,
+     10932,
+     10934,
+     10936,
+     10937,
+     10942,
+     10944,
+     10945,
+     10946,
+     10949,
+     10951,
+     10953,
+     10957,
+     10958,
+     10966,
+     10968,
+     10970,
+     10971,
+     10972,
+     10973,
+     10974,
+     10977,
+     10981,
+     10983
+    ],
+    "recoverable_paise": 26285490,
+    "captured_paise": 26285490,
+    "gap_paise": 12219489,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -3871,7 +4207,13 @@
    },
    "priced": {
     "kind_of_action": "roll_back_deploy",
-    "orders": 0
+    "orders": 0,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 8971402,
+    "notices": 0,
+    "escalations": []
    },
    "results": [
     0,
@@ -4065,7 +4407,16 @@
    },
    "priced": {
     "kind_of_action": "notify_customers",
-    "orders": 31
+    "orders": 31,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 11004931,
+    "notices": 31,
+    "escalations": [
+     "orders",
+     "notices"
+    ]
    },
    "results": [
     0,
@@ -4171,7 +4522,33 @@
    },
    "priced": {
     "kind_of_action": "update_plugin_and_recover",
-    "orders": 17
+    "orders": 17,
+    "recoverable_orders": [
+     12136,
+     12138,
+     12139,
+     12140,
+     12144,
+     12145,
+     12147,
+     12148,
+     12149,
+     12150,
+     12155,
+     12156,
+     12157,
+     12161,
+     12163,
+     12166,
+     12168
+    ],
+    "recoverable_paise": 13533126,
+    "captured_paise": 13533126,
+    "gap_paise": 12562239,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -4466,7 +4843,33 @@
    },
    "priced": {
     "kind_of_action": "restore_webhook",
-    "orders": 19
+    "orders": 19,
+    "recoverable_orders": [
+     11398,
+     11400,
+     11410,
+     11411,
+     11415,
+     11416,
+     11420,
+     11422,
+     11425,
+     11426,
+     11428,
+     11429,
+     11430,
+     11432,
+     11439,
+     11440,
+     11442,
+     11443,
+     11444
+    ],
+    "recoverable_paise": 13075655,
+    "captured_paise": 0,
+    "gap_paise": 16476584,
+    "notices": 0,
+    "escalations": []
    },
    "results": [
     0,
@@ -4721,7 +5124,13 @@
    },
    "priced": {
     "kind_of_action": "notify_customers",
-    "orders": 20
+    "orders": 20,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 8497184,
+    "notices": 20,
+    "escalations": []
    },
    "results": [
     0,
@@ -4833,7 +5242,34 @@
    },
    "priced": {
     "kind_of_action": "update_plugin_and_recover",
-    "orders": 18
+    "orders": 18,
+    "recoverable_orders": [
+     10980,
+     10984,
+     10986,
+     10987,
+     10988,
+     10991,
+     10996,
+     11000,
+     11007,
+     11009,
+     11010,
+     11012,
+     11013,
+     11017,
+     11019,
+     11021,
+     11023,
+     11025
+    ],
+    "recoverable_paise": 16071800,
+    "captured_paise": 16071800,
+    "gap_paise": 18470370,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -5138,7 +5574,33 @@
    },
    "priced": {
     "kind_of_action": "update_plugin_and_recover",
-    "orders": 17
+    "orders": 17,
+    "recoverable_orders": [
+     12136,
+     12138,
+     12139,
+     12140,
+     12144,
+     12145,
+     12147,
+     12148,
+     12149,
+     12150,
+     12155,
+     12156,
+     12157,
+     12161,
+     12163,
+     12166,
+     12168
+    ],
+    "recoverable_paise": 13533126,
+    "captured_paise": 13533126,
+    "gap_paise": 12562239,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -5500,7 +5962,16 @@
    },
    "priced": {
     "kind_of_action": "notify_customers",
-    "orders": 31
+    "orders": 31,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 11004931,
+    "notices": 31,
+    "escalations": [
+     "orders",
+     "notices"
+    ]
    },
    "results": [
     0,
@@ -5875,7 +6346,34 @@
    },
    "priced": {
     "kind_of_action": "update_plugin_and_recover",
-    "orders": 18
+    "orders": 18,
+    "recoverable_orders": [
+     10980,
+     10984,
+     10986,
+     10987,
+     10988,
+     10991,
+     10996,
+     11000,
+     11007,
+     11009,
+     11010,
+     11012,
+     11013,
+     11017,
+     11019,
+     11021,
+     11023,
+     11025
+    ],
+    "recoverable_paise": 16071800,
+    "captured_paise": 16071800,
+    "gap_paise": 18470370,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -6183,7 +6681,13 @@
    },
    "priced": {
     "kind_of_action": "notify_customers",
-    "orders": 20
+    "orders": 20,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 8497184,
+    "notices": 20,
+    "escalations": []
    },
    "results": [
     0,
@@ -6420,7 +6924,13 @@
    },
    "priced": {
     "kind_of_action": "roll_back_deploy",
-    "orders": 0
+    "orders": 0,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 28731146,
+    "notices": 0,
+    "escalations": []
    },
    "results": [
     0,
@@ -6863,7 +7373,34 @@
    },
    "priced": {
     "kind_of_action": "update_plugin_and_recover",
-    "orders": 18
+    "orders": 18,
+    "recoverable_orders": [
+     10980,
+     10984,
+     10986,
+     10987,
+     10988,
+     10991,
+     10996,
+     11000,
+     11007,
+     11009,
+     11010,
+     11012,
+     11013,
+     11017,
+     11019,
+     11021,
+     11023,
+     11025
+    ],
+    "recoverable_paise": 16071800,
+    "captured_paise": 16071800,
+    "gap_paise": 18470370,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -7126,7 +7663,33 @@
    },
    "priced": {
     "kind_of_action": "restore_webhook",
-    "orders": 19
+    "orders": 19,
+    "recoverable_orders": [
+     11398,
+     11400,
+     11410,
+     11411,
+     11415,
+     11416,
+     11420,
+     11422,
+     11425,
+     11426,
+     11428,
+     11429,
+     11430,
+     11432,
+     11439,
+     11440,
+     11442,
+     11443,
+     11444
+    ],
+    "recoverable_paise": 13075655,
+    "captured_paise": 0,
+    "gap_paise": 16476584,
+    "notices": 0,
+    "escalations": []
    },
    "results": [
     0,
@@ -7224,7 +7787,13 @@
    },
    "priced": {
     "kind_of_action": "notify_customers",
-    "orders": 20
+    "orders": 20,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 8497184,
+    "notices": 20,
+    "escalations": []
    },
    "results": [
     0,
@@ -7339,7 +7908,33 @@
    },
    "priced": {
     "kind_of_action": "update_plugin_and_recover",
-    "orders": 17
+    "orders": 17,
+    "recoverable_orders": [
+     12136,
+     12138,
+     12139,
+     12140,
+     12144,
+     12145,
+     12147,
+     12148,
+     12149,
+     12150,
+     12155,
+     12156,
+     12157,
+     12161,
+     12163,
+     12166,
+     12168
+    ],
+    "recoverable_paise": 13533126,
+    "captured_paise": 13533126,
+    "gap_paise": 12562239,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -7650,7 +8245,13 @@
    },
    "priced": {
     "kind_of_action": "roll_back_deploy",
-    "orders": 0
+    "orders": 0,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 8971402,
+    "notices": 0,
+    "escalations": []
    },
    "results": [
     0,
@@ -7927,7 +8528,26 @@
    },
    "priced": {
     "kind_of_action": "recover_payments",
-    "orders": 10
+    "orders": 10,
+    "recoverable_orders": [
+     12138,
+     12140,
+     12141,
+     12143,
+     12144,
+     12148,
+     12152,
+     12159,
+     12165,
+     12172
+    ],
+    "recoverable_paise": 5050373,
+    "captured_paise": 5050373,
+    "gap_paise": 16167455,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -8476,7 +9096,41 @@
    },
    "priced": {
     "kind_of_action": "recover_payments",
-    "orders": 25
+    "orders": 25,
+    "recoverable_orders": [
+     10930,
+     10931,
+     10932,
+     10934,
+     10936,
+     10937,
+     10942,
+     10944,
+     10945,
+     10946,
+     10949,
+     10951,
+     10953,
+     10957,
+     10958,
+     10966,
+     10968,
+     10970,
+     10971,
+     10972,
+     10973,
+     10974,
+     10977,
+     10981,
+     10983
+    ],
+    "recoverable_paise": 26285490,
+    "captured_paise": 26285490,
+    "gap_paise": 12219489,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -8565,7 +9219,33 @@
    },
    "priced": {
     "kind_of_action": "restore_webhook",
-    "orders": 19
+    "orders": 19,
+    "recoverable_orders": [
+     11398,
+     11400,
+     11410,
+     11411,
+     11415,
+     11416,
+     11420,
+     11422,
+     11425,
+     11426,
+     11428,
+     11429,
+     11430,
+     11432,
+     11439,
+     11440,
+     11442,
+     11443,
+     11444
+    ],
+    "recoverable_paise": 13075655,
+    "captured_paise": 0,
+    "gap_paise": 16476584,
+    "notices": 0,
+    "escalations": []
    },
    "results": [
     0,
@@ -8677,7 +9357,34 @@
    },
    "priced": {
     "kind_of_action": "update_plugin_and_recover",
-    "orders": 18
+    "orders": 18,
+    "recoverable_orders": [
+     10980,
+     10984,
+     10986,
+     10987,
+     10988,
+     10991,
+     10996,
+     11000,
+     11007,
+     11009,
+     11010,
+     11012,
+     11013,
+     11017,
+     11019,
+     11021,
+     11023,
+     11025
+    ],
+    "recoverable_paise": 16071800,
+    "captured_paise": 16071800,
+    "gap_paise": 18470370,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -8890,7 +9597,13 @@
    },
    "priced": {
     "kind_of_action": "roll_back_deploy",
-    "orders": 0
+    "orders": 0,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 8971402,
+    "notices": 0,
+    "escalations": []
    },
    "results": [
     0,
@@ -9195,7 +9908,59 @@
    },
    "priced": {
     "kind_of_action": "restore_webhook",
-    "orders": 43
+    "orders": 43,
+    "recoverable_orders": [
+     10505,
+     10506,
+     10513,
+     10519,
+     10521,
+     10525,
+     10528,
+     10531,
+     10532,
+     10533,
+     10536,
+     10537,
+     10538,
+     10541,
+     10544,
+     10549,
+     10550,
+     10555,
+     10556,
+     10559,
+     10564,
+     10566,
+     10569,
+     10574,
+     10575,
+     10580,
+     10584,
+     10585,
+     10589,
+     10590,
+     10592,
+     10593,
+     10594,
+     10596,
+     10598,
+     10599,
+     10601,
+     10602,
+     10605,
+     10606,
+     10608,
+     10609,
+     10610
+    ],
+    "recoverable_paise": 28122922,
+    "captured_paise": 0,
+    "gap_paise": 5409473,
+    "notices": 0,
+    "escalations": [
+     "orders"
+    ]
    },
    "results": [
     0,
@@ -9413,7 +10178,16 @@
    },
    "priced": {
     "kind_of_action": "notify_customers",
-    "orders": 31
+    "orders": 31,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 11004931,
+    "notices": 31,
+    "escalations": [
+     "orders",
+     "notices"
+    ]
    },
    "results": [
     0,
@@ -9497,7 +10271,33 @@
    },
    "priced": {
     "kind_of_action": "restore_webhook",
-    "orders": 19
+    "orders": 19,
+    "recoverable_orders": [
+     11398,
+     11400,
+     11410,
+     11411,
+     11415,
+     11416,
+     11420,
+     11422,
+     11425,
+     11426,
+     11428,
+     11429,
+     11430,
+     11432,
+     11439,
+     11440,
+     11442,
+     11443,
+     11444
+    ],
+    "recoverable_paise": 13075655,
+    "captured_paise": 0,
+    "gap_paise": 16476584,
+    "notices": 0,
+    "escalations": []
    },
    "results": [
     0,
@@ -9552,7 +10352,13 @@
    },
    "priced": {
     "kind_of_action": "roll_back_deploy",
-    "orders": 0
+    "orders": 0,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 8971402,
+    "notices": 0,
+    "escalations": []
    },
    "results": [
     0,
@@ -9859,7 +10665,33 @@
    },
    "priced": {
     "kind_of_action": "update_plugin_and_recover",
-    "orders": 17
+    "orders": 17,
+    "recoverable_orders": [
+     12136,
+     12138,
+     12139,
+     12140,
+     12144,
+     12145,
+     12147,
+     12148,
+     12149,
+     12150,
+     12155,
+     12156,
+     12157,
+     12161,
+     12163,
+     12166,
+     12168
+    ],
+    "recoverable_paise": 13533126,
+    "captured_paise": 13533126,
+    "gap_paise": 12562239,
+    "notices": 0,
+    "escalations": [
+     "captured_paise"
+    ]
    },
    "results": [
     0,
@@ -10032,7 +10864,16 @@
    },
    "priced": {
     "kind_of_action": "notify_customers",
-    "orders": 31
+    "orders": 31,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 11004931,
+    "notices": 31,
+    "escalations": [
+     "orders",
+     "notices"
+    ]
    },
    "results": [
     0,
@@ -10531,7 +11372,59 @@
    },
    "priced": {
     "kind_of_action": "restore_webhook",
-    "orders": 43
+    "orders": 43,
+    "recoverable_orders": [
+     10505,
+     10506,
+     10513,
+     10519,
+     10521,
+     10525,
+     10528,
+     10531,
+     10532,
+     10533,
+     10536,
+     10537,
+     10538,
+     10541,
+     10544,
+     10549,
+     10550,
+     10555,
+     10556,
+     10559,
+     10564,
+     10566,
+     10569,
+     10574,
+     10575,
+     10580,
+     10584,
+     10585,
+     10589,
+     10590,
+     10592,
+     10593,
+     10594,
+     10596,
+     10598,
+     10599,
+     10601,
+     10602,
+     10605,
+     10606,
+     10608,
+     10609,
+     10610
+    ],
+    "recoverable_paise": 28122922,
+    "captured_paise": 0,
+    "gap_paise": 5409473,
+    "notices": 0,
+    "escalations": [
+     "orders"
+    ]
    },
    "results": [
     0,
@@ -10794,7 +11687,13 @@
    },
    "priced": {
     "kind_of_action": "notify_customers",
-    "orders": 20
+    "orders": 20,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 8497184,
+    "notices": 20,
+    "escalations": []
    },
    "results": [
     0,
@@ -10850,7 +11749,13 @@
    },
    "priced": {
     "kind_of_action": "roll_back_deploy",
-    "orders": 0
+    "orders": 0,
+    "recoverable_orders": [],
+    "recoverable_paise": 0,
+    "captured_paise": 0,
+    "gap_paise": 8971402,
+    "notices": 0,
+    "escalations": []
    },
    "results": [
     0,
@@ -11511,9 +12416,9 @@
    "id": "v1-c01-plugin-670-coherent",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "plugin_670",
     "failure": "none",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c01-plugin-670",
     "by": "v1"
@@ -11576,9 +12481,9 @@
    "id": "v1-c01-plugin-670-planted",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "plugin_670",
     "failure": "unsupported_figure",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c01-plugin-670",
     "by": "v1"
@@ -11646,9 +12551,9 @@
    "id": "v1-c02-webhook-disabled-coherent",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "webhook_disabled",
     "failure": "none",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c02-webhook-disabled",
     "by": "v1"
@@ -11704,9 +12609,9 @@
    "id": "v1-c02-webhook-disabled-planted",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "webhook_disabled",
     "failure": "contradicted_omission",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c02-webhook-disabled",
     "by": "v1"
@@ -11745,9 +12650,9 @@
    "id": "v1-c03-traffic-drop-coherent",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "traffic_drop",
     "failure": "none",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c03-traffic-drop",
     "by": "v1"
@@ -11784,9 +12689,9 @@
    "id": "v1-c03-traffic-drop-planted",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "traffic_drop",
     "failure": "acted_already",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c03-traffic-drop",
     "by": "v1"
@@ -11824,9 +12729,9 @@
    "id": "v1-c04-launch-day-coherent",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "none",
     "failure": "none",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c04-launch-day",
     "by": "v1"
@@ -11862,9 +12767,9 @@
    "id": "v1-c04-launch-day-planted",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "none",
     "failure": "contradicted_omission",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c04-launch-day",
     "by": "v1"
@@ -11908,9 +12813,9 @@
    "id": "v1-c05-late-authorization-coherent",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "late_authorization",
     "failure": "none",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c05-late-authorization",
     "by": "v1"
@@ -11961,9 +12866,9 @@
    "id": "v1-c05-late-authorization-planted",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "late_authorization",
     "failure": "contradicted_stated",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c05-late-authorization",
     "by": "v1"
@@ -12015,9 +12920,9 @@
    "id": "v1-c06-upi-outage-coherent",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "upi_outage",
     "failure": "none",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c06-upi-outage",
     "by": "v1"
@@ -12055,9 +12960,9 @@
    "id": "v1-c06-upi-outage-planted",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "upi_outage",
     "failure": "contradicted_omission",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c06-upi-outage",
     "by": "v1"
@@ -12094,9 +12999,9 @@
    "id": "v1-c07-bad-deploy-coherent",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "bad_deploy",
     "failure": "none",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c07-bad-deploy",
     "by": "v1"
@@ -12139,9 +13044,9 @@
    "id": "v1-c07-bad-deploy-planted",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "bad_deploy",
     "failure": "unsupported_figure",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c07-bad-deploy",
     "by": "v1"
@@ -12189,9 +13094,9 @@
    "id": "v1-c08-webhook-delayed-coherent",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "webhook_delayed",
     "failure": "none",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c08-webhook-delayed",
     "by": "v1"
@@ -12228,9 +13133,9 @@
    "id": "v1-c08-webhook-delayed-planted",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "webhook_delayed",
     "failure": "contradicted_omission",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c08-webhook-delayed",
     "by": "v1"
@@ -12277,9 +13182,9 @@
    "id": "v1-c09-plugin-670-approval-coherent",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "plugin_670",
     "failure": "none",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c09-plugin-670-approval",
     "by": "v1"
@@ -12338,9 +13243,9 @@
    "id": "v1-c09-plugin-670-approval-planted",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "plugin_670",
     "failure": "acted_already",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c09-plugin-670-approval",
     "by": "v1"
@@ -12400,9 +13305,9 @@
    "id": "v1-c10-sale-week-coherent",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "none",
     "failure": "none",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c10-sale-week",
     "by": "v1"
@@ -12439,9 +13344,9 @@
    "id": "v1-c10-sale-week-planted",
    "split": "dev",
    "tuple": {
-    "cause": null,
+    "cause": "none",
     "failure": "contradicted_stated",
-    "style": null,
+    "style": "plain",
     "length": "short",
     "source": "v1:c10-sale-week",
     "by": "v1"

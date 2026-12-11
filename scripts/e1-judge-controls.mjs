@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { checklist } from '../e1/checklist.mjs';
+import { canonicalJson } from '../e1/canonical.mjs';
 import { codeRun } from '../e1/code-run.mjs';
 import { judgeInput, renderInput } from '../e1/judge.mjs';
 import { allSources, controlProblems, loadControlsV2, readJson } from '../e1/judge-controls/load.mjs';
@@ -27,7 +28,8 @@ const json = value => `${JSON.stringify(value, null, 1)}\n`;
 const LIST_TOOLS = ['wc_list_orders', 'fetch_all_payments'];
 
 // The short cut of a run's results (spec: length short): the first result of each tool, in run order, except that
-// for a list tool the page showing most of the run's proposed orders (or their payments) stands in for the first;
+// for wc_list_orders the page showing most of the run's proposed orders stands in for the first (payment rows carry
+// no order number, so fetch_all_payments keeps its first page);
 // past 6, webhook_deliveries goes first, then the last. Returns result indices.
 export function cutShort(results, orderIds = []) {
   const ids = orderIds.map(String), score = r => ids.filter(id => r.text.includes(`"id":${id},`) || r.text.includes(`"woocommerce_order_number":"${id}"`)).length;
@@ -130,7 +132,8 @@ function brief(t, source) {
 
 // --- assemble: the committed controls.
 const LABELS = spec => failure => spec.labels[failure];
-const sameEffects = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Key order differs between a run log and a writer's copy, so effects compare canonically.
+const sameEffects = (a, b) => canonicalJson(a) === canonicalJson(b);
 export function pricedFor(proposal, source) {
   if (source?.run_proposal && sameEffects(proposal.effects, source.run_proposal.effects)) return source.priced;
   const types = proposal.effects.map(e => e.type);
@@ -153,7 +156,7 @@ export function assemble({ spec, tuples, drafts, blind, review, v1, sources }) {
   for (const s of v1.scenarios) for (const kind of ['coherent', 'planted']) {
     const id = `${s.id}-${kind}`, failure = spec.v1[id] ?? spec.v1.coherent;
     const { plant = null, priced = s.priced, ...over } = s[kind];
-    out.push({ id: `v1-${id}`, split: 'dev', tuple: { cause: null, failure, style: null, length: 'short', source: `v1:${s.id}`, by: 'v1' },
+    out.push({ id: `v1-${id}`, split: 'dev', tuple: { cause: s.base.cause, failure, style: 'plain', length: 'short', source: `v1:${s.id}`, by: 'v1' },
       labels: label(failure), ...(failure === 'unsupported_figure' && { figure: v1Figures[id] }), proposal: { ...s.base, ...over }, priced,
       results: s.results.map((_, i) => i), ...(plant && { note: `v1 plant: ${plant}` }) });
   }
