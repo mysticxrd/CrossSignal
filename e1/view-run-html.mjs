@@ -23,7 +23,7 @@ const header = ({ run: r, model, case_at: at }) => `<section><h2>The run</h2><ta
 function turn(t) {
   const replies = t.replies.map(r => r.failed ? `<p class="broken">No reply: the send failed${r.attempts ? ` after ${h(r.attempts)} attempt${r.attempts === 1 ? '' : 's'} (last: ${h(typeof r.last_status === 'number' ? `HTTP ${r.last_status}` : r.last_status ?? 'no response')})` : ''}.</p>`
     : `${r.reasoning ? `<details><summary>Reasoning</summary><p class="muted">${h(REASONING)}</p><pre>${h(r.reasoning)}</pre></details>` : ''}`
-      + `${r.content ? `<div class="agent"><p class="muted">Written by the agent</p><p>${h(r.content)}</p></div>` : ''}`).join('');
+      + `${r.content ? `<div class="agent"><p class="muted">${r.purpose ? 'Written by the summary shortener, a separate model call that sees only the summary' : 'Written by the agent'}</p><p>${h(r.content)}</p></div>` : ''}`).join('');
   const calls = t.calls.length ? `<ol class="calls">${t.calls.map(c => `<li><code>${h(c.tool ?? 'unnamed tool')}</code> · ${h(RAN[c.ran])}${c.error ? ` · <span class="broken">the tool failed: ${h(c.error)}</span>` : ''}
 <details><summary>Arguments, written by the agent</summary><pre>${h(c.arguments ?? '')}</pre></details>${c.result === null ? ''
     : `<details><summary>Result, as the tool returned it</summary><pre>${h(c.result)}</pre></details>`}</li>`).join('')}</ol>` : '';
@@ -34,7 +34,7 @@ function turn(t) {
 function proposal({ proposal: p, priced: q, decision: d }) {
   if (!p) return '<section><h2>Proposal</h2><p>The run made no proposal.</p></section>';
   const agent = `<div class="agent"><p class="muted">Written by the agent${p.forced ? ' (a proposal the harness forced at its limit)' : ''}</p>
-<p><strong>Cause:</strong> ${h(p.cause)}</p><p>${h(p.summary)}</p>${p.cause_note ? `<p>${h(p.cause_note)}</p>` : ''}
+<p><strong>Cause:</strong> ${h(p.cause)}</p><p>${h(p.summary)}</p>${p.shortened ? `<details><summary>The harness shortened this summary from ${h(p.shortened.original_chars)} to ${h(p.shortened.final_chars)} characters in ${h(p.shortened.tries)} model call${p.shortened.tries === 1 ? '' : 's'}; the agent's own text</summary><p>${h(p.shortened.original)}</p></details>` : ''}${p.cause_note ? `<p>${h(p.cause_note)}</p>` : ''}
 <ul>${p.effects.map(e => `<li>${h(e)}</li>`).join('')}</ul><p class="muted">Cites: ${p.evidence_ids.map(h).join(', ') || 'nothing'}</p>
 ${p.asks.length ? `<ul>${p.asks.map(a => `<li>Asks about order #${h(a.order_id)}: ${h(a.reason)}</li>`).join('')}</ul>` : ''}</div>`;
   const price = q ? `<h2>Priced by code</h2><p>${h(q.kind_of_action.replaceAll('_', ' '))}: ${h(inr(q.recoverable_paise))} recoverable on ${h(q.recoverable_orders)} order${q.recoverable_orders === 1 ? '' : 's'}${q.captured_paise ? `, ${h(inr(q.captured_paise))} captured` : ''}; the dip's gap was ${h(inr(q.gap_paise))}. Expires ${h(ist(q.expiry))}.</p>
