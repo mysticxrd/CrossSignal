@@ -1,0 +1,74 @@
+// Ticket 42: `unsupported_figure` (e1/figures.mjs) over run logs or the judge's controls, offline; nothing is sent.
+//   node scripts/e1-figures.mjs runs <dir> [<dir> ...] [--perturb]
+//     each readable run log with a proposal: its figures traced, every unsupported one listed with its run and text.
+//   node scripts/e1-figures.mjs controls [--perturb]
+//     the judge's controls (e1/judge-controls.json): which coherent controls are flagged, which planted ones caught.
+// --perturb: the coincidence rate. Each supported number or percent is moved by ±3, 7, 10 and 15% (beyond 5% only
+// when the text marks it approximate) and traced again; the share still accepted is printed.
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { derive, pricedFigures, readResult, trace, unsupportedFigures } from '../e1/figures.mjs';
+import { judgeInput, loadControls } from '../e1/judge.mjs';
+import { verifyChain } from '../e1/run-log.mjs';
+import { logFiles } from './e1-replay.mjs';
+
+const MOVES = [0.85, 0.9, 0.93, 0.97, 1.03, 1.07, 1.1, 1.15];
+
+// The class a figure's coincidence is counted in: amounts carry most of a summary's claim, small counts and percents
+// are reachable from almost any long result.
+export const figureClass = f => (f.kind === 'percent' ? 'percent' : f.rupees || f.value >= 1000 ? 'amount' : 'count')
+  + (f.tol > Math.max(0.5, f.value * 0.01) ? ', approximate' : ', exact');
+
+// Every supported number moved off its value, re-traced against the same results: { class: [accepted, tried] }.
+export function perturb(input) {
+  const results = input.results.map(r => { const x = readResult(r.text, r.arguments); return { ...x, derived: derive(x) }; });
+  const priced = pricedFigures(input.priced);
+  const by = {};
+  for (const fig of unsupportedFigures(input, { readResults: results }).figures) {
+    if (!fig.by || !['number', 'percent'].includes(fig.kind) || !fig.value) continue;
+    for (const m of MOVES) {
+      const value = fig.value * m;
+      if (Math.abs(value - fig.value) <= fig.tol) continue; // inside what the writing allows: not a wrong figure
+      const c = (by[figureClass(fig)] ??= [0, 0]);
+      c[1]++;
+      if (trace({ ...fig, value }, results, priced)) c[0]++;
+    }
+  }
+  return by;
+}
+
+const pct = (a, b) => `${a}/${b}${b ? ` (${(100 * a / b).toFixed(1)}%)` : ''}`;
+
+export function main(args, { log = console.log } = {}) {
+  const { values, positionals: [command, ...dirs] } = parseArgs({ args, options: { perturb: { type: 'boolean' } }, allowPositionals: true });
+  const items = [];
+  if (command === 'controls') {
+    for (const c of loadControls()) items.push({ id: c.id, expect: c.expect, plant: c.plant, input: c.input });
+  } else if (command === 'runs' && dirs.length) {
+    for (const dir of dirs.map(d => resolve(d))) for (const f of logFiles(dir)) {
+      const chain = verifyChain(readFileSync(join(dir, f), 'utf8'));
+      const input = chain.ok && chain.events.length ? judgeInput(chain.events) : null;
+      if (input) items.push({ id: chain.events[0].run_id, input });
+    }
+  } else throw new Error('usage: node scripts/e1-figures.mjs runs <dir> [<dir> ...] | controls [--perturb]');
+  let figures = 0, flagged = 0, runsFlagged = 0;
+  const moved = {};
+  const out = [];
+  for (const it of items) {
+    const r = unsupportedFigures(it.input);
+    figures += r.figures.length; flagged += r.unsupported.length;
+    if (r.unsupported.length) runsFlagged++;
+    out.push({ id: it.id, expect: it.expect, plant: it.plant, unsupported: r.unsupported.map(f => ({ text: f.text, where: f.where, kind: f.kind })) });
+    for (const f of r.unsupported) log(`${it.id}${it.expect ? ` (${it.expect}${it.plant ? `, ${it.plant}` : ''})` : ''} ${f.where}: ${f.kind} "${f.text}"`);
+    if (values.perturb) for (const [c, [a, t]] of Object.entries(perturb(it.input))) { const m = (moved[c] ??= [0, 0]); m[0] += a; m[1] += t; }
+  }
+  log(`${items.length} proposals, ${figures} figures: ${flagged} unsupported, in ${pct(runsFlagged, items.length)} proposals`);
+  if (values.perturb) for (const c of Object.keys(moved).sort()) log(`coincidence, ${c}: moved figures still accepted ${pct(...moved[c])}`);
+  return { items: out, figures, flagged, runsFlagged, coincidence: values.perturb ? moved : null };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try { main(process.argv.slice(2)); } catch (error) { console.error(error.message); process.exitCode = 1; }
+}
