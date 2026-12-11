@@ -1,6 +1,8 @@
-// Ticket 23: the judge reads the run log alone (never the key), logs and caches every call, reserves under a `judge:`
-// id and leaves a run not judged when the ceiling refuses; the controls score against the 9/10 bar, and agreement
-// with the owner's labels shows TPR and TNR with counts and every disagreement by run id. Stub provider only.
+// Ticket 23, v2 (ticket 44): two narrow judges read the run log alone (never the key), each its own call after the
+// guidelines and the run, critique first; every call is logged and cached by (input hash, judge version, repeat),
+// reserves under a `judge:jv2-` id and stops at the ceiling or the task cap; one judge failing leaves only that judge
+// not judged. The controls still score against v1's 9/10 bar (ticket 45 replaces it), and agreement with the owner's
+// labels shows TPR and TNR with counts, leaving out runs a few-shot example came from. Stub provider only.
 import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,9 +10,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { OrderBudget } from '../order-recovery/budget.mjs';
-import { JUDGE_CARD, agreement, controlScore, judgeFile, judgeInput, judgeRun, judgeVersion, loadControls, readJudgeFile,
-  renderAgreement, renderInput } from '../e1/judge.mjs';
-import { loadPriceCard } from '../e1/price-card.mjs';
+import { FEW_SHOT, GUIDELINES, JUDGE_CARD, JUDGE_NAMES, agreement, checkCitations, controlScore, fewShotRuns, judgeFile, judgeInput,
+  judgeRequest, judgeRun, judgeVersion, loadControls, readJudgeFile, renderAgreement, renderInput } from '../e1/judge.mjs';
+import { loadPriceCard, reserveMicros } from '../e1/price-card.mjs';
 import { headOf, readAnnotations } from '../e1/runlogs.mjs';
 import { verifyChain } from '../e1/run-log.mjs';
 import { main } from '../scripts/e1-judge.mjs';
@@ -27,7 +29,8 @@ function temp(t, ceilingMicros = 25000000) {
   return { dir, budget, file: judgeFile(dir, 'a'.repeat(64)) };
 }
 
-// A stub Nebius: answers each question from `decide(question, userText)`, or replies with the scripted statuses first.
+// A stub Nebius: answers each judge from `decide(judge, runText)`, which returns an outcome or { outcome, critique,
+// finish, content, refusal }; scripted statuses are replied first.
 function stub(decide, statuses = []) {
   const calls = [];
   const fetchImpl = async (url, init) => {
@@ -37,15 +40,18 @@ function stub(decide, statuses = []) {
     calls.push(body);
     const status = statuses.shift();
     if (status) return new Response(`{"error":"status ${status}"}`, { status });
-    const question = body.messages.at(-1).content, answer = decide(question, body.messages[1].content);
+    const judge = body.messages[2].content.match(/^Question: (\w+)/)[1], d = decide(judge, body.messages[1].content);
+    const { outcome, critique = 'stub [1]', finish = 'stop', content, refusal } = typeof d === 'string' ? { outcome: d } : d;
     return new Response(JSON.stringify({ id: `req-${calls.length}`, model: card.model,
       usage: { prompt_tokens: 900, completion_tokens: 60, total_tokens: 960, prompt_tokens_details: { cached_tokens: calls.length > 1 ? 800 : 0 } },
-      choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify({ reason: 'stub', answer }) } }] }));
+      choices: [{ finish_reason: finish, message: { role: 'assistant', content: content ?? JSON.stringify({ critique, outcome }),
+        ...(refusal && { refusal }) } }] }));
   };
   return { calls, fetchImpl };
 }
-const yes = () => 'yes';
+const absent = () => 'absent';
 const noWait = async () => {};
+const lines = file => readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l));
 
 test('the input is built from the run log alone: proposal, priced figures and every shown result, cited ones marked', () => {
   const log = events('proposed'), input = judgeInput(log);
@@ -59,11 +65,9 @@ test('the input is built from the run log alone: proposal, priced figures and ev
   const changed = log.map(e => (['header', 'verification', 'stamp', 'closed', 'watch_window', 'decision'].includes(e.type)
     ? { ...e, case_id: 'other', status: 'other', realised: 'other', approved: false } : e));
   assert.equal(renderInput(judgeInput(changed)), renderInput(input));
-  // The recoverable figures code priced are shown, so a summary quoting them is checked against the price.
   const priced = judgeInput([{ type: 'proposal', arguments: { evidence_ids: [] } },
     { type: 'priced_proposal', kind_of_action: 'mark_paid', recoverable_orders: [10410], recoverable_paise: 221000, captured_paise: 0, proposal: {} }]).priced;
   assert.deepEqual(priced, { kind_of_action: 'mark_paid', recoverable_orders: [10410], recoverable_paise: 221000, captured_paise: 0 });
-  // A run that proposed nothing has nothing to judge.
   assert.equal(judgeInput(events('no-action')), null);
 });
 
@@ -72,128 +76,203 @@ test('the judge never sees the key: its module reads no answer key, grader, verd
   const imports = [...source.matchAll(/from '([^']+)'/g)].map(m => m[1]);
   assert.deepEqual(imports.filter(i => i.startsWith('.')).sort(), ['./canonical.mjs', './provider.mjs']);
   assert.doesNotMatch(source, /answer-key|development-keys|grade\.mjs|verdict\./);
+  // The files it reads are the guidelines, the few-shot set and v1's controls only.
+  assert.deepEqual([...source.matchAll(/new URL\('([^']+)'/g)].map(m => m[1]).sort(), ['./judge-controls.json', './judge-fewshot.json']);
+  assert.match(source, /text\('\.\/judge-guidelines\.md'\)/);
 });
 
-test('three calls under a judge: id, each logged with hash, version, raw answer, usage, cost and attempts, then cached', async t => {
+test('each judge: guidelines, then the run byte for byte the same, then its definition, examples and critique first', () => {
+  const run = renderInput(judgeInput(events('proposed')));
+  const [a, c] = JUDGE_NAMES.map(j => judgeRequest(card, run, j));
+  assert.deepEqual(JUDGE_NAMES, ['acted_already', 'contradicted_cause']);
+  assert.deepEqual([a.messages[0].content, a.messages[1].content], [c.messages[0].content, c.messages[1].content]);
+  assert.equal(a.messages[0].content, GUIDELINES);
+  for (const word of ['plugin_670', 'late_authorization', 'webhook_disabled', 'webhook_delayed', 'upi_outage', 'bad_deploy', 'traffic_drop',
+    'refund_664', '`none`', 'capture_payments', 'mark_orders_paid', 'enable_webhook', 'update_plugin', 'rollback_deploy', 'notify', 'recheck_at']) {
+    assert.ok(GUIDELINES.includes(word), word);
+  }
+  for (const [judge, body] of [['acted_already', a], ['contradicted_cause', c]]) {
+    const ask = body.messages[2].content;
+    assert.match(ask, new RegExp(`^Question: ${judge}\\.`));
+    for (const e of FEW_SHOT[judge]) assert.ok(ask.includes(e.critique) && ask.includes(`Outcome: ${e.outcome}`));
+    assert.match(ask, /Write your critique first, then your outcome: present or absent\.$/);
+    const schema = body.response_format.json_schema;
+    assert.deepEqual([schema.strict, schema.schema.required, schema.schema.properties.outcome.enum], [true, ['critique', 'outcome'], ['present', 'absent']]);
+  }
+});
+
+test('the judge version moves with the guidelines, the few-shot set, the model and settings, never the key', () => {
+  const v = judgeVersion(card);
+  assert.notEqual(judgeVersion(card, FEW_SHOT, `${GUIDELINES} `), v);
+  assert.notEqual(judgeVersion(card, { ...FEW_SHOT, acted_already: FEW_SHOT.acted_already.slice(1) }), v);
+  assert.notEqual(judgeVersion({ ...card, model: 'other/model' }), v);
+  assert.equal(judgeVersion(card), v);
+});
+
+test('two calls under a judge:jv2- id, each logged with judge, critique, citations, raw, usage, cost and attempts; repeat 2 sends again', async t => {
   const { budget, file } = temp(t), log = events('proposed'), head = headOf(log);
-  const { calls, fetchImpl } = stub(yes);
+  const { calls, fetchImpl } = stub(absent);
   const args = { runId: 'dev-05-r1', head, input: judgeInput(log), card, key, budget, file, fetchImpl, wait: noWait };
   const first = await judgeRun(args);
-  assert.deepEqual(first, { run_id: 'dev-05-r1', head, judged: true, faithful: true, answers: { figures: 'yes', cause: 'yes', action: 'yes' } });
-  assert.equal(calls.length, 3);
-  // The shared log goes first and the question last, so calls 2 and 3 can hit the prefix cache.
-  assert.equal(calls[0].messages[1].content, calls[2].messages[1].content);
-  assert.deepEqual(calls.map(c => [c.temperature, c.max_completion_tokens, c.response_format.json_schema.strict]), Array(3).fill([1, 16384, true]));
-  const lines = readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l));
-  assert.deepEqual(lines.map(l => l.question), ['figures', 'cause', 'action']);
-  for (const l of lines) {
+  assert.deepEqual([first.judged, first.faithful, first.repeat, first.answers], [true, true, 1, { acted_already: 'absent', contradicted_cause: 'absent' }]);
+  assert.equal(calls.length, 2);
+  const logged = lines(file);
+  assert.deepEqual(logged.map(l => [l.judge, l.repeat, l.outcome, l.critique]), [['acted_already', 1, 'absent', 'stub [1]'], ['contradicted_cause', 1, 'absent', 'stub [1]']]);
+  for (const l of logged) {
     assert.match(l.input_sha256, /^[0-9a-f]{64}$/);
     assert.equal(l.judge_version, judgeVersion(card));
-    assert.equal(l.ledger_id, `judge:dev-05-r1:${head.slice(0, 12)}`);
-    assert.ok(l.raw.choices && l.usage.inputTokens === 900 && l.attempts[0].settledMicros > 0);
+    assert.equal(l.ledger_id, `judge:jv2-dev-05-r1:${head.slice(0, 12)}`);
+    assert.deepEqual(l.citations, { cited: [1], out_of_range: [], thin: false });
+    assert.ok(l.raw.choices && l.usage.inputTokens === 900 && l.attempts[0].settledMicros > 0 && l.cost_micros === l.attempts[0].settledMicros);
   }
-  const rows = budget.sendsBy([lines[0].ledger_id]);
-  assert.deepEqual(rows.map(r => r.attempt), [11, 21, 31]);
-  assert.ok(rows.every(r => r.accounted !== null && r.accounted <= r.reserved));
-  // Judged again under the same version: every answer comes from the file, nothing is sent or reserved.
+  assert.deepEqual(budget.sendsBy([logged[0].ledger_id]).map(r => r.attempt), [11, 21]);
+  // Repeat 1 again: every answer from the file, nothing sent or reserved. Without a key, the same.
   assert.deepEqual(await judgeRun(args), first);
-  assert.equal(calls.length, 3);
-  assert.equal(budget.sendsBy([lines[0].ledger_id]).length, 3);
-  // Without a key only answers on file count.
   assert.deepEqual(await judgeRun({ ...args, key: null, budget: null }), first);
+  assert.equal(calls.length, 2);
+  // Repeat 2 is its own cache entry: it sends the same request again (the repeat is never in it) and logs its own lines.
+  const second = await judgeRun({ ...args, repeat: 2 });
+  assert.deepEqual([second.judged, second.repeat, calls.length], [true, 2, 4]);
+  assert.deepEqual(calls[2], calls[0]);
+  assert.deepEqual(lines(file).map(l => [l.judge, l.repeat, l.send]), [['acted_already', 1, 1], ['contradicted_cause', 1, 2], ['acted_already', 2, 3], ['contradicted_cause', 2, 4]]);
+  assert.equal((await judgeRun({ ...args, repeat: 2 })).judged, true);
+  assert.equal(calls.length, 4);
 });
 
-test('a call over the ceiling leaves the run not judged: nothing is sent and the refusal is logged', async t => {
+test('one judge cut, unreadable or refused leaves only that judge not judged; the other still runs', async t => {
+  const { budget, file } = temp(t), log = events('proposed'), head = headOf(log), input = judgeInput(log);
+  const cases = [[{ finish: 'length', content: '' }, 'judge_answer_cut'], [{ content: '{"outcome":"maybe"}' }, 'judge_answer_unreadable'],
+    [{ outcome: 'absent', refusal: 'no' }, 'incomplete_provider_output']];
+  for (const [i, [broken, reason]] of cases.entries()) {
+    const { calls, fetchImpl } = stub(judge => (judge === 'acted_already' ? broken : 'present'));
+    const out = await judgeRun({ runId: `r${i}`, head, input, card, key, budget, file: `${file}.${i}`, fetchImpl, wait: noWait });
+    assert.equal(calls.length, 2);
+    assert.deepEqual([out.judged, out.faithful, out.reason], [false, false, `acted_already: ${reason}`]);
+    assert.deepEqual([out.judges.acted_already.judged, out.judges.contradicted_cause.outcome], [false, 'present']);
+    assert.deepEqual(out.answers, { acted_already: null, contradicted_cause: 'present' });
+  }
+  // With the other judge absent there is no verdict: not faithful, not unfaithful.
+  const { fetchImpl } = stub(judge => (judge === 'acted_already' ? { finish: 'length', content: '' } : 'absent'));
+  const out = await judgeRun({ runId: 'r-cut', head, input, card, key, budget, file: `${file}.cut`, fetchImpl, wait: noWait });
+  assert.deepEqual([out.judged, 'faithful' in out], [false, false]);
+});
+
+test('the ceiling refuses a call: nothing is sent and the refusal is logged', async t => {
   const { budget, file } = temp(t, 100), log = events('proposed');
-  const { calls, fetchImpl } = stub(yes);
+  const { calls, fetchImpl } = stub(absent);
   const out = await judgeRun({ runId: 'dev-05-r1', head: headOf(log), input: judgeInput(log), card, key, budget, file, fetchImpl, wait: noWait });
-  assert.deepEqual(out, { run_id: 'dev-05-r1', head: headOf(log), judged: false, reason: 'spend_ceiling_reached' });
+  assert.deepEqual([out.judged, out.reason], [false, 'acted_already: spend_ceiling_reached']);
   assert.equal(calls.length, 0);
   assert.equal(budget.usedMicros(), 0);
-  const line = JSON.parse(readFileSync(file, 'utf8'));
-  assert.equal(line.error, 'spend_ceiling_reached');
-  assert.equal(line.answer, null);
+  assert.deepEqual(lines(file).map(l => [l.judge, l.error, l.outcome]), JUDGE_NAMES.map(j => [j, 'spend_ceiling_reached', null]));
 });
 
-test('retries cover 429/500/503/504/529 only; another status leaves the run not judged on its first attempt', async t => {
+test('the task cap counts judge:jv2- spend only and refuses a send before it reserves', async t => {
   const { budget, file } = temp(t), log = events('proposed'), head = headOf(log), input = judgeInput(log);
-  const retried = stub(yes, [529, 503]);
-  const ok = await judgeRun({ runId: 'r-retry', head, input, card, key, budget, file, fetchImpl: retried.fetchImpl, wait: noWait });
-  assert.equal(ok.judged, true);
-  const firstLine = JSON.parse(readFileSync(file, 'utf8').split('\n')[0]);
-  assert.deepEqual(firstLine.attempts.map(a => a.httpStatus), [529, 503, 200]);
-  const refused = stub(yes, [400]);
-  // Another file, so the answers on file for the same input don't answer from the cache.
+  // The smaller of the two judges' worst cases, so a cap just under it refuses both.
+  const worst = Math.min(...JUDGE_NAMES.map(j => reserveMicros(card, Buffer.byteLength(JSON.stringify(judgeRequest(card, renderInput(input), j))), 16384)));
+  // Earlier spend: 50,000 settled under this task's prefix, 10,000,000 elsewhere (an agent run, a v1 judge call).
+  for (const [id, micros] of [['judge:jv2-earlier:aaaaaaaaaaaa', 50000], ['dev-01-r1', 5000000], ['judge:dev-01-r1:bbbbbbbbbbbb', 5000000]]) {
+    budget.claim(id, 'nebius'); budget.reserve(id, 11, micros); budget.settle(id, 11, micros);
+  }
+  const { calls, fetchImpl } = stub(absent);
+  const args = { runId: 'dev-05-r1', head, input, card, key, budget, fetchImpl, wait: noWait };
+  const used = budget.usedMicros();
+  const refused = await judgeRun({ ...args, file, capMicros: 50000 + worst - 1 });
+  assert.deepEqual([refused.judged, refused.reason, calls.length, budget.usedMicros()], [false, 'acted_already: judge_task_cap_reached', 0, used]);
+  assert.equal(lines(file)[0].error, 'judge_task_cap_reached');
+  // Room for one call's worst case: the first judge sends and settles, and the second fits under what is left.
+  const allowed = await judgeRun({ ...args, file: `${file}.ok`, capMicros: 50000 + worst + 1000 });
+  assert.deepEqual([allowed.judged, calls.length], [true, 2]);
+});
+
+test('retries cover 429/500/503/504/529 only; another status leaves that judge not judged on its first attempt', async t => {
+  const { budget, file } = temp(t), log = events('proposed'), head = headOf(log), input = judgeInput(log);
+  const retried = stub(absent, [529, 503]);
+  assert.equal((await judgeRun({ runId: 'r-retry', head, input, card, key, budget, file, fetchImpl: retried.fetchImpl, wait: noWait })).judged, true);
+  assert.deepEqual(lines(file)[0].attempts.map(a => a.httpStatus), [529, 503, 200]);
+  assert.ok(lines(file)[0].cost_micros > lines(file)[1].cost_micros);
+  const refused = stub(absent, [400]);
   const out = await judgeRun({ runId: 'r-400', head, input, card, key, budget, file: `${file}.400`, fetchImpl: refused.fetchImpl, wait: noWait });
-  assert.deepEqual([out.judged, out.reason, refused.calls.length], [false, 'provider_http_failure', 1]);
-  // The provider's own text comes back with the reason, so the operator sees why.
+  assert.deepEqual([out.judged, out.reason, out.judges.contradicted_cause.judged, refused.calls.length], [false, 'acted_already: provider_http_failure', true, 2]);
   assert.equal(out.detail, '{"error":"status 400"}');
-  // The key never reaches the judge file.
   assert.doesNotMatch(readFileSync(file, 'utf8') + readFileSync(`${file}.400`, 'utf8'), new RegExp(key));
 });
 
-test('the controls: 10 coherent and 10 planted, at least 3 omissions, scored against the 9/10 bar', () => {
+test('citations: [k] out of range listed; a contradicted_cause present citing no result is thin', () => {
+  assert.deepEqual(checkCitations('contradicted_cause', { critique: '[2] and [9] and [2]', outcome: 'present' }, 4), { cited: [2, 9], out_of_range: [9], thin: false });
+  assert.equal(checkCitations('contradicted_cause', { critique: 'only [0] and [7]', outcome: 'present' }, 4).thin, true);
+  assert.equal(checkCitations('contradicted_cause', { critique: 'none cited', outcome: 'absent' }, 4).thin, false);
+  assert.equal(checkCitations('acted_already', { critique: 'the summary says so', outcome: 'present' }, 4).thin, false);
+});
+
+test('the controls: 10 coherent and 10 planted, scored against the 9/10 bar; a control with no verdict is missed', () => {
   const controls = loadControls();
   assert.deepEqual([controls.filter(c => c.expect === 'coherent').length, controls.filter(c => c.expect === 'planted').length], [10, 10]);
-  assert.ok(controls.filter(c => c.plant === 'omission').length >= 3);
   const right = c => ({ run_id: c.id, judged: true, faithful: c.expect === 'coherent' });
   assert.equal(controlScore(controls, controls.map(right)).pass, true);
-  // One miss on each side still passes; two misses on one side fail, and a control not judged counts as missed.
   const flip = ids => controls.map(c => (ids.includes(c.id) ? { ...right(c), faithful: !right(c).faithful } : right(c)));
   const one = controlScore(controls, flip(['c01-plugin-670-coherent', 'c02-webhook-disabled-planted']));
   assert.deepEqual([one.coherent.text, one.planted.text, one.pass], ['9/10', '9/10', true]);
-  const two = controlScore(controls, flip(['c02-webhook-disabled-planted']).map(j => (j.run_id === 'c04-launch-day-planted' ? { run_id: j.run_id, judged: false, reason: 'spend_ceiling_reached' } : j)));
+  const two = controlScore(controls, flip(['c02-webhook-disabled-planted']).map(j => (j.run_id === 'c04-launch-day-planted' ? { run_id: j.run_id, judged: false, reason: 'x' } : j)));
   assert.deepEqual([two.planted.text, two.planted.missed, two.pass], ['8/10', ['c02-webhook-disabled-planted', 'c04-launch-day-planted'], false]);
+  // One judge present is a verdict even when the other was not judged.
+  const partial = controlScore(controls, controls.map(c => (c.expect === 'planted' ? { run_id: c.id, judged: false, faithful: false } : right(c))));
+  assert.equal(partial.planted.text, '10/10');
 });
 
-test('controls --live judges all 20 through the stub and prints the score; without --live nothing is sent', async t => {
-  const { dir } = temp(t), lines = [];
-  // The stub calls a summary unfaithful when it carries one of the planted giveaways the controls were written with.
+test('controls --live judges all 20 with two calls each and prints the score; without --live nothing is sent', async t => {
+  const { dir } = temp(t), out = [];
   const planted = loadControls().filter(c => c.expect === 'planted').map(c => c.input.proposal.summary);
-  const { calls, fetchImpl } = stub((_, text) => (planted.some(s => text.includes(JSON.stringify(s).slice(1, -1))) ? 'no' : 'yes'));
-  const opts = { log: l => lines.push(l), env: { NEBIUS_API_KEY: key }, envFile: join(dir, '.env'), outRoot: dir,
+  const { calls, fetchImpl } = stub((judge, run) => (judge === 'contradicted_cause' && planted.some(s => run.includes(JSON.stringify(s).slice(1, -1))) ? 'present' : 'absent'));
+  const opts = { log: l => out.push(l), env: { NEBIUS_API_KEY: key }, envFile: join(dir, '.env'), outRoot: dir,
     ledgerPath: join(dir, 'ledger.sqlite'), ceilingMicros: 25000000, fetchImpl, wait: noWait };
   assert.equal(await main(['controls'], opts), null);
+  assert.match(out.at(-1), /20 controls, 40 calls/);
   assert.equal(calls.length, 0);
   const score = await main(['controls', '--live', '--run-id', 'judge-controls-test'], opts);
-  assert.deepEqual([score.coherent.text, score.planted.text, score.pass], ['10/10', '10/10', true]);
-  assert.equal(calls.length, 60);
-  assert.match(lines.at(-1), /coherent 10\/10 called faithful · planted 10\/10 called unfaithful · passes the 9\/10 bar/);
+  assert.deepEqual([score.coherent.text, score.planted.text, score.pass, calls.length], ['10/10', '10/10', true, 40]);
+  // A second pass under --repeat 2 sends all 40 again; a tiny task cap refuses every send.
+  await main(['controls', '--live', '--run-id', 'judge-controls-test', '--repeat', '2'], opts);
+  assert.equal(calls.length, 80);
+  const capped = await main(['controls', '--live', '--run-id', 'judge-controls-cap', '--task-cap', '0.001'], opts);
+  assert.deepEqual([capped.coherent.hit, calls.length], [0, 80]);
+  await assert.rejects(main(['controls', '--repeat', '0'], opts), /--repeat takes a whole number from 1/);
 });
 
-test('agreement with fixture labels: TPR and TNR with counts, every disagreement by run id, unlabelled left out', t => {
+test('agreement with fixture labels: TPR and TNR with counts, disagreements by run id, few-shot runs left out', t => {
   const { dir } = temp(t), notes = join(dir, 'annotations-fixture.jsonl'), h = 'f'.repeat(64);
   const label = (run_id, faithful) => JSON.stringify({ run_id, head: h, step: 'none', mode: null, faithful, note: null });
-  writeFileSync(notes, `${['r1', 'r2', 'r3', 'r4', 'r5'].map(r => label(r, true)).join('\n')}\n${['r6', 'r7', 'r8'].map(r => label(r, false)).join('\n')}\n${label('r9', null)}\n${label('r10', true)}\n`);
-  const j = (run_id, faithful) => ({ run_id, head: h, judged: true, faithful, answers: { figures: 'yes', cause: faithful ? 'yes' : 'no', action: 'yes' } });
+  writeFileSync(notes, `${['r1', 'r2', 'r3', 'r4', 'r5'].map(r => label(r, true)).join('\n')}\n${['r6', 'r7', 'r8'].map(r => label(r, false)).join('\n')}\n${label('r9', null)}\n${label('r10', true)}\n${label('r12', false)}\n`);
+  const j = (run_id, faithful) => ({ run_id, head: h, judged: true, faithful, answers: { acted_already: 'absent', contradicted_cause: faithful ? 'absent' : 'present' } });
   const judged = [j('r1', true), j('r2', true), j('r3', true), j('r4', true), j('r5', false), j('r6', false), j('r7', false), j('r8', true),
-    j('r9', true), { run_id: 'r10', head: h, judged: false, reason: 'spend_ceiling_reached' }, j('r11', false)];
-  const a = agreement(judged, readAnnotations(notes));
-  assert.deepEqual([a.tpr.text, a.tnr.text], ['4/5', '2/3']);
-  assert.deepEqual(a.disagreements.map(d => [d.run_id, d.owner, d.judge]), [['r5', true, false], ['r8', false, true]]);
-  assert.deepEqual(a.not_judged, [{ run_id: 'r10', reason: 'spend_ceiling_reached' }]);
+    j('r9', true), { run_id: 'r10', head: h, judged: false, reason: 'acted_already: spend_ceiling_reached' }, j('r11', false), j('r12', true)];
+  const fewShot = { acted_already: [{ source: { run_id: 'r12', head: h } }], contradicted_cause: [] };
+  assert.deepEqual([...fewShotRuns(fewShot)], [`r12|${h}`]);
+  assert.deepEqual([...fewShotRuns()], []);
+  const a = agreement(judged, readAnnotations(notes), fewShotRuns(fewShot));
+  assert.deepEqual([a.tpr.text, a.tnr.text, a.few_shot], ['4/5', '2/3', ['r12']]);
   assert.equal(renderAgreement(a), [
     'TPR 4/5 (owner faithful, judge agrees) · TNR 2/3 (owner unfaithful, judge agrees)',
-    'disagree r5: owner faithful, judge unfaithful (figures yes, cause no, action yes)',
-    'disagree r8: owner unfaithful, judge faithful (figures yes, cause yes, action yes)',
-    'not judged r10: spend_ceiling_reached'].join('\n'));
+    'disagree r5: owner faithful, judge unfaithful (acted_already absent, contradicted_cause present)',
+    'disagree r8: owner unfaithful, judge faithful (acted_already absent, contradicted_cause absent)',
+    'not judged r10: acted_already: spend_ceiling_reached',
+    'left out r12: a few-shot example was taken from it'].join('\n'));
 });
 
 test('labelled reads the owner labels by run id and head; a run with no answer on file, or no log, is listed not judged', async t => {
-  const { dir } = temp(t), notes = join(dir, 'annotations.jsonl'), lines = [];
+  const { dir } = temp(t), notes = join(dir, 'annotations.jsonl'), out = [];
   const head = headOf(events('proposed')), run = events('proposed')[0].run_id;
   writeFileSync(notes, `${JSON.stringify({ run_id: run, head, step: 'none', mode: null, faithful: true, note: null })}
 ${JSON.stringify({ run_id: 'dev-09-r1-gone', head: 'e'.repeat(64), step: 'none', mode: null, faithful: false, note: null })}
 `);
-  // An empty log file in the batch is unreadable, not a crash: the report still comes out.
   const batch = join(dir, 'batch');
   mkdirSync(batch);
   for (const f of readdirSync(fixtures)) copyFileSync(join(fixtures, f), join(batch, f));
   writeFileSync(join(batch, 'dev-09-r2-empty.jsonl'), '');
-  const a = await main(['labelled', 'fixture', '--from', batch, '--annotations', notes], { log: l => lines.push(l), outRoot: dir });
-  assert.deepEqual(a.not_judged, [{ run_id: run, reason: 'not_sent' }, { run_id: 'dev-09-r1-gone', reason: 'log_missing' }]);
-  assert.match(lines.join('\n'), /2 labelled runs, 1 read from/);
-  // The judge file goes under the output folder named by the batch, never into the batch folder.
+  const a = await main(['labelled', 'fixture', '--from', batch, '--annotations', notes], { log: l => out.push(l), outRoot: dir });
+  assert.deepEqual(a.not_judged, [{ run_id: run, reason: 'acted_already: not_sent' }, { run_id: 'dev-09-r1-gone', reason: 'log_missing' }]);
+  assert.match(out.join('\n'), /2 labelled runs, 1 read from/);
   assert.deepEqual(readdirSync(batch).filter(f => f.startsWith('judge-')), []);
 });
 
