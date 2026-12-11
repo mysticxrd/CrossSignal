@@ -27,35 +27,43 @@ const SKIP_KEYS = new Set(['calls_left']);
 const PAISE_KEY = /^(?:amount|amount_refunded|fee|tax)$|_paise$/;
 // Fields that hold an instant: an epoch there is a date and a time, never a value.
 const TIME_KEY = /(?:^|_)(?:at|from|to|time|timestamp)$/;
-const ID_KEY = /(?:^|_)(?:id|ids|sha|phone|email|url|login|ref|order_number|transaction_id|payment_id|event_id)$|^(?:id|html_url)$/;
+// WooCommerce repeats an order's id as the string `number`.
+const ID_KEY = /(?:^|_)(?:id|ids|sha|phone|email|url|login|ref|order_number|transaction_id|payment_id|event_id)$|^(?:id|number|html_url)$/;
+// The words that make a bare 20xx a year ("in 2025"); without one it is a count or an amount ("2025 orders").
+const YEAR_BEFORE = /(?:\b(?:in|since|during|until|year|fy|q[1-4]|early|late|mid)\s+)$/i;
+// A value's field is its key under its parent's path, record indices dropped: an order's `total` and its line items'
+// `total` are two fields, so a parent is never summed with its own parts.
+const fieldOf = (path, key) => `${path.replace(/(?:\.[^.[\]]+|\[\d+\])$/, '').replace(/\[\d+\]/g, '[]')}#${key}`;
 
 const pad = n => String(n).padStart(2, '0');
 // An instant as IST date and time, the store's clock.
 const ist = ms => { const d = new Date(ms + 19800000); return { date: `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`, time: `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` }; };
 
-// What one result shows: numbers keyed for comparison, and the dates, times and literal tokens it holds.
+// What one result shows: numbers keyed for comparison, and the dates, times, instants (a date with its own time) and
+// literal tokens it holds.
 // A call's arguments add the dates and times of the window it asked for, never numbers: the window is what the
 // result is about, while a number the model typed into its own request shows nothing.
 function readResult(text, args = null) {
-  const nums = [], ids = new Set(), dates = new Set(), times = new Set(), literal = text, labels = new Map();
-  const scanString = (s, key, record) => {
+  const nums = [], ids = new Set(), entities = new Set(), dates = new Set(), times = new Set(), instants = new Set(), literal = text, labels = new Map();
+  const at = t => { dates.add(t.date); times.add(t.time); instants.add(`${t.date} ${t.time}`); };
+  const scanString = (s, key, record, field) => {
     if (record && key && s.length <= 40 && !/^-?[\d.]+$/.test(s)) (labels.get(record) ?? labels.set(record, {}).get(record))[key] = s;
     for (const m of s.matchAll(/(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::\d{2})?(Z)?)?/g)) {
-      if (m[6]) { const t = ist(Date.parse(m[0])); dates.add(t.date); times.add(t.time); }
-      dates.add(`${m[1]}-${m[2]}-${m[3]}`);
-      if (m[4]) times.add(`${m[4]}:${m[5]}`);
+      if (m[6]) at(ist(Date.parse(m[0])));
+      if (m[4]) at({ date: `${m[1]}-${m[2]}-${m[3]}`, time: `${m[4]}:${m[5]}` });
+      else dates.add(`${m[1]}-${m[2]}-${m[3]}`);
     }
     for (const m of s.matchAll(/(?<![\d.])(20\d{2})(\d{2})(\d{2})(?![\d.])/g)) dates.add(`${m[1]}-${m[2]}-${m[3]}`);
     for (const m of s.matchAll(/(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])/g)) times.add(`${pad(m[1])}:${m[2]}`);
     // A string that is a number is a value of its field; numbers inside prose count only as shown.
-    if (/^-?\d+(?:\.\d+)?$/.test(s.trim())) nums.push({ v: Number(s), key, record });
+    if (/^-?\d+(?:\.\d+)?$/.test(s.trim())) nums.push({ v: Number(s), key, record, field });
     else for (const m of s.replace(/\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?Z?)?|\b\d{1,2}:\d{2}\b/g, ' ').matchAll(/-?\d[\d,]*(?:\.\d+)?/g)) nums.push({ v: Number(m[0].replace(/,/g, '')), key: null, record: null });
   };
   const walk = (x, key, record, path) => {
-    if (key && ID_KEY.test(key)) { for (const m of String(typeof x === 'object' ? JSON.stringify(x) : x).matchAll(/\d+/g)) ids.add(Number(m[0])); return; }
+    if (key && ID_KEY.test(key)) { if (record) entities.add(record); for (const m of String(typeof x === 'object' ? JSON.stringify(x) : x).matchAll(/\d+/g)) ids.add(Number(m[0])); return; }
     if (typeof x === 'number') {
-      if (key && TIME_KEY.test(key) && x > 1.6e9 && x < 2.2e9) { const t = ist(x * 1000); dates.add(t.date); times.add(t.time); } else nums.push({ v: key && PAISE_KEY.test(key) ? x / 100 : x, key, record });
-    } else if (typeof x === 'string') scanString(x, key, record);
+      if (key && TIME_KEY.test(key) && x > 1.6e9 && x < 2.2e9) at(ist(x * 1000)); else nums.push({ v: key && PAISE_KEY.test(key) ? x / 100 : x, key, record, field: key && fieldOf(path, key) });
+    } else if (typeof x === 'string') scanString(x, key, record, key && fieldOf(path, key));
     else if (Array.isArray(x)) {
       // A GA4 row's metric values are one record, the row: revenue over purchases is a ratio within it.
       x.forEach((y, i) => walk(y, key === 'metricValues' ? `${key}.${i}` : key, y && typeof y === 'object' && key !== 'metricValues' ? `${path}[${i}]` : record, `${path}[${i}]`));
@@ -70,21 +78,27 @@ function readResult(text, args = null) {
     const asked = readResult(typeof args === 'string' ? args : JSON.stringify(args));
     for (const d of asked.dates) dates.add(d);
     for (const t of asked.times) times.add(t);
+    for (const t of asked.instants) instants.add(t);
   }
-  return { nums, ids, dates, times, literal, labels };
+  return { nums, ids, entities, dates, times, instants, literal, labels };
 }
 
 // Values one result's arithmetic reaches, each with how: sums, averages, ratios and percents (rule B, items 2-4).
-function derive({ nums, labels = new Map() }) {
+function derive({ nums, labels = new Map(), entities = new Set() }) {
   const out = [], byKey = new Map(), byRecord = new Map();
   const add = (v, how) => { if (Number.isFinite(v)) out.push({ v, how }); };
+  // An average is of records of one kind, each with its own id (orders, payments): over category rows (paid
+  // against pending revenue) it means nothing, and it would reach one more number by coincidence.
+  const average = (list, sum) => { if (list.length > 1 && list.every(n => entities.has(n.record))) add(sum / list.length, 'average'); };
   for (const n of nums) {
-    if (n.key) (byKey.get(n.key) ?? byKey.set(n.key, []).get(n.key)).push(n);
+    const f = n.field ?? n.key;
+    if (f) (byKey.get(f) ?? byKey.set(f, []).get(f)).push(n);
     if (n.record) (byRecord.get(n.record) ?? byRecord.set(n.record, []).get(n.record)).push(n);
   }
   for (const list of byKey.values()) {
     const vs = list.map(n => n.v);
     add(vs.reduce((a, b) => a + b, 0), 'sum');
+    average(list, vs.reduce((a, b) => a + b, 0));
     // Sums of two or three records, and one field compared across records (sessions on one day against the week
     // before), only over a short list: over a long one they reach almost any number (the coincidence rate).
     if (vs.length > SHORT) continue;
@@ -98,16 +112,17 @@ function derive({ nums, labels = new Map() }) {
   for (const list of byRecord.values()) for (const a of list) for (const b of list) if (a !== b && b.v) {
     add(a.v / b.v, 'ratio'); add(a.v / b.v * 100, 'percent'); if (a.key === b.key) add((a.v - b.v) / b.v * 100, 'percent');
   }
-  // Field totals over each other, and a field's total within one value of a sibling string field.
+  // Field totals over each other, and a field's total and average within one value of a sibling string field.
   const totals = [...byKey.values()].filter(l => l.length > 1).map(l => l.reduce((s, n) => s + n.v, 0));
   for (const a of totals) for (const b of totals) if (a !== b && b) { add(a / b, 'ratio'); add(a / b * 100, 'percent'); }
   for (const list of byKey.values()) {
     const groups = new Map();
     for (const n of list) for (const [k, s] of Object.entries(labels.get(n.record) ?? {})) {
       const g = `${k}=${s}`;
-      groups.set(g, (groups.get(g) ?? 0) + n.v);
+      const [sum, members] = groups.get(g) ?? [0, []];
+      groups.set(g, [sum + n.v, [...members, n]]);
     }
-    for (const v of groups.values()) add(v, 'sum');
+    for (const [sum, members] of groups.values()) { add(sum, 'sum'); average(members, sum); }
   }
   return out;
 }
@@ -131,7 +146,9 @@ function figuresIn(text, where) {
     claim(m, { kind: 'date', monthDay: `${pad(MONTHS.indexOf(month.toLowerCase().slice(0, 3)) + 1)}-${pad(day)}`, ...(year && { year }) });
   }
   for (const m of text.matchAll(/(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])/g)) claim(m, { kind: 'time', time: `${pad(m[1])}:${m[2]}` });
-  for (const m of text.matchAll(/(?<![\d,.₹])\b(20\d{2})\b(?![\d.%]|,\d)/g)) claim(m, { kind: 'date', year: m[1] });
+  for (const m of text.matchAll(/(?<![\d,.₹])\b(20\d{2})\b(?![\d.%]|,\d)/g)) {
+    if (YEAR_BEFORE.test(text.slice(Math.max(0, m.index - 12), m.index))) claim(m, { kind: 'date', year: m[1] });
+  }
   for (const m of text.matchAll(/(₹\s?)?(\d[\d,]*(?:\.\d+)?)\s?(k|L|lakhs?|crores?|cr)?(?![A-Za-z])(\s?%)?/gi)) {
     const digits = m[2].replace(/,/g, ''), scale = SCALE[(m[3] ?? '').toLowerCase()] ?? 1;
     const decimals = (digits.split('.')[1] ?? '').length, before = text.slice(Math.max(0, m.index - 14), m.index);
@@ -157,7 +174,9 @@ function trace(fig, results, pricedValues) {
   if (fig.kind === 'time') return results.some(r => r.times.has(fig.time)) ? 'shown' : null;
   if (fig.kind === 'date') {
     const hit = d => (fig.date ? d === fig.date : (!fig.monthDay || d.slice(5) === fig.monthDay) && (!fig.year || d.startsWith(fig.year)));
-    return results.some(r => [...r.dates].some(hit)) && (!fig.time || results.some(r => r.times.has(fig.time))) ? 'shown' : null;
+    // A date with a time is one instant a result shows, never a record's date with another value's time.
+    if (fig.date && fig.time) return results.some(r => r.instants.has(`${fig.date} ${fig.time}`)) ? 'shown' : null;
+    return results.some(r => [...r.dates].some(hit)) ? 'shown' : null;
   }
   if (fig.kind === 'number') {
     if (results.some(r => r.nums.some(n => near(fig, n.v)))) return 'shown';

@@ -124,3 +124,20 @@ test('review fixes: priced order ids, paise only in paise fields, epochs only in
   assert.deepEqual(at('Down to 4,120.4, about 4121.'), ['4,120.4:null', '4121:shown']);
   assert.deepEqual(at('Count 4119.'), ['4119:null']);
 });
+
+test('Codex fixes: order numbers, averages, one instant, years in context, nested totals', () => {
+  const ORDER = shown({ id: 10410, number: '10410', total: '1000.00', line_items: [{ id: 1, total: '600.00' }, { id: 2, total: '400.00' }] });
+  const one = (summary, results) => check(summary, results).figures.map(f => `${f.text}:${f.by}`);
+  assert.deepEqual(one('Revenue was ₹10,410.', [ORDER]), ['₹10,410:null']);
+  assert.deepEqual(one('The order is worth ₹2,000.', [ORDER]), ['₹2,000:null']);
+  assert.deepEqual(one('Lines of ₹600 and ₹400 make ₹1,000.', [ORDER]), ['₹600:shown', '₹400:shown', '₹1,000:shown']);
+  // The two pending orders, 2210.00 and 1875.40, average ₹2,042.70; there is no count to divide a total by.
+  assert.equal(by('The average pending order is ₹2,042.70.', '₹2,042.70'), 'average');
+  assert.equal(check('The average order is ₹1,694.80.', [ORDERS]).figures[0].by, 'average');
+  // A date from the deploy and a time from the envelope's as_of are not one instant.
+  assert.deepEqual(one('The deploy went out at 2026-11-09 00:00.', [DEPLOYS]), ['2026-11-09 00:00:null']);
+  assert.equal(by('The deploy went out at 2026-11-09 14:05.', '2026-11-09 14:05'), 'shown');
+  const counts = shown({ count: 2025, amount_inr: 100 });
+  assert.deepEqual(one('There were 2025 orders.', [counts]), ['2025:shown']);
+  assert.deepEqual(one('Revenue of ₹ 2026 was lost.', [counts]), ['₹ 2026:null']);
+});
