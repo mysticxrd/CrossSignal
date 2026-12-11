@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { derive, readResult, trace, unsupportedFigures } from '../e1/figures.mjs';
+import { derive, pricedFigures, readResult, trace, unsupportedFigures } from '../e1/figures.mjs';
 import { judgeInput, loadControls } from '../e1/judge.mjs';
 import { verifyChain } from '../e1/run-log.mjs';
 import { logFiles } from './e1-replay.mjs';
@@ -24,7 +24,7 @@ export const figureClass = f => (f.kind === 'percent' ? 'percent' : f.rupees || 
 // Every supported number moved off its value, re-traced against the same results: { class: [accepted, tried] }.
 export function perturb(input) {
   const results = input.results.map(r => { const x = readResult(r.text, r.arguments); return { ...x, derived: derive(x) }; });
-  const priced = JSON.stringify(input.priced).match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+  const priced = pricedFigures(input.priced);
   const by = {};
   for (const fig of unsupportedFigures(input, { readResults: results }).figures) {
     if (!fig.by || !['number', 'percent'].includes(fig.kind) || !fig.value) continue;

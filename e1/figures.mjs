@@ -23,6 +23,10 @@ const SKIP_KEYS = new Set(['calls_left']);
 // Fields that name or reach a record rather than measure anything: their digits (an order id, a phone number, an
 // email's 253) are shown, so a number equal to one is traced as `id`, but they never support an amount in rupees, and
 // no sum or ratio is taken over them. Counting them as measures took a real result from ~500 numbers to ~1,200.
+// Razorpay states amounts in paise; a summary states rupees.
+const PAISE_KEY = /^(?:amount|amount_refunded|fee|tax)$|_paise$/;
+// Fields that hold an instant: an epoch there is a date and a time, never a value.
+const TIME_KEY = /(?:^|_)(?:at|from|to|time|timestamp)$/;
 const ID_KEY = /(?:^|_)(?:id|ids|sha|phone|email|url|login|ref|order_number|transaction_id|payment_id|event_id)$|^(?:id|html_url)$/;
 
 const pad = n => String(n).padStart(2, '0');
@@ -50,7 +54,7 @@ function readResult(text, args = null) {
   const walk = (x, key, record, path) => {
     if (key && ID_KEY.test(key)) { for (const m of String(typeof x === 'object' ? JSON.stringify(x) : x).matchAll(/\d+/g)) ids.add(Number(m[0])); return; }
     if (typeof x === 'number') {
-      if (x > 1.6e9 && x < 2.2e9) { const t = ist(x * 1000); dates.add(t.date); times.add(t.time); } else nums.push({ v: x, key, record });
+      if (key && TIME_KEY.test(key) && x > 1.6e9 && x < 2.2e9) { const t = ist(x * 1000); dates.add(t.date); times.add(t.time); } else nums.push({ v: key && PAISE_KEY.test(key) ? x / 100 : x, key, record });
     } else if (typeof x === 'string') scanString(x, key, record);
     else if (Array.isArray(x)) {
       // A GA4 row's metric values are one record, the row: revenue over purchases is a ratio within it.
@@ -127,6 +131,7 @@ function figuresIn(text, where) {
     claim(m, { kind: 'date', monthDay: `${pad(MONTHS.indexOf(month.toLowerCase().slice(0, 3)) + 1)}-${pad(day)}`, ...(year && { year }) });
   }
   for (const m of text.matchAll(/(?<![\d:])(\d{1,2}):(\d{2})(?![\d:])/g)) claim(m, { kind: 'time', time: `${pad(m[1])}:${m[2]}` });
+  for (const m of text.matchAll(/(?<![\d,.₹])\b(20\d{2})\b(?![\d.%]|,\d)/g)) claim(m, { kind: 'date', year: m[1] });
   for (const m of text.matchAll(/(₹\s?)?(\d[\d,]*(?:\.\d+)?)\s?(k|L|lakhs?|crores?|cr)?(?![A-Za-z])(\s?%)?/gi)) {
     const digits = m[2].replace(/,/g, ''), scale = SCALE[(m[3] ?? '').toLowerCase()] ?? 1;
     const decimals = (digits.split('.')[1] ?? '').length, before = text.slice(Math.max(0, m.index - 14), m.index);
@@ -139,21 +144,24 @@ function figuresIn(text, where) {
   return found.sort((a, b) => a.at - b.at);
 }
 
-// Within the writing's tolerance, or a whole number written with the fraction dropped (₹1,30,756 for 130756.55).
-const close = (fig, v, tol) => Math.abs(v - fig.value) <= tol + 1e-9 || (Number.isInteger(fig.value) && v - fig.value >= 0 && v - fig.value < 1);
-const near = (fig, v, tol = fig.tol) => close(fig, Math.abs(v), tol) || (fig.rupees && close(fig, Math.abs(v) / 100, tol));
+// Within the writing's tolerance, or an amount written in whole rupees with the paise dropped (₹1,30,756 for
+// 130756.55); counts and percents round.
+const near = (fig, v, tol = fig.tol) => {
+  const off = Math.abs(v) - fig.value;
+  return Math.abs(off) <= tol + 1e-9 || (fig.kind === 'number' && (fig.rupees || fig.value >= 1000) && Number.isInteger(fig.value) && off >= 0 && off < 1);
+};
 
 // Where a figure comes from, or null: 'shown', 'priced', or the derivation that reaches it.
 function trace(fig, results, pricedValues) {
   if (fig.kind === 'id' || fig.kind === 'version') return results.some(r => r.literal.includes(fig.text)) ? 'shown' : null;
   if (fig.kind === 'time') return results.some(r => r.times.has(fig.time)) ? 'shown' : null;
   if (fig.kind === 'date') {
-    const hit = d => (fig.date ? d === fig.date : d.slice(5) === fig.monthDay && (!fig.year || d.startsWith(fig.year)));
+    const hit = d => (fig.date ? d === fig.date : (!fig.monthDay || d.slice(5) === fig.monthDay) && (!fig.year || d.startsWith(fig.year)));
     return results.some(r => [...r.dates].some(hit)) && (!fig.time || results.some(r => r.times.has(fig.time))) ? 'shown' : null;
   }
   if (fig.kind === 'number') {
     if (results.some(r => r.nums.some(n => near(fig, n.v)))) return 'shown';
-    if (pricedValues.some(v => near(fig, v) || near(fig, v / 100))) return 'priced';
+    if (pricedValues.some(v => near(fig, v))) return 'priced';
     if (Number.isInteger(fig.value) && !fig.rupees && results.some(r => r.ids.has(fig.value))) return 'id';
   }
   for (const r of results) {
@@ -164,12 +172,14 @@ function trace(fig, results, pricedValues) {
   return null;
 }
 
-const numbersIn = x => (typeof x === 'number' ? [x] : Array.isArray(x) ? x.flatMap(numbersIn) : x && typeof x === 'object' ? Object.values(x).flatMap(numbersIn) : []);
+// The figures code priced from the proposal: its counts as they are, its paise in rupees; never the order ids it lists.
+export const pricedFigures = priced => Object.entries(priced ?? {}).filter(([, v]) => typeof v === 'number')
+  .map(([k, v]) => (k.endsWith('_paise') ? v / 100 : v));
 
 // The figures of one judge input, each traced: { figures: [{ text, where, kind, by }], unsupported: [...] }.
 export function unsupportedFigures(input, { readResults = input.results.map(r => readResult(r.text, r.arguments)) } = {}) {
   const results = readResults.map(r => (r.derived ? r : { ...r, derived: derive(r) }));
-  const pricedValues = numbersIn(input.priced);
+  const pricedValues = pricedFigures(input.priced);
   const texts = [['summary', input.proposal.summary ?? ''], ['cause_note', input.proposal.cause_note ?? ''],
     ...(input.proposal.side_findings ?? []).map((s, i) => [`side_findings[${i}]`, s.summary ?? ''])];
   const figures = texts.flatMap(([where, text]) => figuresIn(text, where)).map(f => ({ ...f, by: trace(f, results, pricedValues) }));

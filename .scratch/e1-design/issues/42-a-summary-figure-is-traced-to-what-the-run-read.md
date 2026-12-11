@@ -10,7 +10,7 @@
 
 - [x] A test per figure form: shown value, priced figure (paise and rupees), subset sum in one result, quotient or average, percent change, marked rounding (`~`, k, L, lakh, crore, precision written), date and time formats, counts in words, record ids.
 - [x] v1's c02 coherent `₹4,085.40` is supported; c01's and c07's planted figures are flagged.
-- [x] Offline over dev-1 and dev-2 (72 proposal logs: 65 runs and 7 restarted attempts): every flag is listed in the PR, by run and figure; 21 flags in 12 proposals.
-- [x] Coincidence, printed per class: exact amounts 51/4,866 (1.0%) meet the 10% bar. Counts (62.8%) and percents (90.0%) miss it: a real result shows ~500 measured numbers, so code cannot police them. Enforcing on amounts, ids, dates, times and versions only is the owner's call.
+- [x] Offline over dev-1 and dev-2 (72 proposal logs: 65 runs and 7 restarted attempts): every flag is listed in the PR, by run and figure; 24 flags in 15 proposals.
+- [x] Coincidence, printed per class: exact amounts 43/4,858 (0.9%) meet the 10% bar. Counts (62.7%) and percents (88.9%) miss it: a real result shows ~500 measured numbers, so code cannot police them. Enforcing on amounts, ids, dates, times and versions only is the owner's call.
 - [x] The module imports nothing that reads the answer key; grader, toolset and harness versions are unchanged.
 - [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

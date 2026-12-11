@@ -112,3 +112,15 @@ test('the CLI over the controls prints flags and counts; it imports nothing that
   assert.doesNotMatch(source, /^import/m);
   assert.throws(() => main(['nothing'], { log: () => {} }), /usage/);
 });
+
+test('review fixes: priced order ids, paise only in paise fields, epochs only in time fields, years, rounding', () => {
+  const r = shown({ rows: [{ count: 4120, amount: 99900, created_at: 1794200000, size: 1800000000 }], day: '2026-11-09' });
+  const at = (summary, priced = {}) => unsupportedFigures({ proposal: { summary, cause_note: '' }, priced, results: [r] }).figures.map(f => `${f.text}:${f.by}`);
+  assert.deepEqual(at('Revenue ₹10,410.', { recoverable_orders: [10410], recoverable_paise: 412000 }), ['₹10,410:null']);
+  assert.deepEqual(at('₹4,120 is recoverable.', { recoverable_paise: 412000 }), ['₹4,120:shown']);
+  assert.deepEqual(at('Revenue ₹41.20; one payment of ₹999.'), ['₹41.20:null', '₹999:shown']);
+  assert.deepEqual(at('Size 1800000000.'), ['1800000000:shown']);
+  assert.deepEqual(at('In 2026, nothing; in 2025, nothing.'), ['2026:shown', '2025:null']);
+  assert.deepEqual(at('Down to 4,120.4, about 4121.'), ['4,120.4:null', '4121:shown']);
+  assert.deepEqual(at('Count 4119.'), ['4119:null']);
+});
