@@ -204,3 +204,34 @@ test('45A: a retry count for another event and an uncut requested window cannot 
   assert.deepEqual(check('In the last 24 hours order.paid failed after 6 attempts.', [page]).unsupported.map(f => f.text), ['24 hours', '6']);
   assert.deepEqual(check('In the last 6 hours order.paid failed after 3 attempts.', [page]).unsupported, []);
 });
+
+const report = (result, tool = 'payment_outcomes') => ({ ...shown(result), tool });
+
+test('45A: absent groups are zero only in a complete report with the requested period', () => {
+  const card = { method: 'card', status: 'captured', window: { count: 10, inr: 800 }, week_before: null };
+  const payments = report({ rows: [card], week_before: null });
+  const orders = report({ rows: [
+    { woocommerce_status: 'processing', razorpay_status: 'captured', window: card.window },
+  ] }, 'compare_records');
+  const zero = 'UPI accounted for 0% of the revenue. 0 UPI payments failed. Refunds were 0% of recorded revenue.';
+  assert.deepEqual(check(zero, [payments, orders]).unsupported, []);
+  assert.deepEqual(check(zero, []).unsupported.map(f => f.text), ['0%', '0', '0%']);
+  const empty = report({ rows: [], week_before: null });
+  assert.deepEqual(check(zero, [empty, orders]).unsupported.map(f => f.text), ['0%']);
+  assert.deepEqual(check('UPI captures rose from 0 to 0.', [payments]).unsupported.map(f => f.text), ['0']);
+  assert.deepEqual(check('UPI captures rose 10%.', [payments]).unsupported.map(f => f.text), ['10%']);
+  const broken = report({ rows: [{ method: 'upi', status: 'failed' }] });
+  assert.deepEqual(check('0 UPI payments failed.', [broken]).unsupported.map(f => f.text), ['0']);
+});
+
+test('45A: both capture values and the percentage use the stated units', () => {
+  const reports = [report({ rows: [
+    { method: 'upi', status: 'captured', window: { count: 10, inr: 800 }, week_before: { count: 10, inr: 1000 } },
+  ] }), shown({ other: 900 })];
+  const flags = s => check(s, reports).unsupported.map(f => f.text);
+  assert.deepEqual(flags('UPI captures fell from ₹1,000 to ₹800 (20%).'), []);
+  assert.deepEqual(flags('UPI captures fell from INR 1,000 to INR 800 (20%).'), []);
+  assert.deepEqual(flags('UPI captures fell from ₹10 to ₹900 (0%).'), ['₹10', '₹900', '0%']);
+  assert.deepEqual(flags('UPI captures fell from 1,000 to 800 (20%).'), ['1,000', '800', '20%']);
+  assert.deepEqual(flags('UPI captures went from 10 to 10.'), []);
+});

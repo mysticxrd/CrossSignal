@@ -206,15 +206,18 @@ function evidence(input, results) {
       if (tool === 'search_plugin_issues') for (const item of items) issues.add(item?.number);
       if (tool === 'webhook_deliveries') attempts.push(...items.filter(item => item?.status === 'failed' && Number.isInteger(item.attempts)));
     }
-    if (!Array.isArray(rows) || (now && window?.to && window.to !== now)) continue;
+    if (!Array.isArray(rows) || rows.some(r => !r?.window) || (now && window?.to && window.to !== now)) continue;
+    const prior = result.week_before === undefined ? rows.some(r => r.week_before) : Boolean(result.week_before);
     if (!tables.has(tool)) tables.set(tool, []);
-    tables.get(tool).push({ hours: Math.round(duration), rows: rows.filter(r => r?.window) });
+    tables.get(tool).push({ hours: Math.round(duration), rows, prior });
   }
   return { hours, attempts, issues, tables };
 }
 
-const total = (rows, field, period = 'window') => rows.length
-  ? rows.reduce((sum, r) => sum + (Number.isFinite(r[period]?.[field]) ? r[period][field] : NaN), 0) : NaN;
+// checks.mjs emits only groups present in either window. An empty selection
+// sums to zero within an available period. A missing measure stays unknown.
+const total = (rows, field, period = 'window') =>
+  rows.reduce((sum, r) => sum + (Number.isFinite(r[period]?.[field]) ? r[period][field] : NaN), 0);
 
 // Restrict a recognised claim to the relevant field, even if nothing matches.
 // Leave other wording to rule B. Keep the candidates on the figure so --perturb
@@ -225,8 +228,8 @@ function basis(fig, text, { tables, attempts, issues, hours }) {
   const right = text.slice(fig.at + fig.text.length).toLowerCase();
   const window = left.match(/\b(?:last|past|these|the)\s+(\d+)\s*-?(h|hrs?|hours?|days?)\b/);
   const span = window && Number(window[1]) * (window[2].startsWith('day') ? 24 : 1);
-  const from = (tool, select) => (tables.get(tool) ?? [])
-    .filter(t => !window || t.hours === span).map(t => select(t.rows)).filter(Number.isFinite);
+  const from = (tool, select, needsPrior = false) => (tables.get(tool) ?? [])
+    .filter(t => (!window || t.hours === span) && (!needsPrior || t.prior)).map(t => select(t.rows)).filter(Number.isFinite);
   if (fig.kind === 'issue') return [...issues];
   if (fig.kind === 'hours') return [...hours];
   if (fig.kind === 'number') {
@@ -235,11 +238,13 @@ function basis(fig, text, { tables, attempts, issues, hours }) {
       return attempts.filter(a => !event || a.event === event).map(a => a.attempts);
     }
     const failure = right.match(/^\s+(upi|card|wallet|netbanking) payments? (?:failed|were declined)\b/);
-    const capture = left.match(/\b(upi|card|wallet|netbanking) captures? (?:rose|fell|went|dropped) from (?:\d+ to )?$/);
+    const capture = left.match(/\b(upi|card|wallet|netbanking) captures? (?:rose|fell|went|dropped) from (?:(?:₹|inr|rs)?\s*[\d,]+(?:\.\d+)? to )?(?:inr |rs )?$/);
     if (failure || capture) {
       const method = (failure ?? capture)[1], status = failure ? 'failed' : 'captured';
-      const period = capture && left.endsWith('from ') ? 'week_before' : 'window';
-      return from('payment_outcomes', rows => total(rows.filter(r => r.method === method && r.status === status), 'count', period));
+      const period = capture && !capture[0].includes(' to ') ? 'week_before' : 'window';
+      const field = capture && (fig.rupees || /₹|\b(?:rs|inr)\b/.test(capture[0])) ? 'inr' : 'count';
+      return from('payment_outcomes', rows => total(rows.filter(r => r.method === method && r.status === status), field, period),
+        period === 'week_before');
     }
     if (fig.rupees && /^\s+of (?:paid )?orders\b[^.!?;]{0,110}\bcaptured\b[^.!?;]{0,50}\bpending\b/.test(right)) {
       return from('compare_records', rows => total(rows.filter(r => r.woocommerce_status === 'pending' && r.razorpay_status === 'captured'), 'inr'));
@@ -282,10 +287,11 @@ function basis(fig, text, { tables, attempts, issues, hours }) {
       if (revenue === 'processing') return r.woocommerce_status === 'processing';
       return r.orders === (orders ?? 'paid');
     });
-    const field = revenue ? 'inr' : 'count', prior = total(selected, field, 'week_before');
+    const field = revenue || (channel && /₹|\b(?:rs|inr|rupees)\b/.test(context)) ? 'inr' : 'count';
+    const prior = total(selected, field, 'week_before');
     const change = sign * (total(selected, field) - prior) * 100 / prior;
     return change >= 0 ? change : NaN;
-  });
+  }, true);
 }
 
 // Where a figure comes from, or null: 'shown', 'priced', or the derivation that reaches it.
