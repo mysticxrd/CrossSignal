@@ -25,7 +25,7 @@ test('45C: the worked case resolves from the records: captured revenue ₹2,63,2
 test('45C: a value, a count and a share resolve from the same report', () => {
   const failed = { woocommerce_status: 'failed', razorpay_status: 'authorized' };
   assert.equal(resolveClaim(claim({ filters: failed, operation: 'value' }), h03).current, 13533126);
-  assert.equal(resolveClaim(claim({ measure: 'count', unit: 'orders', filters: failed, operation: 'value' }), h03).current, 17);
+  assert.equal(resolveClaim(claim({ measure: 'count', unit: 'orders', filters: failed, operation: 'value', precision: 0 }), h03).current, 17);
   // Captured share of processing orders' money: 263211.74 / (263211.74 + 84645.12).
   const share = resolveClaim(claim({ operation: 'share', whole: { woocommerce_status: 'processing' } }), h03);
   assert.equal(share.whole, 26321174 + 8464512);
@@ -93,4 +93,41 @@ test('45C: the latest matching call answers, so a later read of the same window 
   const r = resolveClaim(c, [report('payment_outcomes', rows(3)), report('payment_outcomes', rows(5))]);
   assert.equal(r.current, 5);
   assert.equal(r.source, 'results[1] payment_outcomes');
+});
+
+test('45C review: a store_revenue share keeps placed and paid apart, and a part equal to its whole is refused', () => {
+  const base = { id: 'c1', measure: 'count', unit: 'orders', source: { tool: 'store_revenue', from: 10, to: 20 },
+    filters: { orders: 'paid', woocommerce_status: 'processing' }, period: 'window', operation: 'share', precision: 0 };
+  assert.match(claimShapeError({ ...base, whole: {} }), /same orders, placed or paid/);
+  assert.match(claimShapeError({ ...base, whole: { woocommerce_status: 'processing' } }), /same orders, placed or paid/);
+  assert.equal(claimShapeError({ ...base, whole: { orders: 'paid' } }), null);
+  assert.match(claimShapeError({ ...base, whole: { orders: 'paid', woocommerce_status: 'processing' } }), /narrower than its whole/);
+});
+
+test('45C review: a window after now is no zero', () => {
+  const future = { tool: 'payment_outcomes', arguments: '{"from":10,"to":20}',
+    text: JSON.stringify({ result: { window: { from: '2026-12-05 10:00:00', to: '2026-12-05 12:00:00' }, week_before: null, rows: [] }, as_of: '2026-12-04 14:00:00' }) };
+  const c = { id: 'c1', measure: 'count', unit: 'payments', source: { tool: 'payment_outcomes', from: 10, to: 20 },
+    filters: {}, period: 'window', operation: 'value', whole: null, precision: 0 };
+  assert.match(resolveClaim(c, [future]).reason, /a window after now/);
+});
+
+test('45C review: ids are c1 to c99, a count has precision 0, a malformed claim does not take its id, no claims is []', () => {
+  for (const id of ['c0', 'c01', 'c100']) assert.match(claimShapeError(claim({ id })), /id is c1 to c99/);
+  assert.match(claimShapeError(claim({ measure: 'count', unit: 'orders', operation: 'value', precision: 1 })), /precision 0/);
+  const [bad, good] = resolveClaims([claim({ precision: 3 }), claim()], h03);
+  assert.match(bad.reason, /precision/);
+  assert.equal(good.ok, true);
+  assert.deepEqual(resolveClaims(null, h03), []);
+  assert.deepEqual(resolveClaims(undefined, h03), []);
+});
+
+test('45C review: a later failed call of the same window does not hide an earlier read', () => {
+  const rows = [{ method: 'upi', status: 'captured', window: { count: 4, inr: 4 }, week_before: { count: 1, inr: 1 } }];
+  const failed = { tool: 'payment_outcomes', arguments: '{"from":10,"to":20}', text: '{"error":{"code":"SERVER_ERROR"}}' };
+  const c = { id: 'c1', measure: 'count', unit: 'payments', source: { tool: 'payment_outcomes', from: 10, to: 20 },
+    filters: { method: 'upi' }, period: 'window', operation: 'value', whole: null, precision: 0 };
+  const r = resolveClaim(c, [report('payment_outcomes', rows), failed]);
+  assert.equal(r.current, 4);
+  assert.equal(r.source, 'results[0] payment_outcomes');
 });

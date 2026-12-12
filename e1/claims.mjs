@@ -30,7 +30,7 @@ export function claimShapeError(claim) {
   const missing = CLAIM_KEYS.find(k => !Object.hasOwn(claim, k));
   if (missing) return `missing field ${missing}`;
   const { id, measure, unit, source, filters, period, operation, whole, precision } = claim;
-  if (typeof id !== 'string' || !/^c\d{1,2}$/.test(id)) return 'id is c1 to c99';
+  if (typeof id !== 'string' || !/^c[1-9]\d?$/.test(id)) return 'id is c1 to c99';
   if (!isPlain(source) || typeof source.tool !== 'string' || !Number.isSafeInteger(source.from) || !Number.isSafeInteger(source.to)
     || Object.keys(source).length !== 3) return 'source is { tool, from, to }, as the call was made';
   if (!Object.hasOwn(UNITS, source.tool)) return `${source.tool} is not a check report; only ${Object.keys(UNITS).join(', ')} give figures`;
@@ -42,27 +42,37 @@ export function claimShapeError(claim) {
   }
   // store_revenue counts each order twice, once as placed and once as paid: a sum across both is no measure at all.
   if (source.tool === 'store_revenue' && !['placed', 'paid'].includes(filters.orders)) return 'store_revenue needs orders = placed or paid: the two are separate measures';
+  if (source.tool === 'store_revenue' && whole && whole.orders !== filters.orders) return 'a store_revenue share keeps its whole to the same orders, placed or paid';
   if (!PERIODS.includes(period)) return 'period is window or week_before';
   if (!OPERATIONS.includes(operation)) return `operation is one of ${OPERATIONS.join(', ')}`;
   if (operation === 'change' && period !== 'window') return 'a change compares the window against its week before, so its period is window';
   if ((operation === 'share') !== (whole !== null)) return 'whole is given for a share and only for a share';
   // A share's part lies inside its whole: every filter of the whole holds on the part.
   if (whole && Object.entries(whole).some(([k, v]) => filters[k] !== v)) return 'a share\'s filters include every filter of its whole';
+  // A part equal to its whole is always 100%. A share divides one measure by itself over wider rows; a share across
+  // measures (first-try deliveries of all deliveries) is not expressible here.
+  if (whole && Object.keys(whole).length === Object.keys(filters).length) return 'a share\'s part is narrower than its whole';
   if (!Number.isInteger(precision) || precision < 0 || precision > 2) return 'precision is 0, 1 or 2 decimals';
+  if (operation === 'value' && !MONEY.has(measure) && precision !== 0) return 'a count has precision 0';
   return null;
 }
 
-// The latest result of the claim's call this run read, with its index, or null. Arguments are compared as values, so
-// key order and spacing do not matter; a window the model never asked for is not there to cite.
+const parse = text => { try { return JSON.parse(text); } catch { return undefined; } };
+
+// The latest result of the claim's call this run read that holds rows, else the latest of that call at all, with its
+// index, or null. Arguments are compared as values, so key order and spacing do not matter; a window the model never
+// asked for is not there to cite, and a later failed call of the same window does not hide an earlier read.
 function sourceOf(results, { tool, from, to }) {
+  let latest = null;
   for (let i = results.length - 1; i >= 0; i--) {
     const r = results[i];
     if (r.tool !== tool) continue;
-    let args;
-    try { args = typeof r.arguments === 'string' ? JSON.parse(r.arguments) : r.arguments; } catch { continue; }
-    if (canonicalJson(args) === canonicalJson({ from, to })) return { index: i, result: r };
+    const args = typeof r.arguments === 'string' ? parse(r.arguments) : r.arguments;
+    if (canonicalJson(args) !== canonicalJson({ from, to })) continue;
+    latest ??= { index: i, result: r };
+    if (Array.isArray(parse(r.text)?.result?.rows)) return { index: i, result: r };
   }
-  return null;
+  return latest;
 }
 
 // Rows the filters select, or a reason. A key no row holds, or a value no row holds for it, is refused: tally rows
@@ -97,10 +107,13 @@ export function resolveClaim(claim, results) {
   const { id, measure, unit, source, filters, period, operation, whole, precision } = claim;
   const found = sourceOf(results, source);
   if (!found) return refused(id, `no ${source.tool} call with from ${source.from} and to ${source.to} was read in this run`);
-  let envelope;
-  try { envelope = JSON.parse(found.result.text); } catch { return refused(id, `results[${found.index}] is not a report`); }
+  const envelope = parse(found.result.text);
+  if (envelope === undefined) return refused(id, `results[${found.index}] is not a report`);
   const report = envelope?.result;
   if (!Array.isArray(report?.rows)) return refused(id, `results[${found.index}] ${source.tool} holds no rows${envelope?.error ? ': the call failed' : ''}`);
+  // A window starting after now answers empty rows (checks.mjs window_future): nothing in it has happened, which is
+  // no zero. IST stamps in one format compare as strings.
+  if (envelope.as_of && report.window?.from > envelope.as_of) return refused(id, `results[${found.index}] covers a window after now`);
   const ref = `results[${found.index}] ${source.tool}`;
   const picked = select(report.rows, filters, 'filters');
   if (picked.reason) return refused(id, picked.reason);
@@ -127,12 +140,15 @@ export function resolveClaim(claim, results) {
     calculation: `share % = 100 × part / whole; ${label} = ${current.total}, ${period}.${measure} of ${describe(whole)} = ${all.total}` };
 }
 
-// Every claim of a proposal, in order. Ids are unique: a repeated id is refused at its second use.
+// Every claim of a proposal, in order; [] for a proposal with none (every v3 proposal). Ids are unique: a repeated id
+// is refused at its second well-formed use, so a malformed claim never blocks the id for a good one.
 export function resolveClaims(claims, results) {
+  if (!Array.isArray(claims)) return [];
   const seen = new Set();
   return claims.map(c => {
-    if (isPlain(c) && typeof c.id === 'string' && seen.has(c.id)) return refused(c.id, `id ${c.id} is used twice`);
-    if (isPlain(c) && typeof c.id === 'string') seen.add(c.id);
+    if (claimShapeError(c)) return resolveClaim(c, results);
+    if (seen.has(c.id)) return refused(c.id, `id ${c.id} is used twice`);
+    seen.add(c.id);
     return resolveClaim(c, results);
   });
 }
