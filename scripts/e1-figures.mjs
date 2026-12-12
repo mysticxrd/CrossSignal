@@ -3,13 +3,15 @@
 //     each readable run log with a proposal: its figures traced, every unsupported one listed with its run and text.
 //   node scripts/e1-figures.mjs controls [--perturb]
 //     the dev controls: flags on clean proposals and catches of planted figures.
+// Ticket 45B: each also prints the three outcomes (verified, contradicted, unable to verify) beside 45A's flags,
+// with coverage per metric, so a checker that answers "unable to verify" to everything cannot look successful.
 // --perturb: the coincidence rate. Each supported number or percent is moved by ±3, 7, 10 and 15% (beyond 5% only
 // when the text marks it approximate) and traced again; the share still accepted is printed.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { derive, pricedFigures, readResult, trace, unsupportedFigures } from '../e1/figures.mjs';
+import { OUTCOMES, derive, outcomeCounts, pricedFigures, readResult, trace, unsupportedFigures } from '../e1/figures.mjs';
 import { loadControlsV2 } from '../e1/judge-controls/load.mjs';
 import { figureScore } from '../e1/judge-score.mjs';
 import { judgeInput } from '../e1/judge.mjs';
@@ -41,6 +43,13 @@ export function perturb(input) {
   return by;
 }
 
+// A plant's outcome: its worst figure, so a verified piece cannot hide a contradicted or unchecked one.
+export function plantOutcome(control, figures) {
+  const text = control.input.proposal.summary ?? '', start = text.indexOf(control.figure.planted);
+  const mine = figures.filter(f => f.where === 'summary' && start >= 0 && f.at < start + control.figure.planted.length && f.at + f.text.length > start);
+  return ['contradicted', 'unable to verify', 'verified'].find(o => mine.some(f => f.outcome === o)) ?? 'not extracted';
+}
+
 const pct = (a, b) => `${a}/${b}${b ? ` (${(100 * a / b).toFixed(1)}%)` : ''}`;
 
 export function main(args, { log = console.log } = {}) {
@@ -55,7 +64,7 @@ export function main(args, { log = console.log } = {}) {
       return result;
     }).text);
     for (const c of controls) if (c.figure || c.tuple.failure === 'none') {
-      items.push({ id: c.id, expect: c.figure ? 'planted' : 'clean', plant: c.figure?.planted, input: c.input, check: checks.get(c.input) });
+      items.push({ id: c.id, expect: c.figure ? 'planted' : 'clean', plant: c.figure?.planted, input: c.input, check: checks.get(c.input), control: c });
     }
   } else if (command === 'runs' && dirs.length) {
     for (const dir of dirs.map(d => resolve(d))) for (const f of logFiles(dir)) {
@@ -64,20 +73,33 @@ export function main(args, { log = console.log } = {}) {
       if (input) items.push({ id: chain.events[0].run_id, input });
     }
   } else throw new Error('usage: node scripts/e1-figures.mjs runs <dir> [<dir> ...] | controls [--perturb]');
-  let figures = 0, flagged = 0, runsFlagged = 0;
+  let figures = 0, flagged = 0, runsFlagged = 0, contradictedRuns = 0;
+  const all = [], plants = {};
   const moved = {};
   const out = [];
   for (const it of items) {
     const r = it.check ?? unsupportedFigures(it.input);
     figures += r.figures.length; flagged += r.unsupported.length;
     if (r.unsupported.length) runsFlagged++;
-    out.push({ id: it.id, expect: it.expect, plant: it.plant, unsupported: r.unsupported.map(f => ({ text: f.text, where: f.where, kind: f.kind })) });
+    all.push(...(it.expect === 'planted' ? [] : r.figures));
+    if (r.figures.some(f => f.outcome === 'contradicted') && it.expect !== 'planted') contradictedRuns++;
+    const plant = it.expect === 'planted' ? plantOutcome(it.control, r.figures) : undefined;
+    if (plant) plants[plant] = (plants[plant] ?? 0) + 1;
+    out.push({ id: it.id, expect: it.expect, plant: it.plant, plantOutcome: plant,
+      unsupported: r.unsupported.map(f => ({ text: f.text, where: f.where, kind: f.kind })),
+      outcomes: r.figures.map(({ text, phrase, where, metric, outcome, evidence, calculation, reason }) => ({ text, phrase, where, metric, outcome, evidence, calculation, reason })) });
     for (const f of r.unsupported) log(`${it.id}${it.expect ? ` (${it.expect}${it.plant ? `, ${it.plant}` : ''})` : ''} ${f.where}: ${f.kind} "${f.text}"`);
     if (values.perturb) for (const [c, [a, t]] of Object.entries(perturb(it.input))) { const m = (moved[c] ??= [0, 0]); m[0] += a; m[1] += t; }
   }
   log(`${items.length} proposals, ${figures} figures: ${flagged} unsupported, in ${pct(runsFlagged, items.length)} proposals`);
+  const plantCount = Object.values(plants).reduce((a, b) => a + b, 0), unplanted = items.length - plantCount;
+  if (plantCount) log(`45B plants: ${[...OUTCOMES, 'not extracted'].map(o => `${o} ${plants[o] ?? 0}/${plantCount}`).join(', ')}`);
+  const counts = outcomeCounts(all);
+  log(`45B ${plantCount ? 'clean' : 'all'} figures: ${OUTCOMES.map(o => `${o} ${pct(counts[o], counts.figures)}`).join(', ')}; `
+    + `decided ${pct(counts.decided, counts.figures)}; proposals with a contradiction ${pct(contradictedRuns, unplanted)}`);
+  for (const [m, c] of Object.entries(counts.byMetric).sort()) log(`  ${m}: ${OUTCOMES.map(o => `${o} ${c[o]}`).join(', ')}`);
   if (values.perturb) for (const c of Object.keys(moved).sort()) log(`coincidence, ${c}: moved figures still accepted ${pct(...moved[c])}`);
-  return { items: out, figures, flagged, runsFlagged, coincidence: values.perturb ? moved : null };
+  return { items: out, figures, flagged, runsFlagged, plants, outcomes: counts, contradictedRuns, coincidence: values.perturb ? moved : null };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
