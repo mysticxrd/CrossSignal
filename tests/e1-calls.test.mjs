@@ -34,7 +34,8 @@ test('a run log gives one row per send, its component, and the run against its c
   const { calls, run } = rowsFromRunLog(runEvents, 'a.jsonl');
   assert.deepEqual(calls.map(c => [c.component, c.send, c.answered, c.finish ?? null, c.cap ?? null]),
     [['agent', 1, true, 'length', 8192], ['shorten', 2, true, 'stop', 2048], ['agent', 3, false, null, null]]);
-  assert.deepEqual(run, { source: 'a.jsonl', run_id: 'run-a', case_id: 'dev-05', calls: 0, call_cap: 30, forced_at_call_cap: true });
+  assert.deepEqual(run, { source: 'a.jsonl', run_id: 'run-a', case_id: 'dev-05', calls: 0, call_cap: 30, forced_at_call_cap: true,
+    refusals: [], refused_twice: [] });
 });
 
 test('a real fixture run log reads whole: every send answered, calls counted as the loop counts them', () => {
@@ -132,4 +133,29 @@ test('sendE1 sends the body it is given, byte for byte', async () => {
   const budget = { reserve() {}, settle() {} };
   await sendE1({ body, card, key: 'test-key-not-real-0123456789', budget, runId: 'r', send: 1, fetchImpl });
   assert.equal(sent, JSON.stringify(body));
+});
+
+// Ticket 02: refusals, as e1/loop.mjs logs a tool call (call_intent) and its envelope (call_outcome.result).
+const refused = (seq, tool, field, description = 'The field is too long') => [
+  { seq, type: 'call_intent', tool },
+  { seq: seq + 1, type: 'call_outcome', intent: seq, result: JSON.stringify({ error: { code: 'BAD_REQUEST_ERROR', description, field } }) }];
+const ran = (seq, tool) => [{ seq, type: 'call_intent', tool }, { seq: seq + 1, type: 'call_outcome', intent: seq, result: JSON.stringify({ result: {} }) }];
+
+test('refusals: the same field refused on a tool\'s next call too, and one refusal across runs', () => {
+  const run = (id, events) => rowsFromRunLog([{ seq: 0, type: 'header', run_id: id }, ...events], `${id}.jsonl`).run;
+  // r1: summary refused, a read between, summary refused again: twice in a row for propose. r2: summary then
+  // cause_note, a different field, so not twice. r3: summary once. r4: a read refused once, then fine.
+  const runs = [
+    run('r1', [...refused(1, 'propose', 'summary'), ...ran(3, 'store_revenue'), ...refused(5, 'propose', 'summary')]),
+    run('r2', [...refused(1, 'propose', 'summary'), ...refused(3, 'propose', 'cause_note')]),
+    run('r3', refused(1, 'propose', 'summary')),
+    run('r4', [...refused(1, 'wc_list_orders', 'cursor', 'The cursor is not valid for this request'), ...ran(3, 'wc_list_orders')]),
+  ];
+  const got = flag([], runs).map(f => `${f.check}:${f.run_id ?? f.runs.join('+')}:${f.why}`);
+  assert.deepEqual(got.sort(), [
+    'refused_twice_in_a_row:r1:propose: The field is too long (summary)',
+    'repeated_refusal:r1+r2+r3:propose: The field is too long (summary) in 3 of 4 run logs',
+  ].sort());
+  assert.match(renderReport({ calls: [], runs, files: { found: 4, read: 4, other: [] }, skipped: [] }, flag([], runs)),
+    /repeated_refusal tool: propose: The field is too long \(summary\) in 3 of 4 run logs/);
 });

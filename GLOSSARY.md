@@ -462,6 +462,10 @@ _Avoid_: baseline (that is the checklist baseline), control, v0
 A harness change made in practice to repair a failure mode seen in development run logs, measured on development cases only and folded into rung 0.
 _Avoid_: tweak, patch, rung
 
+**Mistake type**:
+A pattern of model failure, named with the check in `scripts/e1-calls.mjs` that spots it, so it is looked for in every place the harness calls a model (the agent, the shortener, the judge) at once and fixed one place at a time. Listed in `docs/mistake-types.md`.
+_Avoid_: failure mode (one failure in one place), bug class, error category
+
 **Candidate**:
 A harness change considered for a rung, eligible only once error analysis names the failure mode it targets, and kept or reverted on development cases by a rule written before its batch.
 _Avoid_: experiment, idea, feature
