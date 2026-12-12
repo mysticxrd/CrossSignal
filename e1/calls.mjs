@@ -1,0 +1,122 @@
+// Ticket 01 of e1-mistake-types (.scratch/e1-mistake-types/spec.md): one row per model call, read from what the
+// harness already saves, so a known mistake type can be noticed wherever it happens. Every E1 call goes through
+// sendE1 (e1/provider.mjs), and each caller keeps the answered call whole: the run log's `send_outcome.response`
+// (agent and shortener, e1/loop.mjs transmit), the judge file's `raw` and `usage` (e1/judge.mjs judgeOnce) and the
+// probe's `<name>.response.json` (e1/probe.mjs). Nothing here sends, writes or changes a run: it only reads.
+// order-recovery's transport and the v0.1 investigator's are separate and not read.
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { JUDGE_SETTINGS } from './judge.mjs';
+import { LOOP_CAPS, countCalls } from './loop.mjs';
+import { SHORTEN } from './shorten.mjs';
+
+// Output caps by component, as the code sets them now. A batch sent under another cap is read with `--cap`.
+export const CAPS = Object.freeze({ agent: LOOP_CAPS.output_tokens, shorten: SHORTEN.output_tokens,
+  judge: JUDGE_SETTINGS.max_completion_tokens, calls: LOOP_CAPS.calls });
+// The owner's rule (B + A): at least half the call's own cap, or over three times its component's median.
+export const RULE = Object.freeze({ share: 0.5, ratio: 3, min_sample: 5 });
+
+const capOf = (component, caps) => caps[component] ?? caps[component.split(':')[0]] ?? null;
+
+function answered(source, run_id, component, send, response, caps, cap = capOf(component, caps)) {
+  const usage = response?.usage ?? {}, finish = response?.choices?.[0]?.finish_reason ?? null;
+  return { source, run_id, component, send, answered: true, finish, output: usage.completion_tokens ?? null,
+    reasoning: usage.completion_tokens_details?.reasoning_tokens ?? 0, cap };
+}
+
+// One run log's events: a row per send (answered or not) and the run's calls against the call cap.
+export function rowsFromRunLog(events, source, caps = CAPS) {
+  const header = events[0], run_id = header.run_id;
+  const outcomes = new Map(events.filter(e => e.type === 'send_outcome').map(e => [e.intent, e]));
+  const calls = events.filter(e => e.type === 'send_intent').map(intent => {
+    const component = intent.purpose === 'shorten_summary' ? 'shorten' : 'agent', outcome = outcomes.get(intent.seq);
+    return outcome ? answered(source, run_id, component, intent.send, outcome.response, caps)
+      : { source, run_id, component, send: intent.send, answered: false };
+  });
+  const forced = events.find(e => e.type === 'send_intent' && e.forced_by === 'calls');
+  return { calls, run: { source, run_id, case_id: header.case_id ?? null, calls: countCalls(events), call_cap: caps.calls,
+    forced_at_call_cap: Boolean(forced) } };
+}
+
+// One judge file's lines: a row per judge call. A call with no answer saved (provider failure) has no `raw`.
+export const rowsFromJudgeFile = (lines, source, caps = CAPS) => lines.map(line => (line.raw
+  ? answered(source, line.run_id, `judge:${line.judge}`, line.send, line.raw, caps)
+  : { source, run_id: line.run_id, component: `judge:${line.judge}`, send: line.send ?? null, answered: false }));
+
+const median = values => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] : null;
+};
+
+// The flags. Each is { check, ...row or run, why }. Observe only: the report prints them, nothing acts on them.
+export function flag(calls, runs, rule = RULE) {
+  const flags = [], byComponent = new Map();
+  for (const c of calls.filter(c => c.answered)) byComponent.set(c.component, [...(byComponent.get(c.component) ?? []), c]);
+  const medians = new Map([...byComponent].map(([k, rows]) => [k, rows.length >= rule.min_sample ? median(rows.map(r => r.reasoning)) : null]));
+  for (const c of calls) {
+    if (!c.answered) { flags.push({ check: 'no_answer', ...c, why: 'no saved answer' }); continue; }
+    if (c.finish === 'length') flags.push({ check: 'cut_off', ...c, why: `cut at ${c.output} of ${c.cap ?? '?'} output tokens` });
+    else if (c.cap && c.output >= rule.share * c.cap) flags.push({ check: 'near_cap', ...c, why: `${c.output} of ${c.cap} output tokens` });
+    const m = medians.get(c.component);
+    if (m && c.reasoning > rule.ratio * m) flags.push({ check: 'above_median', ...c, why: `reasoning ${c.reasoning}, component median ${m}` });
+  }
+  const callMedian = runs.length >= rule.min_sample ? median(runs.map(r => r.calls)) : null;
+  for (const r of runs) {
+    if (r.forced_at_call_cap) flags.push({ check: 'forced_at_call_cap', ...r, why: `${r.calls} of ${r.call_cap} calls, proposal forced` });
+    if (callMedian && r.calls > rule.ratio * callMedian) flags.push({ check: 'calls_above_median', ...r, why: `${r.calls} calls, median run ${callMedian}` });
+  }
+  return flags;
+}
+
+const walk = dir => readdirSync(dir).flatMap(name => {
+  const path = join(dir, name);
+  return statSync(path).isDirectory() ? walk(path) : [path];
+});
+
+// Reads every file under `dirs`. A file is a run log (first line a run's header), a judge file (lines carry `judge` and
+// `judge_version`), a probe answer (`<name>.response.json`, its cap from `<name>.request.json`) or not a call record;
+// every file and every unreadable line is accounted for, so the report shows what it read against what it found.
+export function readCalls(dirs, caps = CAPS) {
+  const calls = [], runs = [], files = { found: 0, read: 0, other: [] }, skipped = [];
+  for (const path of dirs.flatMap(walk)) {
+    files.found += 1;
+    if (path.endsWith('.response.json')) {
+      const request = JSON.parse(readFileSync(path.replace(/\.response\.json$/, '.request.json'), 'utf8'));
+      calls.push(answered(path, basename(dirname(path)), 'probe', basename(path, '.response.json'),
+        JSON.parse(readFileSync(path, 'utf8')), caps, request.max_completion_tokens ?? null));
+      files.read += 1;
+      continue;
+    }
+    if (!path.endsWith('.jsonl')) { files.other.push(path); continue; }
+    const lines = [];
+    readFileSync(path, 'utf8').split('\n').forEach((text, i) => {
+      if (!text.trim()) return;
+      try { lines.push(JSON.parse(text)); } catch { skipped.push({ path, line: i + 1, why: 'not JSON' }); }
+    });
+    // The simulator's own log (`.sim.jsonl`) opens with a header too, but carries no run id and no sends.
+    if (lines[0]?.type === 'header' && lines[0].run_id) {
+      const { calls: c, run } = rowsFromRunLog(lines, path, caps);
+      calls.push(...c); runs.push(run); files.read += 1;
+    } else if (lines.length && lines.every(l => l.judge && l.judge_version)) {
+      calls.push(...rowsFromJudgeFile(lines, path, caps)); files.read += 1;
+    } else files.other.push(path);
+  }
+  return { calls, runs, files, skipped };
+}
+
+export function renderReport({ calls, runs, files, skipped }, flags, caps = CAPS) {
+  const components = [...new Set(calls.map(c => c.component))].sort();
+  const count = check => flags.filter(f => f.check === check).length;
+  return [
+    `Files read ${files.read} of ${files.found} (${files.other.length} not call records)`,
+    ...skipped.map(s => `skipped ${s.path}:${s.line}: ${s.why}`),
+    `Calls ${calls.length} (${calls.filter(c => !c.answered).length} with no answer) in ${runs.length} run logs`,
+    ...components.map(k => {
+      const rows = calls.filter(c => c.component === k && c.answered), cut = rows.filter(c => c.finish === 'length').length;
+      return `  ${k}: ${rows.length} answered, ${cut} cut off, cap ${capOf(k, caps) ?? 'from request'}, median reasoning ${median(rows.map(r => r.reasoning)) ?? '-'}`;
+    }),
+    `Flags: cut_off ${count('cut_off')}, near_cap ${count('near_cap')}, above_median ${count('above_median')}, `
+      + `forced_at_call_cap ${count('forced_at_call_cap')}, calls_above_median ${count('calls_above_median')}, no_answer ${count('no_answer')}`,
+    ...flags.filter(f => f.check !== 'no_answer').map(f => `${f.check} ${f.component ?? 'run'} ${f.run_id}${f.send != null ? ` send ${f.send}` : ''}: ${f.why}`),
+  ].join('\n');
+}
