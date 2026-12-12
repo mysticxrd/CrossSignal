@@ -233,8 +233,9 @@ function deliveryStatus(left) {
   const outcome = [...left.matchAll(/\b(?:failed|403|delivered|succeeded)\b/g)].at(-1);
   if (!outcome) return undefined;
   if (outcome[0] === 'failed' || outcome[0] === '403') return 'failed';
-  // Keep negation local to the final verb, including "could not be delivered".
-  const negated = /(?:\bnot|\bnever|n['’]t)\s+(?:(?:be|been|have|[a-z]+ly)\s+)*$/.test(left.slice(0, outcome.index));
+  // "Failed to be delivered" describes a failure. Keep that modifier local
+  // to the final verb so a subsequent successful delivery can supersede it.
+  const negated = /(?:\bfailed\s+to|\bnot|\bnever|n['’]t)\s+(?:(?:be|been|have|[a-z]+ly)\s+)*$/.test(left.slice(0, outcome.index));
   return negated ? 'failed' : 'delivered';
 }
 

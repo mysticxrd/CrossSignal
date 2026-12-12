@@ -243,11 +243,14 @@ test('45A: retry evidence must match both the event and its delivery outcome', (
   assert.deepEqual(flags('The order.paid webhook was not delivered after 6 attempts.'), []);
   assert.deepEqual(flags('The order.paid webhook was never delivered after 3 attempts.'), ['3']);
   assert.deepEqual(flags("The order.paid webhook wasn't delivered after 3 attempts."), ['3']);
-  for (const wording of ['could not be delivered', 'was not successfully delivered', "couldn't be delivered", 'has never been successfully delivered']) {
+  for (const wording of ['could not be delivered', 'was not successfully delivered', "couldn't be delivered",
+    'has never been successfully delivered', 'failed to be delivered', 'failed to be successfully delivered']) {
     assert.deepEqual(flags(`The order.paid webhook ${wording} after 6 attempts.`), [], wording);
     assert.deepEqual(flags(`The order.paid webhook ${wording} after 3 attempts.`), ['3'], wording);
   }
   assert.deepEqual(flags('The order.paid webhook was successfully delivered after 3 attempts.'), []);
+  assert.deepEqual(flags('The order.paid webhook failed to be delivered initially, then was delivered after 3 attempts.'), []);
+  assert.deepEqual(flags('The order.paid webhook failed to be delivered initially, then was delivered after 6 attempts.'), ['6']);
   assert.deepEqual(flags('The order.paid webhook was not delivered at first but was delivered after 6 attempts.'), ['6']);
   assert.deepEqual(flags('order.paid failed after 6 attempts; payment.authorized succeeded after 6 attempts.'), []);
   assert.deepEqual(flags('order.paid failed after 6 attempts; payment.authorized succeeded after 3 attempts.'), ['3']);
