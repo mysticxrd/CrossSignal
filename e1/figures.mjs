@@ -8,8 +8,7 @@
 // by coincidence: sums are of a whole field, a whole field within one value of a sibling field ("all pending orders"),
 // or two or three records of a field with at most SHORT values; ratios only pair comparable values, two in one record
 // or one field across at most SHORT records (a day against the week before). `scripts/e1-figures.mjs --perturb`
-// measures the coincidence rate by class. On dev-1 and dev-2 it is about 1% for exact amounts, but 63% for small counts
-// and 90% for percents: a real result shows ~500 measured numbers, so code cannot tell a wrong count or percent there.
+// measures the coincidence rate by class. For claims tied to specific reports below, only those fields count.
 
 // The longest list of one field that sums of a few records and cross-record comparisons are taken over.
 const SHORT = 8;
@@ -74,13 +73,15 @@ function readResult(text, args = null) {
   let parsed;
   try { parsed = JSON.parse(text); } catch { parsed = text; }
   walk(parsed, null, '$', '$');
+  let requested;
   if (args) {
     const asked = readResult(typeof args === 'string' ? args : JSON.stringify(args));
+    requested = asked.envelope;
     for (const d of asked.dates) dates.add(d);
     for (const t of asked.times) times.add(t);
     for (const t of asked.instants) instants.add(t);
   }
-  return { nums, ids, entities, dates, times, instants, literal, labels };
+  return { nums, ids, entities, dates, times, instants, literal, labels, envelope: parsed, requested };
 }
 
 // Values one result's arithmetic reaches, each with how: sums, averages, ratios and percents (rule B, items 2-4).
@@ -133,8 +134,18 @@ function figuresIn(text, where) {
   const claim = (m, fig) => { if (taken.some(([a, b]) => m.index < b && a < m.index + m[0].length)) return; taken.push([m.index, m.index + m[0].length]); found.push({ ...fig, text: m[0].trim(), where, at: m.index }); };
   // A record id (pay_…, msg_…) holds a digit; a template name (order_confirmed) doesn't.
   for (const m of text.matchAll(/\b[a-z]{2,6}_(?=[A-Za-z]*\d)[A-Za-z0-9]{8,}\b/g)) claim(m, { kind: 'id' });
-  // The window a summary frames itself by ("the last 24h", "in two hours") is the trigger's or the plan's, not a
-  // record's: it is skipped, never traced.
+  for (const m of text.matchAll(/#(\d+)\b/g)) {
+    if (/\b(?:issue|bug|plugin|known)\s*$/i.test(text.slice(0, m.index)) || /^\s+(?:bug|issue)\b/i.test(text.slice(m.index + m[0].length))) {
+      claim(m, { kind: 'issue', value: Number(m[1]) });
+    }
+  }
+  for (const m of text.matchAll(/\b(\d+)\s*-?(?:hours?|hrs?|h)\b/gi)) {
+    if (/\b(?:these|last|past|previous)\s+$/i.test(text.slice(0, m.index)) ||
+        (/\bthe\s+$/i.test(text.slice(0, m.index)) && /^\s+(?:to|ending|before|since)\b/i.test(text.slice(m.index + m[0].length)))) {
+      claim(m, { kind: 'hours', value: Number(m[1]) });
+    }
+  }
+  // Other relative times can describe plans ("in two hours") rather than measured windows.
   for (const m of text.matchAll(new RegExp(`\\b(?:last|past|next|previous|in|within|every)\\s+(?:\\d+|${WORDS.join('|')})\\s?-?(?:h|hrs?|hours?|days?|weeks?|min(?:ute)?s?)\\b`, 'gi'))) taken.push([m.index, m.index + m[0].length]);
   for (const m of text.matchAll(/\b\d+\.\d+\.\d+\b/g)) claim(m, { kind: 'version' });
   for (const m of text.matchAll(/\b(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::\d{2})?)?/g)) {
@@ -168,8 +179,121 @@ const near = (fig, v, tol = fig.tol) => {
   return Math.abs(off) <= tol + 1e-9 || (fig.kind === 'number' && (fig.rupees || fig.value >= 1000) && Number.isInteger(fig.value) && off >= 0 && off < 1);
 };
 
+function windowHours(from, to) {
+  if (Number.isFinite(from) && Number.isFinite(to)) return (to - from) / 3600;
+  const ms = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d)?$/.test(s) ? Date.parse(s.replace(' ', 'T') + 'Z') : NaN;
+  return (ms(to) - ms(from)) / 3600000;
+}
+
+// Ticket 45A. Read the labelled rows before derive drops their units and periods.
+// Restrict comparisons to one current report at a time. Earlier days in a run
+// must not supply a convenient value for today's comparison.
+function evidence(input, results) {
+  const tables = new Map(), attempts = [], hours = new Set();
+  // These two public references are named in judge-guidelines.md. Other issue
+  // numbers require an actual plugin search hit. Neither establishes a cause.
+  const issues = new Set([664, 670]);
+  for (const [i, { tool }] of input.results.entries()) {
+    const { result, as_of: now } = results[i].envelope ?? {};
+    if (!result) continue;
+    const { window, rows, items } = result;
+    // Use the returned bounds when the tool shortened a requested window.
+    const bounds = window ?? results[i].requested;
+    const duration = windowHours(bounds?.from ?? bounds?.after, bounds?.to ?? bounds?.before);
+    // Compare at the precision written, e.g. 23h50m rounds to 24 whole hours.
+    if (duration >= 0.5) hours.add(Math.round(duration));
+    if (Array.isArray(items)) {
+      if (tool === 'search_plugin_issues') for (const item of items) issues.add(item?.number);
+      if (tool === 'webhook_deliveries') attempts.push(...items.filter(item => item?.status === 'failed' && Number.isInteger(item.attempts)));
+    }
+    if (!Array.isArray(rows) || (now && window?.to && window.to !== now)) continue;
+    if (!tables.has(tool)) tables.set(tool, []);
+    tables.get(tool).push({ hours: Math.round(duration), rows: rows.filter(r => r?.window) });
+  }
+  return { hours, attempts, issues, tables };
+}
+
+const total = (rows, field, period = 'window') => rows.length
+  ? rows.reduce((sum, r) => sum + (Number.isFinite(r[period]?.[field]) ? r[period][field] : NaN), 0) : NaN;
+
+// Restrict a recognised claim to the relevant field, even if nothing matches.
+// Leave other wording to rule B. Keep the candidates on the figure so --perturb
+// checks the same claim when it changes only the value.
+function basis(fig, text, { tables, attempts, issues, hours }) {
+  const sentence = text.slice(0, fig.at).toLowerCase().split(/[!?]|\.\s+/).at(-1);
+  const left = sentence.split(/;|\b(?:while|but)\b/).at(-1);
+  const right = text.slice(fig.at + fig.text.length).toLowerCase();
+  const window = left.match(/\b(?:last|past|these|the)\s+(\d+)\s*-?(h|hrs?|hours?|days?)\b/);
+  const span = window && Number(window[1]) * (window[2].startsWith('day') ? 24 : 1);
+  const from = (tool, select) => (tables.get(tool) ?? [])
+    .filter(t => !window || t.hours === span).map(t => select(t.rows)).filter(Number.isFinite);
+  if (fig.kind === 'issue') return [...issues];
+  if (fig.kind === 'hours') return [...hours];
+  if (fig.kind === 'number') {
+    if (/after\s+$/.test(left) && /^\s+attempts?\b/.test(right) && /fail|403|webhook|deliver/.test(left)) {
+      const event = sentence.match(/\b(order\.paid|payment\.authorized|refund\.created)\b/)?.[1];
+      return attempts.filter(a => !event || a.event === event).map(a => a.attempts);
+    }
+    const failure = right.match(/^\s+(upi|card|wallet|netbanking) payments? (?:failed|were declined)\b/);
+    const capture = left.match(/\b(upi|card|wallet|netbanking) captures? (?:rose|fell|went|dropped) from (?:\d+ to )?$/);
+    if (failure || capture) {
+      const method = (failure ?? capture)[1], status = failure ? 'failed' : 'captured';
+      const period = capture && left.endsWith('from ') ? 'week_before' : 'window';
+      return from('payment_outcomes', rows => total(rows.filter(r => r.method === method && r.status === status), 'count', period));
+    }
+    if (fig.rupees && /^\s+of (?:paid )?orders\b[^.!?;]{0,110}\bcaptured\b[^.!?;]{0,50}\bpending\b/.test(right)) {
+      return from('compare_records', rows => total(rows.filter(r => r.woocommerce_status === 'pending' && r.razorpay_status === 'captured'), 'inr'));
+    }
+    return;
+  }
+  if (fig.kind !== 'percent') return;
+  const method = left.match(/\b(upi|card|wallet|netbanking) (?:carried|accounted for|made up)\s+(?:about |roughly )?$/);
+  if (method && /^\s+of (?:that |the )?revenue\b/.test(right)) return from('payment_outcomes', rows => {
+    const paid = rows.filter(r => r.status === 'captured');
+    return 100 * total(paid.filter(r => r.method === method[1]), 'inr') / total(paid, 'inr');
+  });
+  if (/\brefunds?\b/.test(sentence) && /^\s+of (?:the day's )?recorded revenue\b/.test(right)) {
+    return from('compare_records', rows => {
+      const paid = rows.filter(r => r.woocommerce_status === 'processing');
+      return 100 * total(paid.filter(r => r.razorpay_status === 'refunded'), 'inr') / total(paid, 'inr');
+    });
+  }
+  const match = [...left.matchAll(/\b(?:(paid|placed) orders|(paid|captured|processing) revenue|revenue|(upi|card|wallet|netbanking) captures)\b/g)].at(-1);
+  if (!match) return;
+  const context = left.slice(match.index);
+  // With both order counts and money in the same clause, the percentage
+  // may refer to either. Do not infer a change in count from the noun alone.
+  if (match[1] && /₹|\brs\b|\brupees\b/.test(left)) return;
+  if (/\borders?\s+$/.test(context) && !match[1]) return;
+  if (context.includes('%') || /^\s+of\b/.test(right)) return;
+  // Parenthesised changes are common in run logs, including the Unicode minus.
+  const signed = context.match(/\(\s*([-−+])\s*$/)?.[1];
+  const direction = signed ? (signed === '+' ? 'up' : 'down') : right.match(/^\s*(?:\)\s*)?(lower|less|fewer|below|higher|more)\b/)?.[1]
+    ?? context.match(/\b(fell|dropped|down|declined|rose|grew|up|increased)\b/)?.[1];
+  if (!direction) return;
+  const sign = /^(higher|more|rose|grew|up|increased)$/.test(direction) ? 1 : -1;
+  const [, orders, qualifier, channel] = match;
+  const revenue = qualifier ?? (match[0] === 'revenue' ? 'paid' : null);
+  const tool = channel ? 'payment_outcomes' : revenue && revenue !== 'paid' ? 'compare_records' : 'store_revenue';
+  return from(tool, rows => {
+    const selected = rows.filter(r => {
+      if (channel) return r.method === channel && r.status === 'captured';
+      if (revenue === 'captured') return r.razorpay_status === 'captured';
+      if (revenue === 'processing') return r.woocommerce_status === 'processing';
+      return r.orders === (orders ?? 'paid');
+    });
+    const field = revenue ? 'inr' : 'count', prior = total(selected, field, 'week_before');
+    const change = sign * (total(selected, field) - prior) * 100 / prior;
+    return change >= 0 ? change : NaN;
+  });
+}
+
 // Where a figure comes from, or null: 'shown', 'priced', or the derivation that reaches it.
 function trace(fig, results, pricedValues) {
+  if (fig.basis) {
+    if (fig.kind === 'issue' || fig.kind === 'hours') return fig.basis.includes(fig.value) ? fig.kind : null;
+    return fig.basis.some(v => near(fig, v)) ? 'context' : null;
+  }
   if (fig.kind === 'id' || fig.kind === 'version') return results.some(r => r.literal.includes(fig.text)) ? 'shown' : null;
   if (fig.kind === 'time') return results.some(r => r.times.has(fig.time)) ? 'shown' : null;
   if (fig.kind === 'date') {
@@ -201,7 +325,19 @@ export function unsupportedFigures(input, { readResults = input.results.map(r =>
   const pricedValues = pricedFigures(input.priced);
   const texts = [['summary', input.proposal.summary ?? ''], ['cause_note', input.proposal.cause_note ?? ''],
     ...(input.proposal.side_findings ?? []).map((s, i) => [`side_findings[${i}]`, s.summary ?? ''])];
-  const figures = texts.flatMap(([where, text]) => figuresIn(text, where)).map(f => ({ ...f, by: trace(f, results, pricedValues) }));
+  const facts = evidence(input, results);
+  const recheck = Number.isSafeInteger(input.proposal.recheck_at) ? ist(input.proposal.recheck_at * 1000) : null;
+  const figures = texts.flatMap(([where, text]) => figuresIn(text, where).map(f => {
+    // A scheduled check is a statement about the proposal, not the store's past.
+    if (recheck && ['time', 'date'].includes(f.kind) && /\b(?:look again|re-?check)\s+(?:at|on)\s+(?:\d\d?:\d\d (?:IST )?on )?$/i.test(text.slice(0, f.at))) {
+      const matches = (!f.time || f.time === recheck.time) && (!f.date || f.date === recheck.date)
+        && (!f.monthDay || recheck.date.endsWith(f.monthDay)) && (!f.year || recheck.date.startsWith(f.year));
+      return { ...f, by: matches ? 'recheck' : null };
+    }
+    const candidates = basis(f, text, facts);
+    if (candidates) f.basis = candidates;
+    return { ...f, by: trace(f, results, pricedValues) };
+  }));
   return { figures, unsupported: figures.filter(f => !f.by) };
 }
 
