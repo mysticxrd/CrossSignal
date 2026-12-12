@@ -45,8 +45,11 @@ export function perturb(input) {
 
 // A plant's outcome: its worst figure, so a verified piece cannot hide a contradicted or unchecked one.
 export function plantOutcome(control, figures) {
-  const text = control.input.proposal.summary ?? '', start = text.indexOf(control.figure.planted);
-  const mine = figures.filter(f => f.where === 'summary' && start >= 0 && f.at < start + control.figure.planted.length && f.at + f.text.length > start);
+  const { planted } = control.figure;
+  const mine = figures.filter(f => {
+    const start = (control.input.proposal[f.where] ?? '').indexOf(planted);
+    return start >= 0 && f.at < start + planted.length && f.at + f.text.length > start;
+  });
   return ['contradicted', 'unable to verify', 'verified'].find(o => mine.some(f => f.outcome === o)) ?? 'not extracted';
 }
 

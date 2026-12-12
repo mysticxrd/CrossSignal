@@ -279,8 +279,10 @@ function basis(fig, text, { tables, attempts, issues, hours }) {
       gaps: [`no plugin search result or guideline names #${fig.value}`] };
   }
   if (fig.kind === 'hours') {
-    return { metric: 'elapsed hours', candidates: [...hours].map(([v, ref]) => ({ v, ref, calc: `window bounds span ${v} hours` })),
-      gaps: ['no report states its window'] };
+    // A window of another length says nothing about this span, so it cannot contradict it.
+    const ref = hours.get(fig.value);
+    return { metric: 'elapsed hours', candidates: ref ? [{ v: fig.value, ref, calc: `window bounds span ${fig.value} hours` }] : [],
+      gaps: [hours.size ? `no report read covers ${fig.value} hours (read: ${[...hours.keys()].join(', ')})` : 'no report states its window'] };
   }
   if (fig.kind === 'number') {
     if (/after\s+$/.test(left) && /^\s+attempts?\b/.test(right) && /fail|403|webhook|deliver|succeeded/.test(left)) {
@@ -413,7 +415,9 @@ function outcomeOf(f, claim, results) {
 
 // The sentence or clause a figure sits in, as written.
 function phraseAt(text, at) {
-  const start = [...text.slice(0, at).matchAll(/[.!?;]\s+/g)].at(-1), end = text.slice(at).search(/[.!?;](?:\s|$)/);
+  // "Rs. " and "approx. " do not end a sentence.
+  const stop = /(?<!\b(?:rs|approx|vs|e\.g|i\.e))[.!?;](?:\s+|$)/gi;
+  const start = [...text.slice(0, at).matchAll(stop)].at(-1), end = text.slice(at).search(stop);
   return text.slice(start ? start.index + start[0].length : 0, end < 0 ? text.length : at + end + 1).trim();
 }
 

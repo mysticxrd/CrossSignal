@@ -303,6 +303,8 @@ test('45B: a recognised claim is verified by matching records, contradicted by d
     ['25%:contradicted', '20%:contradicted', '30%:verified']);
   const [wrongWay] = unsupportedFigures({ proposal: { summary: 'Paid revenue rose 20%.' }, results: [report] }).figures;
   assert.equal(wrongWay.reason, 'the records give -20 in the claimed direction, not 20%');
+  const [approx] = unsupportedFigures({ proposal: { summary: 'Paid revenue fell approx. 20% on the week.' }, results: [report] }).figures;
+  assert.equal(approx.phrase, 'Paid revenue fell approx. 20% on the week.');
 });
 
 test('45B: no report, another window, no prior period, a zero denominator and ambiguous wording are unable to verify', () => {
@@ -337,7 +339,8 @@ test('45B: issues, elapsed hours, retries and rechecks cite their evidence', () 
   const figs = unsupportedFigures({ proposal: { summary: 'Issue #827 and known #670 bug; issue #826 is unknown. In the last 6 hours order.paid failed after 3 attempts; in the last 48 hours, nothing.' }, results: reports }).figures;
   assert.deepEqual(figs.map(f => `${f.text}:${f.outcome}:${f.evidence.join('|')}`), ['#827:verified:results[0] search_plugin_issues',
     '#670:verified:judge-guidelines.md', '#826:unable to verify:', '6 hours:verified:results[1] webhook_deliveries',
-    '3:verified:results[1] webhook_deliveries items[0]', '48 hours:contradicted:results[1] webhook_deliveries']);
+    '3:verified:results[1] webhook_deliveries items[0]', '48 hours:unable to verify:']);
+  assert.equal(figs.at(-1).reason, 'no report read covers 48 hours (read: 6)');
   assert.deepEqual(outcome("I'll look again at 00:00 IST on 2 Dec; look again at 01:00 IST.", [], { recheck_at: 1796149800 }),
     ['00:00:verified', '2 Dec:verified', '01:00:contradicted']);
 });
