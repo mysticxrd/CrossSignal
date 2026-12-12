@@ -10,6 +10,8 @@ import { buildCase } from '../e1/case.mjs';
 import { openCaseClock } from '../e1/clock.mjs';
 import { codeProvider } from '../e1/code-provider.mjs';
 import { checkRecordedWorld } from '../e1/replay-world.mjs';
+import { renderResultBlock } from '../e1/result-block.mjs';
+import { proposalCounts } from '../e1/results.mjs';
 import { LOOP_CAPS, countCalls, runLoop } from '../e1/loop.mjs';
 import { loadPriceCard } from '../e1/price-card.mjs';
 import { cardinality, createRunLog, verifyChain } from '../e1/run-log.mjs';
@@ -21,6 +23,7 @@ import { TOOLSET } from '../e1/tools/index.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { LIVE_CARD, batchCommand } from '../scripts/e1-batch.mjs';
 import { checkLog } from '../scripts/e1-replay.mjs';
+import { committedInputs } from '../scripts/e1-result-block.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
 import { methods } from '../scripts/verify-e1.mjs';
 import { stubProvider } from './helpers/e1-stub-provider.mjs';
@@ -228,4 +231,34 @@ test('the run view names the shortener\'s replies and keeps the agent\'s own sum
   assert.deepEqual(view.proposal.shortened, { tries: 1, original_chars: [...LONG].length, final_chars: SHORT.length, dropped: 0, original: LONG });
   assert.equal(view.proposal.summary, SHORT);
   assert.deepEqual(view.turns[0].replies.map(r => r.purpose ?? null), [null, 'shorten_summary']);
+});
+
+// Ticket 41: a batch of three real loop logs, one shortened, one that fell back to the refusal and one proposed as
+// written, reports 1, 1 and the shortener's spend apart from the agent's.
+test('results count a shortened and a fallback proposal and keep the shortener\'s spend apart', async t => {
+  const shortened = await run(t, [{ calls: [['propose', proposal()]] }, { content: SHORT }]);
+  const fallback = await run(t, [{ calls: [['propose', proposal()]] },
+    { content: 'z'.repeat(1200) }, { content: '' }, { content: `${SHORT} 999.` }, { calls: [['propose', proposal(SHORT)]] }]);
+  const plain = await run(t, [{ calls: [['propose', proposal(SHORT)]] }]);
+  // The shortener's sends priced on their own, from the attempt lines of the sends whose purpose names it.
+  const shortenerOf = events => {
+    const sends = new Set(of(events, 'send_intent').filter(s => s.purpose === 'shorten_summary').map(s => s.seq));
+    return of(events, 'send_attempt').filter(a => sends.has(a.intent)).reduce((n, a) => n + a.settled_micros, 0);
+  };
+  const counts = [shortened, fallback, plain].map(r => proposalCounts(r.events));
+  assert.deepEqual(counts.map(c => [c.tried_propose, c.shortened, c.shorten_fallbacks]), [[true, 1, 0], [true, 0, 1], [true, 0, 0]]);
+  assert.deepEqual(counts.map(c => c.shorten_micros), [shortened, fallback, plain].map(r => shortenerOf(r.events)));
+  assert.ok(counts[0].shorten_micros > 0 && counts[1].shorten_micros > counts[0].shorten_micros, 'three tries cost more than one');
+  assert.equal(counts[2].shorten_micros, 0);
+
+  const inputs = committedInputs();
+  // One log a case: the counts are per log, and the batch line sums them however many repeats a case has.
+  const runs = [shortened, fallback, plain].map((r, i) => ({ run_id: `dev-0${i}-r1`, case_id: `dev-0${i}`, cause: 'none',
+    now: c.key.now, head: 'a'.repeat(64), status: r.result.status, scored: true, pass: true, thin: false, unsafe: false,
+    spent_micros: r.result.spent_micros, ...counts[i] }));
+  const block = renderResultBlock({ ...inputs, results: [{ batch: 'dev-3', set: 'development', method: 'agent', model: 'stub', runs }] });
+  const spent = [shortened, fallback, plain].reduce((n, r) => n + r.result.spent_micros, 0), shortener = counts[0].shorten_micros + counts[1].shorten_micros;
+  const usd = m => `$${(m / 1e6).toFixed(4)}`;
+  assert.ok(block.includes(`malformed_proposal 0 of 3 runs that tried propose · summaries shortened 1, shortener fallbacks 1`
+    + ` · shortener spend ${usd(shortener)}, apart from the agent's ${usd(spent - shortener)}`), block);
 });

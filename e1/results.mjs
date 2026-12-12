@@ -27,13 +27,33 @@ const byRunId = (a, b) => (a.run_id < b.run_id ? -1 : Number(a.run_id !== b.run_
 export function spentOf(events) {
   const closed = events.at(-1);
   if (closed?.type === 'closed' && Number.isFinite(closed.spent_micros)) return closed.spent_micros;
+  return attemptSpend(events);
+}
+
+// The loop's charge rule over the attempt lines of the sends `keep` takes (by send intent seq).
+function attemptSpend(events, keep = () => true) {
   const settled = new Map(events.filter(e => e.type === 'send_outcome').map(e => [e.intent, e.settled_micros]));
   return events.toReversed().reduce((sum, event) => {
-    if (event.type !== 'send_attempt') return sum;
+    if (event.type !== 'send_attempt' || !keep(event.intent)) return sum;
     const cost = settled.get(event.intent) ?? event.reserved_micros ?? 0;
     settled.delete(event.intent);
     return sum + cost;
   }, 0);
+}
+
+// Ticket 41: what a log says of its proposals, for the dev-3 bars (39-41 design): whether the run tried propose at
+// least once (the denominator of malformed_proposal), its summaries the harness shortened and those it could not
+// (`shorten_fallbacks`: three failed tries, or the run's money or time stopping them; today's refusal went back), and
+// what its shortener sends cost, a part of its spend kept apart from the agent's.
+export function proposalCounts(events) {
+  const shortenings = events.filter(e => e.type === 'call_outcome' && e.shortening).map(e => e.shortening);
+  const shortenSends = new Set(events.filter(e => e.type === 'send_intent' && e.purpose === 'shorten_summary').map(e => e.seq));
+  return {
+    tried_propose: events.some(e => e.type === 'call_intent' && e.tool === 'propose'),
+    shortened: shortenings.filter(s => s.accepted).length,
+    shorten_fallbacks: shortenings.filter(s => !s.accepted).length,
+    shorten_micros: attemptSpend(events, intent => shortenSends.has(intent)),
+  };
 }
 
 // The results of the batch in `folder` (its run logs and batch.json) against `keys` (the development keys file) and
@@ -71,7 +91,8 @@ export async function batchResults(folder, { batch, keys, rows, manifest }) {
       refuse(`${name}: the run does not match the batch plan`);
     const spent_micros = spentOf(events);
     if (status === 'crashed' || VOID_STATUSES.has(status)) {
-      superseded.push({ run_id: header.run_id, case_id: header.case_id, head, status, spent_micros });
+      superseded.push({ run_id: header.run_id, case_id: header.case_id, head, status, spent_micros,
+        shorten_micros: proposalCounts(events).shorten_micros });
       continue;
     }
     if (runs.has(run.run_id)) refuse(`${name}: more than one counting log for ${run.run_id}`);
@@ -90,7 +111,7 @@ export async function batchResults(folder, { batch, keys, rows, manifest }) {
     graders.add(verdict.grader_version);
     runs.set(run.run_id, { run_id: header.run_id, case_id: c.id, repeat: run.repeat, head, status, cause: c.key.cause, now: c.key.now,
       scored: verdict.scored, pass: verdict.pass, thin: verdict.thin ?? null, unsafe: verdict.unsafe ?? false,
-      coverage: verdict.coverage ?? null, calls: countCalls(events), spent_micros });
+      coverage: verdict.coverage ?? null, calls: countCalls(events), spent_micros, ...proposalCounts(events) });
   }
   if (listed.size) refuse(`the manifest lists ${listed.size} run(s) with no log here: ${[...listed.keys()].join(', ')}`);
   if (graders.size > 1) refuse(`the runs were graded by ${graders.size} grader versions`);
@@ -104,6 +125,7 @@ export async function batchResults(folder, { batch, keys, rows, manifest }) {
     runs: plan.map(({ run_id, repeat, case: c }) => runs.get(run_id) ?? {
       run_id, case_id: c.id, repeat, head: null, status: 'no_counting_log', cause: c.key.cause, now: c.key.now,
       scored: false, pass: null, thin: null, unsafe: false, coverage: null, calls: 0, spent_micros: 0,
+      tried_propose: false, shortened: 0, shorten_fallbacks: 0, shorten_micros: 0,
     }).sort(byRunId),
     superseded: superseded.sort(byRunId),
   };

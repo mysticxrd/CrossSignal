@@ -8,8 +8,8 @@ The experiment log gets fix 4 with the dev-3 decision rule from the design, writ
 
 **Blocked by:** 40: An over-length summary is shortened by up to three measured calls
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A fixture batch with one shortened, one fallback and one plain proposal reports 1, 1 and the shortener spend.
-- [ ] dev-2's scoreboard is unchanged (no shortener events).
-- [ ] `npm test`, `npm run lint` and `npm run typecheck` pass.
+- [x] A fixture batch with one shortened, one fallback and one plain proposal reports 1, 1 and the shortener spend.
+- [x] dev-2's scoreboard is unchanged (no shortener events).
+- [x] `npm test`, `npm run lint` and `npm run typecheck` pass.
