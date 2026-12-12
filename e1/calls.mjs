@@ -60,7 +60,9 @@ export function flag(calls, runs, rule = RULE) {
     const m = medians.get(c.component);
     if (m && c.reasoning > rule.ratio * m) flags.push({ check: 'above_median', ...c, why: `reasoning ${c.reasoning}, component median ${m}` });
   }
-  const callMedian = runs.length >= rule.min_sample ? median(runs.map(r => r.calls)) : null;
+  // A run voided before its first call says nothing about how many calls a run takes.
+  const calling = runs.filter(r => r.calls > 0);
+  const callMedian = calling.length >= rule.min_sample ? median(calling.map(r => r.calls)) : null;
   for (const r of runs) {
     if (r.forced_at_call_cap) flags.push({ check: 'forced_at_call_cap', ...r, why: `${r.calls} of ${r.call_cap} calls, proposal forced` });
     if (callMedian && r.calls > rule.ratio * callMedian) flags.push({ check: 'calls_above_median', ...r, why: `${r.calls} calls, median run ${callMedian}` });
@@ -81,10 +83,13 @@ export function readCalls(dirs, caps = CAPS) {
   for (const path of dirs.flatMap(walk)) {
     files.found += 1;
     if (path.endsWith('.response.json')) {
-      const request = JSON.parse(readFileSync(path.replace(/\.response\.json$/, '.request.json'), 'utf8'));
-      calls.push(answered(path, basename(dirname(path)), 'probe', basename(path, '.response.json'),
-        JSON.parse(readFileSync(path, 'utf8')), caps, request.max_completion_tokens ?? null));
-      files.read += 1;
+      // A half-written probe (no request beside the answer) is listed, not allowed to stop the report.
+      try {
+        const request = JSON.parse(readFileSync(path.replace(/\.response\.json$/, '.request.json'), 'utf8'));
+        calls.push(answered(path, basename(dirname(path)), 'probe', basename(path, '.response.json'),
+          JSON.parse(readFileSync(path, 'utf8')), caps, request.max_completion_tokens ?? null));
+        files.read += 1;
+      } catch (error) { skipped.push({ path, line: null, why: `probe answer unreadable: ${error.code ?? error.message}` }); }
       continue;
     }
     if (!path.endsWith('.jsonl')) { files.other.push(path); continue; }
@@ -109,7 +114,7 @@ export function renderReport({ calls, runs, files, skipped }, flags, caps = CAPS
   const count = check => flags.filter(f => f.check === check).length;
   return [
     `Files read ${files.read} of ${files.found} (${files.other.length} not call records)`,
-    ...skipped.map(s => `skipped ${s.path}:${s.line}: ${s.why}`),
+    ...skipped.map(s => `skipped ${s.path}${s.line ? `:${s.line}` : ''}: ${s.why}`),
     `Calls ${calls.length} (${calls.filter(c => !c.answered).length} with no answer) in ${runs.length} run logs`,
     ...components.map(k => {
       const rows = calls.filter(c => c.component === k && c.answered), cut = rows.filter(c => c.finish === 'length').length;

@@ -73,17 +73,20 @@ test('every file found is read or named, and every unreadable line is listed', t
   writeFileSync(join(dir, 'judge-aaaa.jsonl'), `${JSON.stringify({ run_id: 'r', judge: 'acted_already', judge_version: 'v', send: 1, raw: response('stop', 900, 700) })}\n`);
   writeFileSync(join(dir, 'probe', 'turn1.request.json'), JSON.stringify({ max_completion_tokens: 4096 }));
   writeFileSync(join(dir, 'probe', 'turn1.response.json'), JSON.stringify(response('stop', 3000, 2900)));
+  // A half-written probe: the answer was saved, its request was not.
+  writeFileSync(join(dir, 'probe', 'turn2.response.json'), JSON.stringify(response('stop', 10, 5)));
   writeFileSync(join(dir, 'batch.json'), '{}');
   const read = readCalls([dir]);
-  assert.equal(read.files.found, 6);
+  assert.equal(read.files.found, 7);
   assert.equal(read.files.read, 3);
   // The probe's request file is read for its cap but is not itself a call record.
   assert.equal(read.files.other.length, 3);
-  assert.deepEqual(read.skipped.map(s => s.line), [7]);
+  assert.deepEqual(read.skipped.map(s => `${s.line ?? '-'} ${s.why}`).sort(), ['- probe answer unreadable: ENOENT', '7 not JSON']);
   assert.deepEqual(read.calls.map(c => [c.component, c.cap ?? null]).sort(),
     [['agent', 8192], ['agent', null], ['judge:acted_already', 16384], ['probe', 4096], ['shorten', 2048]].sort());
   const report = renderReport(read, flag(read.calls, read.runs));
-  assert.match(report, /^Files read 3 of 6 \(3 not call records\)/);
+  assert.match(report, /^Files read 3 of 7 \(3 not call records\)/);
+  assert.match(report, /skipped .*turn2\.response\.json: probe answer unreadable: ENOENT/);
   assert.match(report, /cut_off agent run-a send 1: cut at 8192 of 8192 output tokens/);
   assert.match(report, /near_cap probe /);
   assert.match(report, /skipped .*run-a\.jsonl:7: not JSON/);
