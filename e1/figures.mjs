@@ -220,14 +220,22 @@ function evidence(input, results) {
 const total = (rows, field, period = 'window') =>
   rows.reduce((sum, r) => sum + (Number.isFinite(r[period]?.[field]) ? r[period][field] : NaN), 0);
 
-// A period can introduce the count or directly follow the failure verb.
-// Do not borrow a trailing "last week" from an earlier claim in the sentence.
+// Only an introductory period can be shared across coordinated claims.
+// A trailing comparison such as "lower than last week" belongs to its own metric.
+const periodStart = /^\s*(?:(?:in|during)\s+)?(?:the\s+)?((?:last|previous|prior|this|current) week|(?:a|one) week (?:ago|earlier|before)|week before|(?:7|seven) days (?:ago|earlier)|today|now)\b/;
 function failurePeriod(left, afterVerb) {
-  const prefix = left.split(/\b(?:versus|vs|compared with)\b/).at(-1);
-  const suffix = afterVerb.split(/[,;.!?]|\b(?:and|while|but|against|versus|vs|compared)\b/)[0];
-  const periods = [...(prefix + ' ' + suffix).matchAll(/\b(?:(?:last|previous|prior|this|current) week|(?:a|one) week (?:ago|earlier|before)|the week before|(?:7|seven) days (?:ago|earlier)|today|now)\b/g)];
-  const period = periods.at(-1)?.[0];
+  const local = left.split(/\band\b/).at(-1);
+  const period = afterVerb.match(periodStart)?.[1] ?? local.match(periodStart)?.[1] ?? left.match(periodStart)?.[1];
   return period && !/^(?:this|current|today|now)/.test(period) ? 'week_before' : 'window';
+}
+
+function deliveryStatus(left) {
+  const outcome = [...left.matchAll(/\b(?:failed|403|delivered|succeeded)\b/g)].at(-1);
+  if (!outcome) return undefined;
+  if (outcome[0] === 'failed' || outcome[0] === '403') return 'failed';
+  // Keep negation local to the final verb, including "could not be delivered".
+  const negated = /(?:\bnot|\bnever|n['’]t)\s+(?:(?:be|been|have|[a-z]+ly)\s+)*$/.test(left.slice(0, outcome.index));
+  return negated ? 'failed' : 'delivered';
 }
 
 // Restrict a recognised claim to the relevant field, even if nothing matches.
@@ -246,8 +254,7 @@ function basis(fig, text, { tables, attempts, issues, hours }) {
   if (fig.kind === 'number') {
     if (/after\s+$/.test(left) && /^\s+attempts?\b/.test(right) && /fail|403|webhook|deliver|succeeded/.test(left)) {
       const event = [...sentence.matchAll(/\b(?:order\.paid|payment\.authorized|refund\.created)\b/g)].at(-1)?.[0];
-      const outcome = [...left.matchAll(/\b(?:(?:not|never|wasn['’]t|weren['’]t)\s+delivered|failed|403|delivered|succeeded)\b/g)].at(-1)?.[0];
-      const status = outcome && (['delivered', 'succeeded'].includes(outcome) ? 'delivered' : 'failed');
+      const status = deliveryStatus(left);
       return attempts.filter(a => (!event || a.event === event) && (!status || a.status === status)).map(a => a.attempts);
     }
     const failure = right.match(/^\s+(upi|card|wallet|netbanking) payments? (?:failed|were declined)\b/);

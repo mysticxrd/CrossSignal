@@ -218,6 +218,13 @@ test('45A: failure counts use the named week even when the other week contains t
   assert.deepEqual(flags('2 card payments were declined a week earlier, but 5 card payments failed today.'), []);
   assert.deepEqual(flags('5 UPI payments failed last week and 2 UPI payments failed this week.'), []);
   assert.deepEqual(flags('The previous week, 5 UPI payments failed and 2 card payments failed.'), []);
+  assert.deepEqual(flags('Revenue is lower than last week and 2 UPI payments failed.'), []);
+  assert.deepEqual(flags('Revenue is lower than last week and 5 UPI payments failed.'), ['5']);
+  assert.deepEqual(flags('Revenue fell compared with last week, and 2 UPI payments failed.'), []);
+  assert.deepEqual(flags('Revenue fell compared with last week, 2 UPI payments failed.'), []);
+  assert.deepEqual(flags('2 UPI payments failed compared with last week.'), []);
+  assert.deepEqual(flags('Revenue fell and last week, 5 UPI payments failed.'), []);
+  assert.deepEqual(flags('Last week, 5 UPI payments failed and today 5 card payments failed.'), []);
   assert.deepEqual(flags('2 UPI payments failed the previous week.'), ['2']);
   const missing = report({ rows: [{ method: 'upi', status: 'failed', window: { count: 5 }, week_before: null }] });
   assert.deepEqual(check('Last week, 5 UPI payments failed.', [missing]).unsupported.map(f => f.text), ['5']);
@@ -236,6 +243,12 @@ test('45A: retry evidence must match both the event and its delivery outcome', (
   assert.deepEqual(flags('The order.paid webhook was not delivered after 6 attempts.'), []);
   assert.deepEqual(flags('The order.paid webhook was never delivered after 3 attempts.'), ['3']);
   assert.deepEqual(flags("The order.paid webhook wasn't delivered after 3 attempts."), ['3']);
+  for (const wording of ['could not be delivered', 'was not successfully delivered', "couldn't be delivered", 'has never been successfully delivered']) {
+    assert.deepEqual(flags(`The order.paid webhook ${wording} after 6 attempts.`), [], wording);
+    assert.deepEqual(flags(`The order.paid webhook ${wording} after 3 attempts.`), ['3'], wording);
+  }
+  assert.deepEqual(flags('The order.paid webhook was successfully delivered after 3 attempts.'), []);
+  assert.deepEqual(flags('The order.paid webhook was not delivered at first but was delivered after 6 attempts.'), ['6']);
   assert.deepEqual(flags('order.paid failed after 6 attempts; payment.authorized succeeded after 6 attempts.'), []);
   assert.deepEqual(flags('order.paid failed after 6 attempts; payment.authorized succeeded after 3 attempts.'), ['3']);
 });
