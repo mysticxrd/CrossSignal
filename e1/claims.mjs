@@ -115,6 +115,11 @@ export function resolveClaim(claim, results) {
   // no zero. IST stamps in one format compare as strings.
   if (envelope.as_of && report.window?.from > envelope.as_of) return refused(id, `results[${found.index}] covers a window after now`);
   const ref = `results[${found.index}] ${source.tool}`;
+  // The report states whether each period exists. Check it here, not row by row: with no rows, an absent prior period
+  // would otherwise sum to a verified zero.
+  for (const p of operation === 'change' ? ['window', 'week_before'] : [period]) {
+    if (!report[p]) return refused(id, `the report has no ${p === 'week_before' ? 'prior period' : 'window'}`);
+  }
   const picked = select(report.rows, filters, 'filters');
   if (picked.reason) return refused(id, picked.reason);
   const current = sum(picked.rows, measure, period);

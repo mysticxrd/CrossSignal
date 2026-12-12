@@ -131,3 +131,13 @@ test('45C review: a later failed call of the same window does not hide an earlie
   assert.equal(r.current, 4);
   assert.equal(r.source, 'results[0] payment_outcomes');
 });
+
+test('45C Codex review: an empty report with no prior period gives no zero for that period', () => {
+  const empty = { tool: 'payment_outcomes', arguments: '{"from":10,"to":20}',
+    text: JSON.stringify({ result: { window: { from: '2026-12-04 10:00:00', to: '2026-12-04 12:00:00' }, week_before: null, rows: [] }, as_of: '2026-12-04 14:00:00' }) };
+  const c = { id: 'c1', measure: 'count', unit: 'payments', source: { tool: 'payment_outcomes', from: 10, to: 20 },
+    filters: {}, period: 'week_before', operation: 'value', whole: null, precision: 0 };
+  assert.match(resolveClaim(c, [empty]).reason, /no prior period/);
+  // The window itself exists and is empty: that is a real zero.
+  assert.equal(resolveClaim({ ...c, period: 'window' }, [empty]).current, 0);
+});
