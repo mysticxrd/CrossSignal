@@ -4,7 +4,7 @@
 // (agent and shortener, e1/loop.mjs transmit), the judge file's `raw` and `usage` (e1/judge.mjs judgeOnce) and the
 // probe's `<name>.response.json` (e1/probe.mjs). Nothing here sends, writes or changes a run: it only reads.
 // order-recovery's transport and the v0.1 investigator's are separate and not read.
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { JUDGE_SETTINGS } from './judge.mjs';
 import { LOOP_CAPS, countCalls } from './loop.mjs';
@@ -43,9 +43,10 @@ export const rowsFromJudgeFile = (lines, source, caps = CAPS) => lines.map(line 
   ? answered(source, line.run_id, `judge:${line.judge}`, line.send, line.raw, caps)
   : { source, run_id: line.run_id, component: `judge:${line.judge}`, send: line.send ?? null, answered: false }));
 
+// An even count averages its two middle values, as e1/tools/checks.mjs does.
 const median = values => {
   const sorted = [...values].sort((a, b) => a - b);
-  return sorted.length ? sorted[Math.floor((sorted.length - 1) / 2)] : null;
+  return sorted.length ? (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2 : null;
 };
 
 // The flags. Each is { check, ...row or run, why }. Observe only: the report prints them, nothing acts on them.
@@ -82,14 +83,23 @@ export function readCalls(dirs, caps = CAPS) {
   const calls = [], runs = [], files = { found: 0, read: 0, other: [] }, skipped = [];
   for (const path of dirs.flatMap(walk)) {
     files.found += 1;
-    if (path.endsWith('.response.json')) {
-      // A half-written probe (no request beside the answer) is listed, not allowed to stop the report.
+    // A probe send is its request (saved before the send); its answer beside it is read with it. A request with no
+    // answer is a send that failed (e1/probe.mjs records the refusal in outcomes.json), so it is a row with no answer.
+    if (path.endsWith('.request.json')) {
+      const reply = path.replace(/\.request\.json$/, '.response.json'), run_id = basename(dirname(path)), send = basename(path, '.request.json');
       try {
-        const request = JSON.parse(readFileSync(path.replace(/\.response\.json$/, '.request.json'), 'utf8'));
-        calls.push(answered(path, basename(dirname(path)), 'probe', basename(path, '.response.json'),
-          JSON.parse(readFileSync(path, 'utf8')), caps, request.max_completion_tokens ?? null));
+        const request = JSON.parse(readFileSync(path, 'utf8'));
+        calls.push(existsSync(reply)
+          ? answered(path, run_id, 'probe', send, JSON.parse(readFileSync(reply, 'utf8')), caps, request.max_completion_tokens ?? null)
+          : { source: path, run_id, component: 'probe', send, answered: false });
         files.read += 1;
-      } catch (error) { skipped.push({ path, line: null, why: `probe answer unreadable: ${error.code ?? error.message}` }); }
+      } catch (error) { skipped.push({ path, line: null, why: `probe send unreadable: ${error.code ?? error.message}` }); }
+      continue;
+    }
+    if (path.endsWith('.response.json')) {
+      // Read with its request above; an answer with no request beside it is listed, not allowed to stop the report.
+      if (existsSync(path.replace(/\.response\.json$/, '.request.json'))) files.read += 1;
+      else skipped.push({ path, line: null, why: 'probe answer with no request' });
       continue;
     }
     if (!path.endsWith('.jsonl')) { files.other.push(path); continue; }

@@ -64,6 +64,12 @@ test('flags: every cut-off, half the cap or more, over three times the component
     'cut_off:judge:x:1000', 'forced_at_call_cap:run:30', 'near_cap:judge:x:600', 'no_answer:agent:-'].sort());
 });
 
+test('an even count of calls takes the mean of its two middle values as the median', () => {
+  // Median 250, not the lower middle 100: none of these is over three times it.
+  const calls = [100, 100, 100, 400, 500, 600].map(n => ({ component: 'agent', run_id: 'r', send: 1, answered: true, finish: 'stop', output: n, reasoning: n, cap: 8192 }));
+  assert.deepEqual(flag(calls, []), []);
+});
+
 test('every file found is read or named, and every unreadable line is listed', t => {
   const dir = mkdtempSync(join(tmpdir(), 'e1-calls-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -73,20 +79,23 @@ test('every file found is read or named, and every unreadable line is listed', t
   writeFileSync(join(dir, 'judge-aaaa.jsonl'), `${JSON.stringify({ run_id: 'r', judge: 'acted_already', judge_version: 'v', send: 1, raw: response('stop', 900, 700) })}\n`);
   writeFileSync(join(dir, 'probe', 'turn1.request.json'), JSON.stringify({ max_completion_tokens: 4096 }));
   writeFileSync(join(dir, 'probe', 'turn1.response.json'), JSON.stringify(response('stop', 3000, 2900)));
-  // A half-written probe: the answer was saved, its request was not.
+  // A half-written probe: an answer with no request beside it.
   writeFileSync(join(dir, 'probe', 'turn2.response.json'), JSON.stringify(response('stop', 10, 5)));
+  // A failed probe send: its request was saved, no answer came back (e1/probe.mjs).
+  writeFileSync(join(dir, 'probe', 'turn3.request.json'), JSON.stringify({ max_completion_tokens: 4096 }));
   writeFileSync(join(dir, 'batch.json'), '{}');
   const read = readCalls([dir]);
-  assert.equal(read.files.found, 7);
-  assert.equal(read.files.read, 3);
-  // The probe's request file is read for its cap but is not itself a call record.
-  assert.equal(read.files.other.length, 3);
-  assert.deepEqual(read.skipped.map(s => `${s.line ?? '-'} ${s.why}`).sort(), ['- probe answer unreadable: ENOENT', '7 not JSON']);
-  assert.deepEqual(read.calls.map(c => [c.component, c.cap ?? null]).sort(),
-    [['agent', 8192], ['agent', null], ['judge:acted_already', 16384], ['probe', 4096], ['shorten', 2048]].sort());
+  assert.equal(read.files.found, 8);
+  assert.equal(read.files.read, 5);
+  assert.equal(read.files.other.length, 2);
+  assert.deepEqual(read.skipped.map(s => `${s.line ?? '-'} ${s.why}`).sort(), ['- probe answer with no request', '7 not JSON']);
+  assert.deepEqual(read.calls.map(c => [c.component, c.answered, c.cap ?? null]).sort(),
+    [['agent', true, 8192], ['agent', false, null], ['judge:acted_already', true, 16384], ['probe', true, 4096], ['probe', false, null],
+      ['shorten', true, 2048]].sort());
   const report = renderReport(read, flag(read.calls, read.runs));
-  assert.match(report, /^Files read 3 of 7 \(3 not call records\)/);
-  assert.match(report, /skipped .*turn2\.response\.json: probe answer unreadable: ENOENT/);
+  assert.match(report, /^Files read 5 of 8 \(2 not call records\)/);
+  assert.match(report, /^Calls 6 \(2 with no answer\)/m);
+  assert.match(report, /skipped .*turn2\.response\.json: probe answer with no request/);
   assert.match(report, /cut_off agent run-a send 1: cut at 8192 of 8192 output tokens/);
   assert.match(report, /near_cap probe /);
   assert.match(report, /skipped .*run-a\.jsonl:7: not JSON/);
