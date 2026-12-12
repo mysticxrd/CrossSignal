@@ -284,3 +284,86 @@ test('45A: both capture values and the percentage use the stated units', () => {
   assert.deepEqual(flags('UPI captures fell from 1,000 to 800 (20%).'), ['1,000', '800', '20%']);
   assert.deepEqual(flags('UPI captures went from 10 to 10.'), []);
 });
+
+// Ticket 45B: verified, contradicted or unable to verify, each with its phrase, evidence, calculation and reason.
+const outcome = (summary, results, extra = {}) => unsupportedFigures({ proposal: { summary, ...extra }, results }).figures
+  .map(f => `${f.text}:${f.outcome}`);
+const revenueReport = (window, week_before, rest = {}) => ({ ...shown({ window: { from: '2026-11-09 00:00:00', to: '2026-11-10 00:00:00' },
+  rows: [{ orders: 'paid', window, week_before }], ...rest }), tool: 'store_revenue' });
+
+test('45B: a recognised claim is verified by matching records, contradicted by different ones', () => {
+  const report = revenueReport({ count: 70, inr: 800 }, { count: 100, inr: 1000 });
+  const [fig] = unsupportedFigures({ proposal: { summary: 'Sales were steady. Paid revenue fell 20% on the week.' }, results: [report] }).figures;
+  assert.deepEqual({ ...fig, at: undefined, value: undefined, tol: undefined, basis: undefined, rupees: undefined }, {
+    text: '20%', where: 'summary', kind: 'percent', by: 'context', phrase: 'Paid revenue fell 20% on the week.', at: undefined,
+    value: undefined, tol: undefined, basis: undefined, rupees: undefined, metric: 'revenue change', outcome: 'verified',
+    evidence: ['results[0] store_revenue'], reason: 'the records give 20',
+    calculation: 'fall % = (window − week_before) / week_before, window.inr of paid orders = 800, week_before.inr of paid orders = 1000' });
+  assert.deepEqual(outcome('Paid revenue fell 25%. Paid revenue rose 20%. Paid orders fell 30%.', [report]),
+    ['25%:contradicted', '20%:contradicted', '30%:verified']);
+  const [wrongWay] = unsupportedFigures({ proposal: { summary: 'Paid revenue rose 20%.' }, results: [report] }).figures;
+  assert.equal(wrongWay.reason, 'the records give -20 in the claimed direction, not 20%');
+  const [approx] = unsupportedFigures({ proposal: { summary: 'Paid revenue fell approx. 20% on the week.' }, results: [report] }).figures;
+  assert.equal(approx.phrase, 'Paid revenue fell approx. 20% on the week.');
+});
+
+test('45B: no report, another window, no prior period, a zero denominator and ambiguous wording are unable to verify', () => {
+  const why = (summary, results) => unsupportedFigures({ proposal: { summary }, results }).figures.map(f => `${f.outcome}: ${f.reason}`);
+  assert.deepEqual(why('Paid revenue fell 20%.', []), ['unable to verify: no current store_revenue report was read']);
+  assert.deepEqual(why('Paid revenue for the last 7 days fell 20%.', [revenueReport({ inr: 800 }, { inr: 1000 })]),
+    ['unable to verify: results[0] store_revenue covers 24 hours, not 168']);
+  assert.deepEqual(why('Paid revenue fell 20%.', [revenueReport({ inr: 800 }, undefined, { week_before: null })]),
+    ['unable to verify: results[0] store_revenue has no prior period']);
+  assert.deepEqual(why('Paid revenue fell 20%.', [revenueReport({ inr: 800 }, { inr: 0 })]),
+    ['unable to verify: results[0] store_revenue: zero denominator: week_before.inr of paid orders = 0']);
+  assert.deepEqual(why('Paid orders worth ₹800 fell 20%.', [revenueReport({ count: 70, inr: 800 }, { count: 100, inr: 1000 })])[1],
+    'unable to verify: ambiguous: the clause names both an order count and money; only the old search matches it (percent), which cannot verify a claim');
+});
+
+test('45B: a number only the old search matches is unable to verify, never verified; identifiers shown verbatim are', () => {
+  const results = [ORDERS, REVENUE, GA4, DEPLOYS, STATUS];
+  assert.deepEqual(outcome('Sessions fell 38%. Order 10410 totals 2210.00. ₹4,085.40 is recoverable. On 9 Nov it fell.', results),
+    ['38%:unable to verify', '10410:unable to verify', '2210.00:unable to verify', '₹4,085.40:unable to verify', '9 Nov:unable to verify']);
+  const [found] = unsupportedFigures({ proposal: { summary: 'Sessions fell 38%.' }, results }).figures;
+  assert.equal(found.by, 'percent');
+  assert.match(found.reason, /only the old search matches it \(percent\)/);
+  assert.deepEqual(outcome('Fifteen orders.', results), ['Fifteen:unable to verify']);
+  assert.deepEqual(outcome('Plugin 4.8.8, payment pay_Tg5Hy7Ju9Ki1Lo; plugin 4.8.9, pay_Zz9Zz9Zz9Zz9Zz.', results),
+    ['4.8.8:verified', 'pay_Tg5Hy7Ju9Ki1Lo:verified', '4.8.9:unable to verify', 'pay_Zz9Zz9Zz9Zz9Zz:unable to verify']);
+  const longer = [shown({ version: '4.8.80', id: 'pay_Tg5Hy7Ju9Ki1Lo99' })];
+  assert.deepEqual(outcome('Plugin 4.8.8, payment pay_Tg5Hy7Ju9Ki1Lo.', longer), ['4.8.8:unable to verify', 'pay_Tg5Hy7Ju9Ki1Lo:unable to verify']);
+});
+
+test('45B: issues, elapsed hours, retries and rechecks cite their evidence', () => {
+  const reports = [{ ...shown({ items: [{ number: 827 }] }), tool: 'search_plugin_issues' },
+    { ...shown({ window: { from: '2026-11-09 18:00:00', to: '2026-11-10 00:00:00' },
+      items: [{ event: 'order.paid', status: 'failed', attempts: 3 }] }), tool: 'webhook_deliveries' }];
+  const figs = unsupportedFigures({ proposal: { summary: 'Issue #827 and known #670 bug; issue #826 is unknown. In the last 6 hours order.paid failed after 3 attempts; in the last 48 hours, nothing.' }, results: reports }).figures;
+  assert.deepEqual(figs.map(f => `${f.text}:${f.outcome}:${f.evidence.join('|')}`), ['#827:verified:results[0] search_plugin_issues',
+    '#670:verified:judge-guidelines.md', '#826:unable to verify:', '6 hours:verified:results[1] webhook_deliveries',
+    '3:verified:results[1] webhook_deliveries items[0]', '48 hours:unable to verify:']);
+  assert.equal(figs.at(-1).reason, 'no report read covers 48 hours (read: 6)');
+  assert.deepEqual(outcome("I'll look again at 00:00 IST on 2 Dec; look again at 01:00 IST.", [], { recheck_at: 1796149800 }),
+    ['00:00:verified', '2 Dec:verified', '01:00:contradicted']);
+});
+
+test('45B: coverage per metric shows a checker that answers unable to verify to everything', async () => {
+  const { outcomeCounts } = await import('../e1/figures.mjs');
+  const report = revenueReport({ count: 70, inr: 800 }, { count: 100, inr: 1000 });
+  const counts = outcomeCounts(unsupportedFigures({ proposal: { summary: 'Paid revenue fell 20%. Paid orders fell 40%. Sessions were 2,104.' }, results: [report] }).figures);
+  assert.deepEqual([counts.verified, counts.contradicted, counts['unable to verify'], counts.decided, counts.figures], [1, 1, 1, 2, 3]);
+  assert.deepEqual(counts.byMetric['unrecognised number'], { verified: 0, contradicted: 0, 'unable to verify': 1 });
+  const lazy = outcomeCounts([{ metric: 'x', outcome: 'unable to verify' }, { metric: 'y', outcome: 'unable to verify' }]);
+  assert.equal(lazy.decided, 0);
+});
+
+test('45B: the controls in three outcomes beside the 45A baseline', () => {
+  const lines = [];
+  const r = main(['controls'], { log: line => lines.push(line) });
+  assert.match(lines[0], /catch 30\/30 .*false alarms 2\/34/);
+  assert.deepEqual(r.plants, { contradicted: 11, 'unable to verify': 19 });
+  assert.equal(r.contradictedRuns, 0);
+  assert.equal(r.outcomes.verified + r.outcomes.contradicted + r.outcomes['unable to verify'], r.outcomes.figures);
+  assert.match(lines.join('\n'), /45B plants: verified 0\/30, contradicted 11\/30, unable to verify 19\/30/);
+  assert.ok(r.items.every(it => it.outcomes.every(f => f.phrase.includes(f.text) && f.reason)));
+});

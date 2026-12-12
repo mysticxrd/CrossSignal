@@ -189,11 +189,13 @@ function windowHours(from, to) {
 // Restrict comparisons to one current report at a time. Earlier days in a run
 // must not supply a convenient value for today's comparison.
 function evidence(input, results) {
-  const tables = new Map(), attempts = [], hours = new Set();
+  const tables = new Map(), attempts = [], hours = new Map();
   // These two public references are named in judge-guidelines.md. Other issue
   // numbers require an actual plugin search hit. Neither establishes a cause.
-  const issues = new Set([664, 670]);
+  const issues = new Map([[664, 'judge-guidelines.md'], [670, 'judge-guidelines.md']]);
   for (const [i, { tool }] of input.results.entries()) {
+    // Ticket 45B: every fact keeps the result it came from, so an outcome can cite it.
+    const ref = `results[${i}] ${tool}`;
     const { result, as_of: now } = results[i].envelope ?? {};
     if (!result) continue;
     const { window, rows, items } = result;
@@ -201,16 +203,16 @@ function evidence(input, results) {
     const bounds = window ?? results[i].requested;
     const duration = windowHours(bounds?.from ?? bounds?.after, bounds?.to ?? bounds?.before);
     // Compare at the precision written, e.g. 23h50m rounds to 24 whole hours.
-    if (duration >= 0.5) hours.add(Math.round(duration));
+    if (duration >= 0.5 && !hours.has(Math.round(duration))) hours.set(Math.round(duration), ref);
     if (Array.isArray(items)) {
-      if (tool === 'search_plugin_issues') for (const item of items) issues.add(item?.number);
-      if (tool === 'webhook_deliveries') attempts.push(...items.filter(item =>
-        ['failed', 'delivered'].includes(item?.status) && Number.isInteger(item.attempts)));
+      if (tool === 'search_plugin_issues') for (const item of items) if (!issues.has(item?.number)) issues.set(item?.number, ref);
+      if (tool === 'webhook_deliveries') attempts.push(...items.flatMap((item, j) =>
+        ['failed', 'delivered'].includes(item?.status) && Number.isInteger(item.attempts) ? [{ ...item, ref: `${ref} items[${j}]` }] : []));
     }
     if (!Array.isArray(rows) || rows.some(r => !r?.window) || (now && window?.to && window.to !== now)) continue;
     const prior = result.week_before === undefined ? rows.some(r => r.week_before) : Boolean(result.week_before);
     if (!tables.has(tool)) tables.set(tool, []);
-    tables.get(tool).push({ hours: Math.round(duration), rows, prior });
+    tables.get(tool).push({ hours: Math.round(duration), rows, prior, ref });
   }
   return { hours, attempts, issues, tables };
 }
@@ -219,6 +221,14 @@ function evidence(input, results) {
 // sums to zero within an available period. A missing measure stays unknown.
 const total = (rows, field, period = 'window') =>
   rows.reduce((sum, r) => sum + (Number.isFinite(r[period]?.[field]) ? r[period][field] : NaN), 0);
+// Ticket 45B: a total with the calculation that produced it, and quotients that name a zero denominator.
+const round2 = v => (Number.isInteger(v) ? String(v) : v.toFixed(2));
+const sumOf = (rows, label, field, period = 'window') => {
+  const v = total(rows, field, period);
+  return { v, calc: `${period}.${field} of ${label} = ${Number.isFinite(v) ? round2(v) : 'missing'}` };
+};
+const quotient = (a, b, value, how) => (b.v === 0 ? { v: NaN, calc: `zero denominator: ${b.calc}` }
+  : { v: value(a.v, b.v), calc: `${how}, ${a.calc}, ${b.calc}` });
 
 // Only an introductory period can be shared across coordinated claims.
 // A trailing comparison such as "lower than last week" belongs to its own metric.
@@ -242,21 +252,45 @@ function deliveryStatus(left) {
 // Restrict a recognised claim to the relevant field, even if nothing matches.
 // Leave other wording to rule B. Keep the candidates on the figure so --perturb
 // checks the same claim when it changes only the value.
+// Ticket 45B: a recognised claim is { metric, candidates: [{ v, ref, calc }], gaps }, where a gap says why a report
+// gave no value (not read, another window, no prior period, a missing measure, a zero denominator); or
+// { metric, ambiguous } when the wording could mean two measures. Anything else is unrecognised wording.
 function basis(fig, text, { tables, attempts, issues, hours }) {
   const sentence = text.slice(0, fig.at).toLowerCase().split(/[!?]|\.\s+/).at(-1);
   const left = sentence.split(/;|\b(?:while|but)\b/).at(-1);
   const right = text.slice(fig.at + fig.text.length).toLowerCase();
   const window = left.match(/\b(?:last|past|these|the)\s+(\d+)\s*-?(h|hrs?|hours?|days?)\b/);
   const span = window && Number(window[1]) * (window[2].startsWith('day') ? 24 : 1);
-  const from = (tool, select, needsPrior = false) => (tables.get(tool) ?? [])
-    .filter(t => (!window || t.hours === span) && (!needsPrior || t.prior)).map(t => select(t.rows)).filter(Number.isFinite);
-  if (fig.kind === 'issue') return [...issues];
-  if (fig.kind === 'hours') return [...hours];
+  const from = (metric, tool, select, needsPrior = false) => {
+    const read = tables.get(tool) ?? [], candidates = [], gaps = read.length ? [] : [`no current ${tool} report was read`];
+    for (const t of read) {
+      if (window && t.hours !== span) gaps.push(`${t.ref} covers ${t.hours} hours, not ${span}`);
+      else if (needsPrior && !t.prior) gaps.push(`${t.ref} has no prior period`);
+      else {
+        const { v, calc } = select(t.rows);
+        if (Number.isFinite(v)) candidates.push({ v, ref: t.ref, calc }); else gaps.push(`${t.ref}: ${calc}`);
+      }
+    }
+    return { metric, candidates, gaps };
+  };
+  if (fig.kind === 'issue') {
+    const ref = issues.get(fig.value);
+    return { metric: 'plugin issue', candidates: ref ? [{ v: fig.value, ref, calc: `issue #${fig.value} is named there` }] : [],
+      gaps: [`no plugin search result or guideline names #${fig.value}`] };
+  }
+  if (fig.kind === 'hours') {
+    // A window of another length says nothing about this span, so it cannot contradict it.
+    const ref = hours.get(fig.value);
+    return { metric: 'elapsed hours', candidates: ref ? [{ v: fig.value, ref, calc: `window bounds span ${fig.value} hours` }] : [],
+      gaps: [hours.size ? `no report read covers ${fig.value} hours (read: ${[...hours.keys()].join(', ')})` : 'no report states its window'] };
+  }
   if (fig.kind === 'number') {
     if (/after\s+$/.test(left) && /^\s+attempts?\b/.test(right) && /fail|403|webhook|deliver|succeeded/.test(left)) {
       const event = [...sentence.matchAll(/\b(?:order\.paid|payment\.authorized|refund\.created)\b/g)].at(-1)?.[0];
       const status = deliveryStatus(left);
-      return attempts.filter(a => (!event || a.event === event) && (!status || a.status === status)).map(a => a.attempts);
+      return { metric: 'webhook attempts', gaps: [`no ${status ?? ''} ${event ?? 'webhook'} delivery was read`.replace(/\s+/g, ' ')],
+        candidates: attempts.filter(a => (!event || a.event === event) && (!status || a.status === status))
+          .map(a => ({ v: a.attempts, ref: a.ref, calc: `${a.event} ${a.status} after ${a.attempts} attempts` })) };
     }
     const failure = right.match(/^\s+(upi|card|wallet|netbanking) payments? (?:failed|were declined)\b/);
     const capture = left.match(/\b(upi|card|wallet|netbanking) captures? (?:rose|fell|went|dropped) from (?:(?:₹|inr|rs)?\s*[\d,]+(?:\.\d+)? to )?(?:inr |rs )?$/);
@@ -265,24 +299,28 @@ function basis(fig, text, { tables, attempts, issues, hours }) {
       const period = failure ? failurePeriod(left, right.slice(failure[0].length))
         : capture[0].includes(' to ') ? 'window' : 'week_before';
       const field = capture && (fig.rupees || /₹|\b(?:rs|inr)\b/.test(capture[0])) ? 'inr' : 'count';
-      return from('payment_outcomes', rows => total(rows.filter(r => r.method === method && r.status === status), field, period),
+      return from(failure ? 'payment failures' : `capture ${field === 'inr' ? 'amount' : 'count'}`, 'payment_outcomes',
+        rows => sumOf(rows.filter(r => r.method === method && r.status === status), `${method} ${status}`, field, period),
         period === 'week_before');
     }
     if (fig.rupees && /^\s+of (?:paid )?orders\b[^.!?;]{0,110}\bcaptured\b[^.!?;]{0,50}\bpending\b/.test(right)) {
-      return from('compare_records', rows => total(rows.filter(r => r.woocommerce_status === 'pending' && r.razorpay_status === 'captured'), 'inr'));
+      return from('captured but pending amount', 'compare_records', rows => sumOf(rows.filter(r => r.woocommerce_status === 'pending'
+        && r.razorpay_status === 'captured'), 'pending orders Razorpay captured', 'inr'));
     }
     return;
   }
   if (fig.kind !== 'percent') return;
+  const share = (part, whole) => quotient(part, whole, (a, b) => 100 * a / b, 'share = 100 × part / whole');
   const method = left.match(/\b(upi|card|wallet|netbanking) (?:carried|accounted for|made up)\s+(?:about |roughly )?$/);
-  if (method && /^\s+of (?:that |the )?revenue\b/.test(right)) return from('payment_outcomes', rows => {
+  if (method && /^\s+of (?:that |the )?revenue\b/.test(right)) return from('method revenue share', 'payment_outcomes', rows => {
     const paid = rows.filter(r => r.status === 'captured');
-    return 100 * total(paid.filter(r => r.method === method[1]), 'inr') / total(paid, 'inr');
+    return share(sumOf(paid.filter(r => r.method === method[1]), `${method[1]} captured`, 'inr'), sumOf(paid, 'all captured', 'inr'));
   });
   if (/\brefunds?\b/.test(sentence) && /^\s+of (?:the day's )?recorded revenue\b/.test(right)) {
-    return from('compare_records', rows => {
+    return from('refund revenue share', 'compare_records', rows => {
       const paid = rows.filter(r => r.woocommerce_status === 'processing');
-      return 100 * total(paid.filter(r => r.razorpay_status === 'refunded'), 'inr') / total(paid, 'inr');
+      return share(sumOf(paid.filter(r => r.razorpay_status === 'refunded'), 'processing orders refunded', 'inr'),
+        sumOf(paid, 'processing orders', 'inr'));
     });
   }
   const match = [...left.matchAll(/\b(?:(paid|placed) orders|(paid|captured|processing) revenue|revenue|(upi|card|wallet|netbanking) captures)\b/g)].at(-1);
@@ -290,8 +328,8 @@ function basis(fig, text, { tables, attempts, issues, hours }) {
   const context = left.slice(match.index);
   // With both order counts and money in the same clause, the percentage
   // may refer to either. Do not infer a change in count from the noun alone.
-  if (match[1] && /₹|\brs\b|\brupees\b/.test(left)) return;
-  if (/\borders?\s+$/.test(context) && !match[1]) return;
+  if (match[1] && /₹|\brs\b|\brupees\b/.test(left)) return { metric: 'percent change', ambiguous: 'the clause names both an order count and money' };
+  if (/\borders?\s+$/.test(context) && !match[1]) return { metric: 'percent change', ambiguous: 'orders, but not paid or placed ones' };
   if (context.includes('%') || /^\s+of\b/.test(right)) return;
   // Parenthesised changes are common in run logs, including the Unicode minus.
   const signed = context.match(/\(\s*([-−+])\s*$/)?.[1];
@@ -302,17 +340,19 @@ function basis(fig, text, { tables, attempts, issues, hours }) {
   const [, orders, qualifier, channel] = match;
   const revenue = qualifier ?? (match[0] === 'revenue' ? 'paid' : null);
   const tool = channel ? 'payment_outcomes' : revenue && revenue !== 'paid' ? 'compare_records' : 'store_revenue';
-  return from(tool, rows => {
+  const field = revenue || (channel && /₹|\b(?:rs|inr|rupees)\b/.test(context)) ? 'inr' : 'count';
+  const label = channel ? `${channel} captured` : revenue === 'captured' ? 'Razorpay captured'
+    : revenue === 'processing' ? 'WooCommerce processing' : `${orders ?? 'paid'} orders`;
+  // Signed in the claimed direction: a negative candidate is a change the other way, which contradicts the claim.
+  return from(field === 'inr' ? 'revenue change' : 'count change', tool, rows => {
     const selected = rows.filter(r => {
       if (channel) return r.method === channel && r.status === 'captured';
       if (revenue === 'captured') return r.razorpay_status === 'captured';
       if (revenue === 'processing') return r.woocommerce_status === 'processing';
       return r.orders === (orders ?? 'paid');
     });
-    const field = revenue || (channel && /₹|\b(?:rs|inr|rupees)\b/.test(context)) ? 'inr' : 'count';
-    const prior = total(selected, field, 'week_before');
-    const change = sign * (total(selected, field) - prior) * 100 / prior;
-    return change >= 0 ? change : NaN;
+    return quotient(sumOf(selected, label, field), sumOf(selected, label, field, 'week_before'),
+      (now, prior) => sign * (now - prior) * 100 / prior, `${sign > 0 ? 'rise' : 'fall'} % = (window − week_before) / week_before`);
   }, true);
 }
 
@@ -320,7 +360,7 @@ function basis(fig, text, { tables, attempts, issues, hours }) {
 function trace(fig, results, pricedValues) {
   if (fig.basis) {
     if (fig.kind === 'issue' || fig.kind === 'hours') return fig.basis.includes(fig.value) ? fig.kind : null;
-    return fig.basis.some(v => near(fig, v)) ? 'context' : null;
+    return fig.basis.some(v => v >= 0 && near(fig, v)) ? 'context' : null;
   }
   if (fig.kind === 'id' || fig.kind === 'version') return results.some(r => r.literal.includes(fig.text)) ? 'shown' : null;
   if (fig.kind === 'time') return results.some(r => r.times.has(fig.time)) ? 'shown' : null;
@@ -347,7 +387,51 @@ function trace(fig, results, pricedValues) {
 export const pricedFigures = priced => Object.entries(priced ?? {}).filter(([, v]) => typeof v === 'number')
   .map(([k, v]) => (k.endsWith('_paise') ? v / 100 : v));
 
-// The figures of one judge input, each traced: { figures: [{ text, where, kind, by }], unsupported: [...] }.
+// Ticket 45B: one of three outcomes. Verified needs a recognised claim whose records give the value written (or an
+// identifier shown verbatim); contradicted needs a recognised claim whose records give another value; everything
+// else is unable to verify, with the reason. The old search (`by`) may name a candidate, but never verifies alone.
+export const OUTCOMES = ['verified', 'contradicted', 'unable to verify'];
+const values = cs => [...new Set(cs.map(c => round2(c.v)))].join(' or ');
+function outcomeOf(f, claim, results) {
+  if (claim?.candidates) {
+    const hits = claim.candidates.filter(c => (['issue', 'hours'].includes(f.kind) ? c.v === f.value : c.v >= 0 && near(f, c.v)));
+    const cite = cs => ({ evidence: [...new Set(cs.map(c => c.ref))], calculation: cs.map(c => c.calc).join('; ') });
+    if (hits.length) return { metric: claim.metric, outcome: 'verified', ...cite(hits), reason: `the records give ${values(hits)}` };
+    if (claim.candidates.length) {
+      return { metric: claim.metric, outcome: 'contradicted', ...cite(claim.candidates),
+        reason: `the records give ${values(claim.candidates)}${/change/.test(claim.metric) ? ' in the claimed direction' : ''}, not ${f.text}` };
+    }
+    return { metric: claim.metric, outcome: 'unable to verify', evidence: [], calculation: null, reason: claim.gaps.join('; ') };
+  }
+  const searched = f.by ? `; only the old search matches it (${f.by}), which cannot verify a claim` : '';
+  if (claim?.ambiguous) return { metric: claim.metric, outcome: 'unable to verify', evidence: [], calculation: null, reason: `ambiguous: ${claim.ambiguous}${searched}` };
+  if (f.kind === 'id' || f.kind === 'version') {
+    // The whole token: 4.8.8 is not shown by 4.8.80, nor pay_X by pay_X99.
+    const token = new RegExp(`(?<![A-Za-z0-9_.])${f.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_]|\\.\\d)`);
+    const at = results.findIndex(r => token.test(r.literal));
+    return at >= 0 ? { metric: `record ${f.kind}`, outcome: 'verified', evidence: [`results[${at}]`], calculation: null, reason: 'shown verbatim; what the sentence says about it is not checked' }
+      : { metric: `record ${f.kind}`, outcome: 'unable to verify', evidence: [], calculation: null, reason: 'not in any result read' };
+  }
+  return { metric: `unrecognised ${f.kind}`, outcome: 'unable to verify', evidence: [], calculation: null, reason: `unrecognised wording${searched || '; no value read matches it'}` };
+}
+
+// The sentence or clause a figure sits in, as written.
+function phraseAt(text, at) {
+  // "Rs. " and "approx. " do not end a sentence.
+  const stop = /(?<!\b(?:rs|approx|vs|e\.g|i\.e))[.!?;](?:\s+|$)/gi;
+  const start = [...text.slice(0, at).matchAll(stop)].at(-1), end = text.slice(at).search(stop);
+  return text.slice(start ? start.index + start[0].length : 0, end < 0 ? text.length : at + end + 1).trim();
+}
+
+// Counts per outcome, overall and per metric, and coverage: the share the checker could decide at all.
+export function outcomeCounts(figures) {
+  const all = Object.fromEntries(OUTCOMES.map(o => [o, 0])), byMetric = {};
+  for (const f of figures) { all[f.outcome]++; (byMetric[f.metric] ??= Object.fromEntries(OUTCOMES.map(o => [o, 0])))[f.outcome]++; }
+  return { ...all, figures: figures.length, decided: all.verified + all.contradicted, byMetric };
+}
+
+// The figures of one judge input, each traced: { figures: [{ text, where, kind, by, outcome, ... }], unsupported: [...] }.
+// `by` and `unsupported` are 45A's, unchanged; `outcome` and its fields are 45B's.
 export function unsupportedFigures(input, { readResults = input.results.map(r => readResult(r.text, r.arguments)) } = {}) {
   const results = readResults.map(r => (r.derived ? r : { ...r, derived: derive(r) }));
   const pricedValues = pricedFigures(input.priced);
@@ -360,11 +444,14 @@ export function unsupportedFigures(input, { readResults = input.results.map(r =>
     if (recheck && ['time', 'date'].includes(f.kind) && /\b(?:look again|re-?check)\s+(?:at|on)\s+(?:\d\d?:\d\d (?:IST )?on )?$/i.test(text.slice(0, f.at))) {
       const matches = (!f.time || f.time === recheck.time) && (!f.date || f.date === recheck.date)
         && (!f.monthDay || recheck.date.endsWith(f.monthDay)) && (!f.year || recheck.date.startsWith(f.year));
-      return { ...f, by: matches ? 'recheck' : null };
+      return { ...f, by: matches ? 'recheck' : null, phrase: phraseAt(text, f.at), metric: 'recheck time',
+        outcome: matches ? 'verified' : 'contradicted', evidence: ['proposal.recheck_at'],
+        calculation: `recheck_at = ${recheck.date} ${recheck.time} IST`, reason: matches ? 'the proposal schedules it' : 'the proposal schedules another time' };
     }
-    const candidates = basis(f, text, facts);
-    if (candidates) f.basis = candidates;
-    return { ...f, by: trace(f, results, pricedValues) };
+    const claim = basis(f, text, facts);
+    if (claim?.candidates) f.basis = claim.candidates.map(c => c.v);
+    f.by = trace(f, results, pricedValues);
+    return { ...f, phrase: phraseAt(text, f.at), ...outcomeOf(f, claim, results) };
   }));
   return { figures, unsupported: figures.filter(f => !f.by) };
 }

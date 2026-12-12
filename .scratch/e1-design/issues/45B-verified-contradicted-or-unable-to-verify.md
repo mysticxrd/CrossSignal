@@ -6,10 +6,10 @@
 
 **Blocked by:** 45A
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Report unknowns separately, with how much each metric and wording covers, so a checker that answers "unable to verify" to everything cannot look successful.
-- [ ] A number that only the fallback search matches is reported as unable to verify, never verified.
-- [ ] Old run logs and figure reports stay readable.
-- [ ] Dev plants and clean controls are reported in all three outcomes beside the 45A baseline (30/30 caught, 2/34 flagged).
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] Report unknowns separately, with how much each metric and wording covers, so a checker that answers "unable to verify" to everything cannot look successful.
+- [x] A number that only the fallback search matches is reported as unable to verify, never verified.
+- [x] Old run logs and figure reports stay readable.
+- [x] Dev plants and clean controls are reported in all three outcomes beside the 45A baseline (30/30 caught, 2/34 flagged).
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
