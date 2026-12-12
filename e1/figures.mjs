@@ -406,7 +406,9 @@ function outcomeOf(f, claim, results) {
   const searched = f.by ? `; only the old search matches it (${f.by}), which cannot verify a claim` : '';
   if (claim?.ambiguous) return { metric: claim.metric, outcome: 'unable to verify', evidence: [], calculation: null, reason: `ambiguous: ${claim.ambiguous}${searched}` };
   if (f.kind === 'id' || f.kind === 'version') {
-    const at = results.findIndex(r => r.literal.includes(f.text));
+    // The whole token: 4.8.8 is not shown by 4.8.80, nor pay_X by pay_X99.
+    const token = new RegExp(`(?<![A-Za-z0-9_.])${f.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_]|\\.\\d)`);
+    const at = results.findIndex(r => token.test(r.literal));
     return at >= 0 ? { metric: `record ${f.kind}`, outcome: 'verified', evidence: [`results[${at}]`], calculation: null, reason: 'shown verbatim; what the sentence says about it is not checked' }
       : { metric: `record ${f.kind}`, outcome: 'unable to verify', evidence: [], calculation: null, reason: 'not in any result read' };
   }

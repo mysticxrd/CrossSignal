@@ -330,6 +330,8 @@ test('45B: a number only the old search matches is unable to verify, never verif
   assert.deepEqual(outcome('Fifteen orders.', results), ['Fifteen:unable to verify']);
   assert.deepEqual(outcome('Plugin 4.8.8, payment pay_Tg5Hy7Ju9Ki1Lo; plugin 4.8.9, pay_Zz9Zz9Zz9Zz9Zz.', results),
     ['4.8.8:verified', 'pay_Tg5Hy7Ju9Ki1Lo:verified', '4.8.9:unable to verify', 'pay_Zz9Zz9Zz9Zz9Zz:unable to verify']);
+  const longer = [shown({ version: '4.8.80', id: 'pay_Tg5Hy7Ju9Ki1Lo99' })];
+  assert.deepEqual(outcome('Plugin 4.8.8, payment pay_Tg5Hy7Ju9Ki1Lo.', longer), ['4.8.8:unable to verify', 'pay_Tg5Hy7Ju9Ki1Lo:unable to verify']);
 });
 
 test('45B: issues, elapsed hours, retries and rechecks cite their evidence', () => {
