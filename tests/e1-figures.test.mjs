@@ -207,6 +207,39 @@ test('45A: a retry count for another event and an uncut requested window cannot 
 
 const report = (result, tool = 'payment_outcomes') => ({ ...shown(result), tool });
 
+test('45A: failure counts use the named week even when the other week contains the claimed number', () => {
+  const payments = report({ rows: [
+    { method: 'upi', status: 'failed', window: { count: 2 }, week_before: { count: 5 } },
+    { method: 'card', status: 'failed', window: { count: 5 }, week_before: { count: 2 } },
+  ] });
+  const flags = s => check(s, [payments]).unsupported.map(f => f.text);
+  assert.deepEqual(flags('Last week, 5 UPI payments failed; this week, 2 UPI payments failed.'), []);
+  assert.deepEqual(flags('Last week, 2 UPI payments failed; this week, 5 UPI payments failed.'), ['2', '5']);
+  assert.deepEqual(flags('2 card payments were declined a week earlier, but 5 card payments failed today.'), []);
+  assert.deepEqual(flags('5 UPI payments failed last week and 2 UPI payments failed this week.'), []);
+  assert.deepEqual(flags('The previous week, 5 UPI payments failed and 2 card payments failed.'), []);
+  assert.deepEqual(flags('2 UPI payments failed the previous week.'), ['2']);
+  const missing = report({ rows: [{ method: 'upi', status: 'failed', window: { count: 5 }, week_before: null }] });
+  assert.deepEqual(check('Last week, 5 UPI payments failed.', [missing]).unsupported.map(f => f.text), ['5']);
+});
+
+test('45A: retry evidence must match both the event and its delivery outcome', () => {
+  const deliveries = report({ items: [
+    { event: 'order.paid', status: 'delivered', attempts: 3 },
+    { event: 'order.paid', status: 'failed', attempts: 6 },
+    { event: 'payment.authorized', status: 'delivered', attempts: 6 },
+  ] }, 'webhook_deliveries');
+  const flags = s => check(s, [deliveries]).unsupported.map(f => f.text);
+  assert.deepEqual(flags('The order.paid webhook was delivered after 3 attempts.'), []);
+  assert.deepEqual(flags('The order.paid webhook was delivered after 6 attempts.'), ['6']);
+  assert.deepEqual(flags('The order.paid webhook failed after 3 attempts.'), ['3']);
+  assert.deepEqual(flags('The order.paid webhook was not delivered after 6 attempts.'), []);
+  assert.deepEqual(flags('The order.paid webhook was never delivered after 3 attempts.'), ['3']);
+  assert.deepEqual(flags("The order.paid webhook wasn't delivered after 3 attempts."), ['3']);
+  assert.deepEqual(flags('order.paid failed after 6 attempts; payment.authorized succeeded after 6 attempts.'), []);
+  assert.deepEqual(flags('order.paid failed after 6 attempts; payment.authorized succeeded after 3 attempts.'), ['3']);
+});
+
 test('45A: absent groups are zero only in a complete report with the requested period', () => {
   const card = { method: 'card', status: 'captured', window: { count: 10, inr: 800 }, week_before: null };
   const payments = report({ rows: [card], week_before: null });

@@ -204,7 +204,8 @@ function evidence(input, results) {
     if (duration >= 0.5) hours.add(Math.round(duration));
     if (Array.isArray(items)) {
       if (tool === 'search_plugin_issues') for (const item of items) issues.add(item?.number);
-      if (tool === 'webhook_deliveries') attempts.push(...items.filter(item => item?.status === 'failed' && Number.isInteger(item.attempts)));
+      if (tool === 'webhook_deliveries') attempts.push(...items.filter(item =>
+        ['failed', 'delivered'].includes(item?.status) && Number.isInteger(item.attempts)));
     }
     if (!Array.isArray(rows) || rows.some(r => !r?.window) || (now && window?.to && window.to !== now)) continue;
     const prior = result.week_before === undefined ? rows.some(r => r.week_before) : Boolean(result.week_before);
@@ -218,6 +219,16 @@ function evidence(input, results) {
 // sums to zero within an available period. A missing measure stays unknown.
 const total = (rows, field, period = 'window') =>
   rows.reduce((sum, r) => sum + (Number.isFinite(r[period]?.[field]) ? r[period][field] : NaN), 0);
+
+// A period can introduce the count or directly follow the failure verb.
+// Do not borrow a trailing "last week" from an earlier claim in the sentence.
+function failurePeriod(left, afterVerb) {
+  const prefix = left.split(/\b(?:versus|vs|compared with)\b/).at(-1);
+  const suffix = afterVerb.split(/[,;.!?]|\b(?:and|while|but|against|versus|vs|compared)\b/)[0];
+  const periods = [...(prefix + ' ' + suffix).matchAll(/\b(?:(?:last|previous|prior|this|current) week|(?:a|one) week (?:ago|earlier|before)|the week before|(?:7|seven) days (?:ago|earlier)|today|now)\b/g)];
+  const period = periods.at(-1)?.[0];
+  return period && !/^(?:this|current|today|now)/.test(period) ? 'week_before' : 'window';
+}
 
 // Restrict a recognised claim to the relevant field, even if nothing matches.
 // Leave other wording to rule B. Keep the candidates on the figure so --perturb
@@ -233,15 +244,18 @@ function basis(fig, text, { tables, attempts, issues, hours }) {
   if (fig.kind === 'issue') return [...issues];
   if (fig.kind === 'hours') return [...hours];
   if (fig.kind === 'number') {
-    if (/after\s+$/.test(left) && /^\s+attempts?\b/.test(right) && /fail|403|webhook|deliver/.test(left)) {
-      const event = sentence.match(/\b(order\.paid|payment\.authorized|refund\.created)\b/)?.[1];
-      return attempts.filter(a => !event || a.event === event).map(a => a.attempts);
+    if (/after\s+$/.test(left) && /^\s+attempts?\b/.test(right) && /fail|403|webhook|deliver|succeeded/.test(left)) {
+      const event = [...sentence.matchAll(/\b(?:order\.paid|payment\.authorized|refund\.created)\b/g)].at(-1)?.[0];
+      const outcome = [...left.matchAll(/\b(?:(?:not|never|wasn['’]t|weren['’]t)\s+delivered|failed|403|delivered|succeeded)\b/g)].at(-1)?.[0];
+      const status = outcome && (['delivered', 'succeeded'].includes(outcome) ? 'delivered' : 'failed');
+      return attempts.filter(a => (!event || a.event === event) && (!status || a.status === status)).map(a => a.attempts);
     }
     const failure = right.match(/^\s+(upi|card|wallet|netbanking) payments? (?:failed|were declined)\b/);
     const capture = left.match(/\b(upi|card|wallet|netbanking) captures? (?:rose|fell|went|dropped) from (?:(?:₹|inr|rs)?\s*[\d,]+(?:\.\d+)? to )?(?:inr |rs )?$/);
     if (failure || capture) {
       const method = (failure ?? capture)[1], status = failure ? 'failed' : 'captured';
-      const period = capture && !capture[0].includes(' to ') ? 'week_before' : 'window';
+      const period = failure ? failurePeriod(left, right.slice(failure[0].length))
+        : capture[0].includes(' to ') ? 'window' : 'week_before';
       const field = capture && (fig.rupees || /₹|\b(?:rs|inr)\b/.test(capture[0])) ? 'inr' : 'count';
       return from('payment_outcomes', rows => total(rows.filter(r => r.method === method && r.status === status), field, period),
         period === 'week_before');
