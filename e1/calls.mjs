@@ -29,11 +29,13 @@ function answered(source, run_id, component, send, response, caps, cap = capOf(c
 }
 
 // A tool's refusal as the run log keeps it: the call's result is an envelope whose `error` names what and which field.
+// The loop's own refusals (not alone, turn full, no calls left) share one description and no field: their note names
+// the reason, so it stands in for the field.
 function refusalOf(intent, outcome) {
   let envelope;
   try { envelope = JSON.parse(outcome.result); } catch { return null; }
   const error = envelope?.error;
-  return error ? `${intent?.tool}: ${error.description ?? error.code} (${error.field ?? '-'})` : null;
+  return error ? `${intent?.tool ?? 'unknown tool'}: ${error.description ?? error.code} (${error.field ?? envelope.note ?? '-'})` : null;
 }
 
 // One run log's events: a row per send (answered or not), the run's calls against the call cap, its tool refusals,

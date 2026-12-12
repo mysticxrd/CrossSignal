@@ -151,6 +151,12 @@ test('refusals: the same field refused on a tool\'s next call too, and one refus
     run('r3', refused(1, 'propose', 'summary')),
     run('r4', [...refused(1, 'wc_list_orders', 'cursor', 'The cursor is not valid for this request'), ...ran(3, 'wc_list_orders')]),
   ];
+  // The loop's own refusal keys on its note; a call whose intent the log lost is an unknown tool.
+  const loopRefusal = { seq: 2, type: 'call_outcome', intent: 1, result: JSON.stringify({ error: { code: 'BAD_REQUEST_ERROR', description: 'The call was not run' },
+    note: 'No calls are left, so this one was not run. Call propose.' }) };
+  assert.deepEqual(run('r5', [{ seq: 1, type: 'call_intent', tool: 'store_revenue' }, loopRefusal, { ...loopRefusal, seq: 3, intent: 9 }]).refusals,
+    ['store_revenue: The call was not run (No calls are left, so this one was not run. Call propose.)',
+      'unknown tool: The call was not run (No calls are left, so this one was not run. Call propose.)']);
   const got = flag([], runs).map(f => `${f.check}:${f.run_id ?? f.runs.join('+')}:${f.why}`);
   assert.deepEqual(got.sort(), [
     'refused_twice_in_a_row:r1:propose: The field is too long (summary)',

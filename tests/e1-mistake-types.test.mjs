@@ -9,7 +9,7 @@ import { CHECKS } from '../e1/calls.mjs';
 const text = readFileSync(new URL('../docs/mistake-types.md', import.meta.url), 'utf8');
 const KINDS = new Set(['prompt', 'code', 'open']);
 // A run id, a batch, a probe, a PR or a commit: something a reader can open.
-const EVIDENCE = /judge-probe-\d{4}-\d{2}-\d{2}-\d{2}|\bdev-\d+\b|\bPR \d+\b|\b[0-9a-f]{7,40}\b|\bB01\b/;
+const EVIDENCE = /judge-probe-\d{4}-\d{2}-\d{2}-\d{2}|\bdev-\d+\b|\bPR \d+\b|\b(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b|\bB01\b/;
 
 // The mistake types: every `## ` section but the one for flags not yet read.
 function parseTypes(markdown) {
@@ -47,7 +47,7 @@ test('every place has evidence a reader can open, a fix, and a kind', () => {
 });
 
 test('the parser refuses what the list must not hold', () => {
-  const bad = parseTypes('## Made up\n\n- **Check:** `gut_feeling`\n\n| Place | Seen in | Fix | Kind |\n|---|---|---|---|\n| Somewhere | once, I think | none | maybe |\n');
+  const bad = parseTypes('## Made up\n\n- **Check:** `gut_feeling`\n\n| Place | Seen in | Fix | Kind |\n|---|---|---|---|\n| Somewhere | about 1234567 orders | none | maybe |\n');
   assert.equal(CHECKS.includes(bad[0].checks[0]), false);
   assert.doesNotMatch(bad[0].places[0][1], EVIDENCE);
   assert.equal(KINDS.has(bad[0].places[0][3]), false);
