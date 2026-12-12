@@ -120,3 +120,39 @@ process request". Spend $2.603054 in the shared ledger: $1.868115 settled on the
 reservation for sends that got no answer; ledger $4.552497 of $25 used. Closing check: 38 logs reproduced, 23 logs
 with a void or retried send `unreproducible` (no failure by design), 585 send attempts reconciled with 585 ledger
 rows, 0 mismatched, 0 held.
+
+## Fix 4: the proposal repair (tickets 39 and 40)
+
+Not a rung-0 fix: rung 0 froze when dev-2 ended (harness ladder, decision 11). This is candidate A, batch 3's one
+harness change, judged by the KEEP rule with `malformed_proposal` as its hypothesis metric (39-41 design).
+
+**Seen in dev-2** (the run recorded under fix 1): 7 of 48 runs ended `malformed_proposal`, 7 of the 40 counting runs
+that tried propose at least once; 28 of 48 had a length refusal on propose; every malformed run had a `summary`
+refusal (limit 1,000). First tries overran by up to 57% (dev-14 r2, 1,570), retries landed 1-24% over. A refusal named
+only the first broken rule, so dev-03 r3 (a past `recheck_at`) and dev-16 r3 (an order both asked about and targeted)
+learned their second error on the last try. A shortener alone would have saved 5 of the 7; listing every failing field
+covers the other 2.
+
+**Change:** harness only (`e143dcbebf99` to `6c948dc45ba6`; prompt `e8122c5756d8` unchanged). Ticket 39: a refused
+proposal lists every failing field with its overshoot (toolset). Ticket 40: a proposal refused for its summary's length
+alone gets up to 3 shortener sends to the batch's model (prompt frozen in `e1/shorten.mjs`, aim 800, code accepts at
+most 1,000 characters adding no number or record id); an accepted one is proposed in its place, with no proposal
+attempt spent; after 3 failed tries the refusal goes back as before (loop settings). World, grader and policy
+versions unchanged. dev-2's logs replay as `harness_changed`; byte-for-byte replay of dev-2 is at tag
+`e1-harness-e143dcbebf99`. Ticket 41 reports the figures below (`e1/results.mjs`, the result block); dev-2 reads
+0 shortened, 0 fallbacks, $0 shortener spend.
+
+**Decision rule** (development batch dev-3, 16 cases x 3, set before it runs). The fix is kept if all hold:
+- passes at least 23 of 48 (dev-2's; the KEEP rule);
+- `malformed_proposal` at most 1, counted over the runs that tried propose at least once (dev-2 7 of 40), and no
+  malformed run whose refusals were all text length;
+- every accepted shortening at most 1,000 characters and adding no number or id (code-checked in each run), and
+  shortener fallbacks at most 1 of all shortenings;
+- calls per run 24 to 30 on average (dev-2 28.7) and thin passes at most 10% (dev-2 4%): rescued passes read as much as
+  outright ones;
+- measured cost per log, the agent's and the shortener's together, below dev-2's $0.0427 ($2.603054 over 61 logs),
+  with the shortener's spend reported apart.
+
+Other causes, read before crediting the fix: fewer malformed runs can come from fewer runs reaching propose (the
+denominator above shows it); fewer shortenings can come from the model writing short itself, so first-try summary
+lengths are compared with dev-2's (prompt unchanged, so they should match); dropped tokens per shortening are reported.

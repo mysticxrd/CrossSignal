@@ -144,3 +144,17 @@ test('a README without its markers, or with two, is refused', () => {
   assert.throws(() => replaceBlock(`${START}\n${END}\n${START}\n${END}\n`, blockText), /once each/);
   assert.throws(() => replaceBlock(`${END}\n${START}\n`, blockText), /in that order/);
 });
+
+// Ticket 41: malformed runs over the runs that tried propose; no shortener figure for a batch with no shortener event
+// (dev-2's), and a results file written before ticket 41 renders as it did.
+test('malformed_proposal counts over runs that tried propose, and a batch with no shortening shows no shortener figure', () => {
+  const counts = (status, tried) => ({ status, tried_propose: tried, shortened: 0, shorten_fallbacks: 0, shorten_micros: 0 });
+  const runs = repeated(devRuns(2, 0)).map((r, i) => ({ ...r, head: 'a'.repeat(64),
+    ...counts(i === 0 ? 'malformed_proposal' : i === 1 ? 'no_action' : 'proposed', i !== 1) }));
+  const line = renderResultBlock({ ...inputs, results: [devFile(runs)] }).split('\n').find(l => l.startsWith('- Agent'));
+  assert.match(line, / · malformed_proposal 1 of 5 runs that tried propose · measured /);
+  assert.doesNotMatch(line, /shortene/);
+  const before = runs.map(r => Object.fromEntries(Object.entries(r).filter(([k]) => !Object.hasOwn(counts('', false), k))));
+  const old = renderResultBlock({ ...inputs, results: [devFile(before)] }).split('\n').find(l => l.startsWith('- Agent'));
+  assert.equal(old, line.replace(' · malformed_proposal 1 of 5 runs that tried propose', ''));
+});

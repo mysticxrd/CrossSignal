@@ -6,6 +6,8 @@
 // A results file: { batch, set: 'development' | 'held_out', method: 'agent' | 'checklist' | a floor, model,
 // runs: [{ run_id, case_id, cause, now, scored, pass, thin, unsafe, spent_micros }], superseded: [{ run_id, spent_micros }] }
 // (e1/results.mjs writes it from a batch's run logs; superseded holds the void and crashed logs, whose spend counts).
+// Since ticket 41 a run also carries status, tried_propose, shortened, shorten_fallbacks and shorten_micros, and a
+// superseded log shorten_micros; a file written before has none of them, and its line shows none.
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { wilson } from './stats.mjs';
 import { caseOutcomes, win } from './win.mjs';
@@ -96,6 +98,21 @@ const covers = (c, file) => c.batch === file.batch || [...recordedRuns(file), ..
 const reconciled = (file, corrections) => corrections.filter(c => covers(c, file))
   .map(c => c.at).sort((x, y) => Date.parse(x) - Date.parse(y)).at(-1) ?? null;
 
+// Ticket 41: the proposal repair's figures for a batch (39-41 design, dev-3 bars), or '' for a file without them.
+// Malformed runs are shown over the runs that tried propose at least once, so fewer runs reaching propose cannot pass
+// for fewer malformed ones. The shortener's part shows only when a summary was shortened or fell back, and its spend
+// is split from the agent's over the same logs the cost counts.
+function proposalFigures(file, logs, spent) {
+  const runs = recordedRuns(file);
+  if (!runs.every(r => typeof r.tried_propose === 'boolean')) return '';
+  const tried = runs.filter(r => r.tried_propose), malformed = tried.filter(r => r.status === 'malformed_proposal').length;
+  const shortened = runs.reduce((n, r) => n + r.shortened, 0), fallbacks = runs.reduce((n, r) => n + r.shorten_fallbacks, 0);
+  const shortener = logs.reduce((s, r) => s + (r.shorten_micros ?? 0), 0);
+  return ` · malformed_proposal ${malformed} of ${tried.length} runs that tried propose`
+    + (shortened + fallbacks === 0 ? '' : ` · summaries shortened ${shortened}, shortener fallbacks ${fallbacks}`
+      + ` · shortener spend ${usd(shortener)}, apart from the agent's ${usd(spent - shortener)}`);
+}
+
 // One development agent batch: pass^3 over its scored cases with the 95% interval, the cases held back, thin passes and
 // measured cost. A case with an unscored run, or short of the registered runs, is the harness's: out of n, listed.
 function agentLine(file, prereg, corrections) {
@@ -109,6 +126,7 @@ function agentLine(file, prereg, corrections) {
     `${passed}/${scored.length} (95% CI ${pct(lower)} to ${pct(upper)})`)(wilson(passed, scored.length));
   return `- Agent, batch \`${file.batch}\` (${file.model}, ${recorded.length} runs): pass^${prereg.batch.runs_per_case} ${rate}`
     + `${held ? ` · ${held} case(s) not scored, held back` : ''}${superseded.length ? ` · ${superseded.length} void or crashed log(s)` : ''} · ${thin.text}`
+    + proposalFigures(file, logs, spent)
     + ` · measured ${usd(spent / logs.length)} per log, ${thin.passes ? `${usd(spent / thin.passes)} per passing run` : 'no passing run'}`
     + ` · ${at ? `reconciled with the provider's usage page on ${at.slice(0, 10)}` : 'not yet reconciled with the provider\'s usage page'}.`;
 }
