@@ -35,7 +35,7 @@ test('a run log gives one row per send, its component, and the run against its c
   assert.deepEqual(calls.map(c => [c.component, c.send, c.answered, c.finish ?? null, c.cap ?? null]),
     [['agent', 1, true, 'length', 8192], ['shorten', 2, true, 'stop', 2048], ['agent', 3, false, null, null]]);
   assert.deepEqual(run, { source: 'a.jsonl', run_id: 'run-a', case_id: 'dev-05', calls: 0, call_cap: 30, forced_at_call_cap: true,
-    refusals: [], refused_twice: [] });
+    refusals: [], refusal_descriptions: {}, refused_twice: [] });
 });
 
 test('a real fixture run log reads whole: every send answered, calls counted as the loop counts them', () => {
@@ -155,13 +155,20 @@ test('refusals: the same field refused on a tool\'s next call too, and one refus
   const loopRefusal = { seq: 2, type: 'call_outcome', intent: 1, result: JSON.stringify({ error: { code: 'BAD_REQUEST_ERROR', description: 'The call was not run' },
     note: 'No calls are left, so this one was not run. Call propose.' }) };
   assert.deepEqual(run('r5', [{ seq: 1, type: 'call_intent', tool: 'store_revenue' }, loopRefusal, { ...loopRefusal, seq: 3, intent: 9 }]).refusals,
-    ['store_revenue: The call was not run (No calls are left, so this one was not run. Call propose.)',
-      'unknown tool: The call was not run (No calls are left, so this one was not run. Call propose.)']);
+    ['store_revenue (No calls are left, so this one was not run. Call propose.)',
+      'unknown tool (No calls are left, so this one was not run. Call propose.)']);
+  // propose bundles two broken rules into one refusal (e1/tools/propose.mjs ruleError); mending the cause note alone
+  // leaves the summary refused on its own: still the summary refused twice in a row.
+  const bundle = { seq: 2, type: 'call_outcome', intent: 1, result: JSON.stringify({ error: { code: 'BAD_REQUEST_ERROR',
+    description: 'The proposal breaks 2 rules', field: 'summary', fields: ['summary', 'cause_note'] } }) };
+  const mended = run('r6', [{ seq: 1, type: 'call_intent', tool: 'propose' }, bundle, ...refused(3, 'propose', 'summary')]);
+  assert.deepEqual(mended.refusals, ['propose (summary)', 'propose (cause_note)', 'propose (summary)']);
+  assert.deepEqual(mended.refused_twice, ['propose (summary)']);
   const got = flag([], runs).map(f => `${f.check}:${f.run_id ?? f.runs.join('+')}:${f.why}`);
   assert.deepEqual(got.sort(), [
-    'refused_twice_in_a_row:r1:propose: The field is too long (summary)',
-    'repeated_refusal:r1+r2+r3:propose: The field is too long (summary) in 3 of 4 run logs',
+    'refused_twice_in_a_row:r1:propose (summary): The field is too long',
+    'repeated_refusal:r1+r2+r3:propose (summary): The field is too long in 3 of 4 run logs',
   ].sort());
   assert.match(renderReport({ calls: [], runs, files: { found: 4, read: 4, other: [] }, skipped: [] }, flag([], runs)),
-    /repeated_refusal tool: propose: The field is too long \(summary\) in 3 of 4 run logs/);
+    /repeated_refusal tool: propose \(summary\): The field is too long in 3 of 4 run logs/);
 });

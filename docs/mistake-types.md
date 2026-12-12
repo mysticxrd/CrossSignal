@@ -31,7 +31,7 @@ to that shape.
 
 | Place | Seen in | Fix | Kind |
 |---|---|---|---|
-| Propose text limits | dev-1: 36 of 48 runs had a propose refused for a text limit; the limits were in the tool schema only. The report: `propose: The field is too long (summary)` in 33 of 50 dev-1 logs | Prompt version 2 states the limits (ticket 34, PR 129). dev-2 still 28 of 48: what remained is the next type | prompt |
+| Propose text limits | dev-1: 36 of 48 runs had a propose refused for a text limit; the limits were in the tool schema only. The report: `propose (summary): The field is too long` in 33 of 50 dev-1 logs | Prompt version 2 states the limits (ticket 34, PR 129). dev-2 still 28 of 48: what remained is the next type | prompt |
 | Capture without mark-paid | dev-1: all 6 #670 proposals (dev-05, dev-06) captured 30-34 orders and marked 17-18 paid; the executor's refusal was not in the prompt. Found by the grader (`wrong_capture`), not by a refusal | Prompt version 2 names the rule (ticket 34, PR 129); the executor refuses `capture_without_mark_paid` (PR 128) | code |
 
 ## Aims at a limit and lands over it
@@ -42,7 +42,7 @@ to that shape.
 
 | Place | Seen in | Fix | Kind |
 |---|---|---|---|
-| Proposal summary | dev-1: retries landed 1,001-1,126 against 1,000; dev-2, with the limit in the prompt: 7 of 48 runs `malformed_proposal`, each with a summary over it. The report: the same summary refused twice in a row in 6 dev-1 runs and 4 dev-2 runs | The summary shortener (tickets 39-41, PRs 140, 144, 148): code accepts a shortened summary only at 1,000 characters or fewer with no new number or id | code |
+| Proposal summary | dev-1: retries landed 1,001-1,126 against 1,000; dev-2, with the limit in the prompt: 7 of 48 runs `malformed_proposal`, each with a summary over it. The report: the same summary refused twice in a row in 6 dev-1 runs and 5 dev-2 runs, one of them first refused in a bundle with another field | The summary shortener (tickets 39-41, PRs 140, 144, 148): code accepts a shortened summary only at 1,000 characters or fewer with no new number or id | code |
 
 ## Flagged, not yet a type
 

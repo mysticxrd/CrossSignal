@@ -28,28 +28,35 @@ function answered(source, run_id, component, send, response, caps, cap = capOf(c
     reasoning: usage.completion_tokens_details?.reasoning_tokens ?? 0, cap };
 }
 
-// A tool's refusal as the run log keeps it: the call's result is an envelope whose `error` names what and which field.
-// The loop's own refusals (not alone, turn full, no calls left) share one description and no field: their note names
-// the reason, so it stands in for the field.
-function refusalOf(intent, outcome) {
+// A tool's refusals as the run log keeps them, one per field, keyed `tool (field)` with the rule's description when the
+// envelope gives it. propose bundles every rule a proposal breaks into one envelope (`fields`, e1/tools/propose.mjs
+// ruleError) whose description counts them, so each bundled field is its own refusal with no description of its own:
+// mending one field then leaves the other's key unchanged. The loop's own refusals (not alone, turn full, no calls left)
+// share one description and no field: their note names the reason, so it stands in for the field.
+function refusalsIn(intent, outcome) {
   let envelope;
-  try { envelope = JSON.parse(outcome.result); } catch { return null; }
-  const error = envelope?.error;
-  return error ? `${intent?.tool ?? 'unknown tool'}: ${error.description ?? error.code} (${error.field ?? envelope.note ?? '-'})` : null;
+  try { envelope = JSON.parse(outcome.result); } catch { return []; }
+  const error = envelope?.error, tool = intent?.tool ?? 'unknown tool';
+  if (!error) return [];
+  if (Array.isArray(error.fields) && error.fields.length > 1) return error.fields.map(field => ({ key: `${tool} (${field})`, description: null }));
+  return [{ key: `${tool} (${error.field ?? envelope.note ?? '-'})`, description: error.description ?? error.code ?? null }];
 }
 
-// One run log's events: a row per send (answered or not), the run's calls against the call cap, its tool refusals,
-// and the refusals that came back twice in a row: the same tool refused for the same reason on its next call too.
+// One run log's tool refusals, the description each key was refused with, and the refusals that came back twice in a
+// row: the same tool refused on the same field on its next call too.
 function refusalsOf(events) {
   const intents = new Map(events.filter(e => e.type === 'call_intent').map(e => [e.seq, e]));
-  const refusals = [], twice = [], last = new Map();
+  const refusals = [], described = {}, twice = [], last = new Map();
   for (const outcome of events.filter(e => e.type === 'call_outcome')) {
-    const intent = intents.get(outcome.intent), refusal = refusalOf(intent, outcome);
-    if (refusal) refusals.push(refusal);
-    if (refusal && last.get(intent?.tool) === refusal && !twice.includes(refusal)) twice.push(refusal);
-    last.set(intent?.tool, refusal);
+    const intent = intents.get(outcome.intent), found = refusalsIn(intent, outcome), before = last.get(intent?.tool) ?? [];
+    for (const { key, description } of found) {
+      refusals.push(key);
+      if (description) described[key] ??= description;
+      if (before.includes(key) && !twice.includes(key)) twice.push(key);
+    }
+    last.set(intent?.tool, found.map(r => r.key));
   }
-  return { refusals, refused_twice: twice };
+  return { refusals, refusal_descriptions: described, refused_twice: twice };
 }
 
 export function rowsFromRunLog(events, source, caps = CAPS) {
@@ -91,15 +98,17 @@ export function flag(calls, runs, rule = RULE) {
   // A run voided before its first call says nothing about how many calls a run takes.
   const calling = runs.filter(r => r.calls > 0);
   const callMedian = calling.length >= rule.min_sample ? median(calling.map(r => r.calls)) : null;
+  const descriptions = Object.assign({}, ...runs.map(r => r.refusal_descriptions ?? {}));
+  const said = key => (descriptions[key] ? `${key}: ${descriptions[key]}` : key);
   for (const r of runs) {
     if (r.forced_at_call_cap) flags.push({ check: 'forced_at_call_cap', ...r, why: `${r.calls} of ${r.call_cap} calls, proposal forced` });
     if (callMedian && r.calls > rule.ratio * callMedian) flags.push({ check: 'calls_above_median', ...r, why: `${r.calls} calls, median run ${callMedian}` });
-    for (const refusal of r.refused_twice ?? []) flags.push({ check: 'refused_twice_in_a_row', ...r, why: refusal });
+    for (const refusal of r.refused_twice ?? []) flags.push({ check: 'refused_twice_in_a_row', ...r, why: said(refusal) });
   }
   const seen = new Map();
   for (const r of runs) for (const refusal of new Set(r.refusals ?? [])) seen.set(refusal, [...(seen.get(refusal) ?? []), r.run_id]);
   for (const [refusal, ids] of seen) {
-    if (ids.length >= rule.repeat_runs) flags.push({ check: 'repeated_refusal', refusal, runs: ids, why: `${refusal} in ${ids.length} of ${runs.length} run logs` });
+    if (ids.length >= rule.repeat_runs) flags.push({ check: 'repeated_refusal', refusal, runs: ids, why: `${said(refusal)} in ${ids.length} of ${runs.length} run logs` });
   }
   return flags;
 }
