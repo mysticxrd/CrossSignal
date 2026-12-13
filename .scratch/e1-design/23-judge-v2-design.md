@@ -73,7 +73,7 @@ the figure module are not grader sources). Rejected: `figure-literal` (flags 54/
 
 ## The judge call
 
-- Order, for Nebius's prefix cache: system = the domain guidelines; user 1 = the run (`renderInput`, unchanged);
+- Order, for Nebius's prefix cache: system = the domain guidelines; user 1 = the run (`renderInput`, unchanged; since ticket 45F2 compact evidence by default, `renderRun`);
   user 2 = the judge's definition, its few-shot examples, and "write your critique, then your outcome".
 - Answer schema, strict: `{ critique: string, outcome: "present" | "absent" }`.
 - Domain guidelines: for each of the 8 causes (`plugin_670`, `late_authorization`, `webhook_disabled`,

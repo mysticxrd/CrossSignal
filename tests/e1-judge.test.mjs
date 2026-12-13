@@ -80,8 +80,9 @@ test('the judge never sees the key: its module reads no answer key, grader, verd
   const imports = [...source.matchAll(/from '([^']+)'/g)].map(m => m[1]);
   assert.deepEqual(imports.filter(i => i.startsWith('.')).sort(), ['./canonical.mjs', './compact.mjs', './provider.mjs']);
   assert.doesNotMatch(source, /answer-key|development-keys|grade\.mjs|verdict\./);
-  // The files it reads are the guidelines, the few-shot set and compact.mjs's text, for the judge version.
-  assert.deepEqual([...source.matchAll(/new URL\('([^']+)'/g)].map(m => m[1]).sort(), ['./compact.mjs', './judge-fewshot.json']);
+  // The files it reads are the guidelines, the few-shot set, and the input writers' text for the judge version.
+  assert.deepEqual([...source.matchAll(/new URL\('([^']+)'/g)].map(m => m[1]).sort(), ['./judge-fewshot.json']);
+  assert.match(source, /\['\.\/compact\.mjs', '\.\/canonical\.mjs'\]\.map\(f => source\(new URL\(f, import\.meta\.url\)\)\)/);
   // Compact evidence (ticket 45F2) is built from the input alone: it imports canonical.mjs and reads no file.
   const compact = readFileSync(new URL('../e1/compact.mjs', import.meta.url), 'utf8');
   assert.deepEqual([...compact.matchAll(/from '([^']+)'/g)].map(m => m[1]), ['./canonical.mjs']);
@@ -219,7 +220,7 @@ test('the ceiling refuses a call: nothing is sent and the refusal is logged', as
 test('the task cap counts judge:jv2- spend only and refuses a send before it reserves', async t => {
   const { budget, file } = temp(t), log = events('proposed'), head = headOf(log), input = judgeInput(log);
   // The smaller of the two judges' worst cases, so a cap just under it refuses both.
-  const worst = Math.min(...JUDGE_NAMES.map(j => reserveMicros(card, Buffer.byteLength(JSON.stringify(judgeRequest(card, renderInput(input), j))), 16384)));
+  const worst = Math.min(...JUDGE_NAMES.map(j => reserveMicros(card, Buffer.byteLength(JSON.stringify(judgeRequest(card, renderRun(input), j))), 16384)));
   // Earlier spend: 50,000 settled under this task's prefix, 10,000,000 elsewhere (an agent run, a v1 judge call).
   for (const [id, micros] of [['judge:jv2-earlier:aaaaaaaaaaaa', 50000], ['dev-01-r1', 5000000], ['judge:dev-01-r1:bbbbbbbbbbbb', 5000000]]) {
     budget.claim(id, 'nebius'); budget.reserve(id, 11, micros); budget.settle(id, 11, micros);
@@ -293,6 +294,21 @@ test('flips require independent sends for every item, even when a missing send i
   assert.equal(flips(), null);
   calls[1] = calls[3];
   assert.equal(flips(), null);
+});
+
+test('45F2: controls --raw judges raw text under the raw version and scores those lines', async t => {
+  const { dir } = temp(t), out = [];
+  const { calls, fetchImpl } = stub(absent);
+  const opts = { log: l => out.push(l), env: { NEBIUS_API_KEY: key }, envFile: join(dir, '.env'), outRoot: dir,
+    ledgerPath: join(dir, 'ledger.sqlite'), ceilingMicros: 25000000, fetchImpl, wait: noWait };
+  const score = await main(['controls', '--raw', '--live', '--run-id', 'judge-controls-raw'], opts);
+  const raw = judgeVersion(card, FEW_SHOT, GUIDELINES, 'raw');
+  assert.match(out[0], new RegExp(`^judge ${card.model}, version ${raw.slice(0, 12)}, input raw, grader `));
+  assert.equal(calls.length, 200);
+  assert.ok(calls.every(c => !c.messages[1].content.includes('COMPACTED BY CODE')));
+  const logged = readdirSync(join(dir, 'judge-controls-raw')).flatMap(f => lines(join(dir, 'judge-controls-raw', f)));
+  assert.ok(logged.length === 200 && logged.every(l => l.input_format === 'raw' && l.judge_version === raw));
+  assert.ok(score);
 });
 
 test('controls sends twice per dev item, repeat 2 needs independent raw answers, cap refusals are not sends', async t => {

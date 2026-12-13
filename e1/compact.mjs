@@ -190,6 +190,6 @@ export function renderResult(entry, { rows = true } = {}) {
 export function renderCompact({ proposal, priced, results }, { rows = true } = {}) {
   return [`PROPOSAL\n${canonicalJson(proposal)}`, `PRICED BY CODE FROM THE PROPOSAL (paise are 1/100 rupee)\n${canonicalJson(priced)}`,
     `CLAIMS\n${Array.isArray(proposal.claims) ? proposal.claims.map(c => canonicalJson(c)).join('\n') : 'none (format v3)'}`,
-    `RESULTS THE INVESTIGATION READ, IN ORDER (${results.length}), COMPACTED BY CODE: a result that is not a list is shown whole; a list's records are grouped by their exact categorical fields, each group's header giving its count, the fields the same on all, money sums and time ranges with the record at each end, then one row per record; "partial" means more records exist than the page shows; nothing the run read is left out`,
+    `RESULTS THE INVESTIGATION READ, IN ORDER (${results.length}), COMPACTED BY CODE: a result that is not a list is shown whole; a list's records are grouped by their exact categorical fields, each group's header giving its count, the fields the same on all, money sums and time ranges with the record at each end, then one row per record; "partial" means more records exist than the page shows; a record's times, not its row, show its place on the page; no record the run read is left out`,
     ...results.map((r, i) => `[${i + 1}] ${r.tool} ${r.arguments}${r.cited.length ? ` · cited: ${r.cited.join(', ')}` : ''}\n${renderResult(r, { rows })}`)].join('\n\n');
 }

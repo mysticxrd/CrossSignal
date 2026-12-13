@@ -55,16 +55,18 @@ export const fewShotRuns = (fewShot = FEW_SHOT) => new Set(Object.values(fewShot
 export const INPUT_FORMATS = Object.freeze([COMPACT_FORMAT, 'raw']);
 const source = url => sha256(readFileSync(fileURLToPath(url), 'utf8').replace(/\r\n/g, '\n'));
 // The judge version (a grader part, ADR 0006): this module's text, which holds the definitions and the call, the
-// guidelines, the few-shot set, the model and its settings, and the input format, compact with the text of the module
-// that writes it. It names no answer key, so a new key never moves it. A raw and a compact judgement of one run never
-// share a version, so they never share a cache line.
-const SOURCE = source(import.meta.url), COMPACT_SOURCE = source(new URL('./compact.mjs', import.meta.url));
+// guidelines, the few-shot set, the model and its settings, the input format, and the text of the modules that write
+// the input in either format (compact.mjs holds the cited-mark rule raw uses too; canonical.mjs writes the JSON). It
+// names no answer key, so a new key never moves it. A raw and a compact judgement of one run never share a version,
+// so they never share a cache line.
+const SOURCE = source(import.meta.url);
+const RENDER_SOURCE = sha256(['./compact.mjs', './canonical.mjs'].map(f => source(new URL(f, import.meta.url))).join('\n'));
 const formatPart = format => {
   if (!INPUT_FORMATS.includes(format)) throw new Error(`judge: input format ${format} is not one of ${INPUT_FORMATS.join(', ')}`);
-  return format === 'raw' ? 'raw' : { name: format, source: COMPACT_SOURCE };
+  return format;
 };
 export const judgeVersion = (card, fewShot = FEW_SHOT, guidelines = GUIDELINES, format = COMPACT_FORMAT) => sha256(canonicalJson({ source: SOURCE,
-  guidelines: sha256(guidelines), few_shot: fewShot, model: card.model, settings: JUDGE_SETTINGS, input_format: formatPart(format) }));
+  guidelines: sha256(guidelines), few_shot: fewShot, model: card.model, settings: JUDGE_SETTINGS, input_format: formatPart(format), render: RENDER_SOURCE }));
 export const judgeFile = (dir, graderVersion) => join(dir, `judge-${graderVersion.slice(0, 12)}.jsonl`);
 
 // The judge's input from a run log's events alone: null when the run proposed nothing, so there is nothing to judge.
