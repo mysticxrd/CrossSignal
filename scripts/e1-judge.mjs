@@ -7,6 +7,8 @@
 //     file goes to --out, default outputs/e1-judge/<batch>/: never into the batch folder, which the export, results
 //     and replay read as run logs only. Without --live only answers already on file count. A labelled run whose log is
 //     missing or broken is listed as not judged, never dropped.
+// --raw gives the judge every result's text as the run saw it instead of compact evidence (ticket 45F2, the default);
+// the two formats have their own judge versions, so their answers never share a cache line.
 // --repeat n (default 1) judges again as its own cache entry, so a second dev pass sends and logs its own lines.
 // --task-cap usd (default 5) refuses a send, before it reserves, once this task's judge spend (every ledger id that
 // starts `judge:jv2-`) plus its worst case would cross it.
@@ -18,8 +20,9 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
 import { NAME } from '../e1/batch.mjs';
 import { GRADER_VERSION } from '../e1/grader/grade.mjs';
-import { JUDGE_CARD, JUDGE_NAMES, JUDGE_SETTINGS, agreement, judgeFile, judgeInput, judgeRequest, judgeRun, judgeVersion,
-  renderAgreement, renderInput } from '../e1/judge.mjs';
+import { COMPACT_FORMAT } from '../e1/compact.mjs';
+import { FEW_SHOT, GUIDELINES, JUDGE_CARD, JUDGE_NAMES, JUDGE_SETTINGS, agreement, judgeFile, judgeInput, judgeRequest, judgeRun, judgeVersion,
+  renderAgreement, renderRun } from '../e1/judge.mjs';
 import { loadControlsV2 } from '../e1/judge-controls/load.mjs';
 import { controlScore, renderScore } from '../e1/judge-score.mjs';
 import { loadPriceCard, reserveMicros } from '../e1/price-card.mjs';
@@ -33,7 +36,7 @@ import { logFiles } from './e1-replay.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const usd = micros => `$${(micros / 1e6).toFixed(4)}`;
-const OPTIONS = { live: { type: 'boolean' }, 'run-id': { type: 'string' }, from: { type: 'string' }, annotations: { type: 'string' },
+const OPTIONS = { live: { type: 'boolean' }, raw: { type: 'boolean' }, 'run-id': { type: 'string' }, from: { type: 'string' }, annotations: { type: 'string' },
   out: { type: 'string' }, repeat: { type: 'string', default: '1' }, 'task-cap': { type: 'string', default: '5' } };
 
 function nebiusKey(env, envFile) {
@@ -43,7 +46,7 @@ function nebiusKey(env, envFile) {
 }
 
 // `items` are { id, head, input }; each is judged in turn into `file`. Live: the catalog is checked first, unpaid.
-async function judgeAll(items, file, { live, card, env, envFile, ledgerPath, ceilingMicros, repeat, capMicros, fetchImpl, wait }) {
+async function judgeAll(items, file, { live, card, env, envFile, ledgerPath, ceilingMicros, repeat, capMicros, format, fetchImpl, wait }) {
   let key = null, budget = null;
   if (live) {
     key = nebiusKey(env, envFile);
@@ -52,7 +55,7 @@ async function judgeAll(items, file, { live, card, env, envFile, ledgerPath, cei
   }
   try {
     const out = [];
-    for (const it of items) out.push(await judgeRun({ runId: it.id, head: it.head, input: it.input, card, key, budget, file, repeat, capMicros, fetchImpl, wait }));
+    for (const it of items) out.push(await judgeRun({ runId: it.id, head: it.head, input: it.input, card, key, budget, file, repeat, capMicros, format, fetchImpl, wait }));
     return out;
   } finally { budget?.close(); }
 }
@@ -63,14 +66,14 @@ export async function main(args, { log = console.log, env = process.env, envFile
   const repeat = Number(values.repeat), capUsd = Number(values['task-cap']);
   if (!Number.isSafeInteger(repeat) || repeat < 1) throw new Error('--repeat takes a whole number from 1');
   if (!(capUsd >= 0)) throw new Error('--task-cap takes dollars, 0 or more');
-  const card = loadPriceCard(JUDGE_CARD), deps = { live: Boolean(values.live), card, env, envFile, ledgerPath, ceilingMicros, repeat,
-    capMicros: Math.round(capUsd * 1e6), fetchImpl, wait };
-  log(`judge ${card.model}, version ${judgeVersion(card).slice(0, 12)}, grader ${GRADER_VERSION.slice(0, 12)}`);
+  const card = loadPriceCard(JUDGE_CARD), format = values.raw ? 'raw' : COMPACT_FORMAT, version = judgeVersion(card, FEW_SHOT, GUIDELINES, format);
+  const deps = { live: Boolean(values.live), card, env, envFile, ledgerPath, ceilingMicros, repeat, capMicros: Math.round(capUsd * 1e6), format, fetchImpl, wait };
+  log(`judge ${card.model}, version ${version.slice(0, 12)}, input ${format}, grader ${GRADER_VERSION.slice(0, 12)}`);
   if (command === 'controls') {
     const controls = loadControlsV2({ split: 'dev' }), items = controls.filter(c => !c.figure).map(c => ({ id: c.id, head: sha256(canonicalJson(c.input)), input: c.input }));
     if (!values.live) {
       const reserve = items.reduce((sum, c) => sum + JUDGE_NAMES.reduce((s, q) => s
-        + reserveMicros(card, Buffer.byteLength(JSON.stringify(judgeRequest(card, renderInput(c.input), q))), JUDGE_SETTINGS.max_completion_tokens), 0), 0);
+        + reserveMicros(card, Buffer.byteLength(JSON.stringify(judgeRequest(card, renderRun(c.input, format), q))), JUDGE_SETTINGS.max_completion_tokens), 0), 0);
       const path = ledgerPath ?? sharedLedgerPath(), budget = existsSync(path) ? new OrderBudget(path, ceilingMicros ?? spendCeilingMicros(), { readOnly: true }) : null;
       const room = budget ? budget.ceilingMicros - budget.usedMicros() : null;
       budget?.close();
@@ -83,7 +86,7 @@ export async function main(args, { log = console.log, env = process.env, envFile
     const file = judgeFile(dir, GRADER_VERSION), prefix = values['run-id'] + ':';
     const judged = await judgeAll(items.map(it => ({ ...it, id: prefix + it.id })), file, deps);
     for (const j of judged) for (const a of Object.values(j.judges)) if (a.detail) log(a.detail);
-    const heads = new Map(items.map(it => [prefix + it.id, it.head])), version = judgeVersion(card);
+    const heads = new Map(items.map(it => [prefix + it.id, it.head]));
     const calls = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line))
       .filter(c => c.judge_version === version && heads.has(c.run_id) && heads.get(c.run_id) === c.head)
       .map(c => ({ ...c, id: c.run_id.slice(prefix.length) }));

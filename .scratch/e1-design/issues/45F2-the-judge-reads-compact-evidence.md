@@ -6,8 +6,8 @@
 
 **Blocked by:** 45F1
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A raw and a compact judgement of the same control never share a cache line.
-- [ ] A hash test holds the controls and labels byte-identical.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] A raw and a compact judgement of the same control never share a cache line.
+- [x] A hash test holds the controls and labels byte-identical.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
