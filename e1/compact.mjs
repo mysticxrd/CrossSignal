@@ -49,30 +49,35 @@ export const paiseOf = (path, v) => {
   if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
   if (!Number.isFinite(n)) return null;
-  return PAISE.test(last(path)) ? n : Math.round(n * 100);
+  // Paise are whole: a fractional one is not money this file sums, and its cell shows it as written.
+  return PAISE.test(last(path)) ? (Number.isInteger(n) ? n : null) : Math.round(n * 100);
 };
 const rupees = p => `${p < 0 ? '-' : ''}${Math.trunc(Math.abs(p) / 100)}.${String(Math.abs(p) % 100).padStart(2, '0')}`;
 // An instant in ms: an epoch in seconds, or a date-time string (one without a zone is read as written, the store's).
 export const instantOf = v => {
   if (typeof v === 'number') return v > 1e9 && v < 1e11 ? v * 1000 : null;
   if (typeof v !== 'string' || !/^\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d)?)?/.test(v)) return null;
-  return Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/.test(v) ? v : `${v.replace(' ', 'T')}${v.length > 10 ? '' : 'T00:00:00'}Z`);
+  const t = Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/.test(v) ? v : `${v.replace(' ', 'T')}${v.length > 10 ? '' : 'T00:00:00'}Z`);
+  return Number.isNaN(t) ? null : t;
 };
 const pad = n => String(n).padStart(2, '0');
-// An epoch as the store's clock (IST), to the second, marked IST unless its column says so; a string as written.
+// An epoch as the store's clock (IST), to the second, marked IST unless its column says so; anything else as written.
 const showTime = (v, mark = true) => {
-  if (typeof v !== 'number') return show(v);
+  if (typeof v !== 'number' || instantOf(v) === null) return show(v);
   const d = new Date(v * 1000 + 19800000);
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}${mark ? ' IST' : ''}`;
 };
-// A value as one table cell: strings bare, an empty string as "", a field the record lacks as -.
-const show = v => (v === undefined ? '-' : v === '' ? '""' : typeof v === 'string' ? v : JSON.stringify(v));
+// A value as one table cell: a field the record lacks as -, a string bare unless it would read as something else (a
+// number, true, false, null, -, empty) or could break the table (a newline, a pipe), then quoted as JSON.
+const show = v => (v === undefined ? '-' : typeof v === 'string' && !/^(?:-?\d+(?:\.\d+)?|true|false|null|-|)$|[\n\r|]/.test(v) ? v : JSON.stringify(v));
 
 // The records of a list result and where they sit, or null when the result is not a list.
 function listOf(envelope) {
   const r = isPlain(envelope) ? envelope.result : undefined;
   const records = Array.isArray(r) ? r : isPlain(r) && Array.isArray(r.items) ? r.items : null;
-  return records && records.every(isPlain) ? { records, inItems: !Array.isArray(r) } : null;
+  // A key holding a dot, or __proto__, would not survive flattening: such a list is kept whole.
+  const plainKeys = x => !isPlain(x) || Object.entries(x).every(([k, v]) => !k.includes('.') && k !== '__proto__' && plainKeys(v));
+  return records && records.every(isPlain) && records.every(plainKeys) ? { records, inItems: !Array.isArray(r) } : null;
 }
 
 // One result, compact: { tool, arguments, kind: 'whole', text } or { tool, arguments, kind: 'list', ... }.
@@ -134,7 +139,8 @@ export function expandResult(entry) {
   return { tool: entry.tool, arguments: entry.arguments, text: JSON.stringify(envelope) };
 }
 
-// Whether a result text shows a cited record: judge.mjs's rule, so compact marks the same results raw does.
+// Whether a result text shows a cited record: judge.mjs's rule, so compact marks the same results raw does. A copy,
+// since exporting it would change judge.mjs and so the judge version; 45F2, which changes that file anyway, imports it.
 export const shows = (text, ref) => {
   const bare = ref.replace(/^(order|issue|deploy|ga4):/, '');
   return [bare, ...(ref.startsWith('ga4:') ? [bare.replaceAll('-', '')] : [])]
@@ -148,9 +154,9 @@ export function compactInput({ proposal, priced, results }) {
 }
 
 const cell = (entry, p, v, mark = true) => (entry.classes[p] === 'time' ? showTime(v, mark)
-  : entry.classes[p] === 'money' && PAISE.test(last(p)) && typeof v === 'number' ? rupees(v) : show(v));
-// A value as a table row shows it, for the loss report's text checks.
-export const cellText = (entry, p, v) => cell(entry, p, v, false);
+  : entry.classes[p] === 'money' && PAISE.test(last(p)) && Number.isInteger(v) ? rupees(v) : show(v));
+// A value as a table row shows it (`mark`: as a header shows it), for the loss report's text checks.
+export const cellText = (entry, p, v, mark = false) => cell(entry, p, v, mark);
 const unit = (entry, g, p) => (entry.classes[p] === 'time' && g.rows.some(r => typeof r.values[g.columns.indexOf(p)] === 'number') ? ' (IST)'
   : entry.classes[p] === 'money' && PAISE.test(last(p)) ? ' (₹, from paise)' : '');
 // A group: its count and exact fields, the fields the same on all, money sums and time ranges with the record at each

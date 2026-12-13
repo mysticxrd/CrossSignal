@@ -56,40 +56,52 @@ const identifiers = (x, key = null) => (Array.isArray(x) ? x.flatMap(y => identi
   : x && typeof x === 'object' ? Object.entries(x).flatMap(([k, y]) => identifiers(y, k))
     : key && ID_KEY.test(key) && x !== null && x !== '' ? [String(x)] : []);
 
-const get = (o, path) => path.split('.').reduce((a, k) => a?.[k], o);
+const get = (o, path) => path.split('.').reduce((x, k) => x?.[k], o);
 const matches = (o, m) => Object.entries(m).every(([k, v]) => o?.[k] === v);
+// A value as a whole token of the text, never inside a longer number, id or address (6 is not in 60 or 11702.60).
+const escape = v => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const hasToken = (text, v) => new RegExp(`(?<![A-Za-z0-9_.@-])${escape(v)}(?![A-Za-z0-9_@-]|\\.\\w)`).test(text);
+const NONE = Object.freeze({ raw: false, compact: false, rangesOnly: false });
+
 // One witness fact on a raw result, then on its compact entry: { raw, compact, rangesOnly } (each true when it holds).
+// In compact a value must be where a reader finds it: in its group's header line or in its record's own row.
 export function checkFact(fact, raw, entry) {
-  const envelope = JSON.parse(raw.text), text = renderResult(entry);
+  let envelope;
+  try { envelope = JSON.parse(raw.text); } catch { return NONE; }
   if (fact.row || fact.absent) {
-    const rows = envelope.result.rows, ok = e => (fact.row ? e.result.rows.some(r => matches(r, fact.row) && get(r, fact.path) === fact.value)
+    const ok = e => Array.isArray(e?.result?.rows) && (fact.row ? e.result.rows.some(r => matches(r, fact.row) && get(r, fact.path) === fact.value)
       : !e.result.rows.some(r => matches(r, fact.absent)));
     // A check result is kept whole: its text, and so its rows, are the raw ones.
-    return { raw: Array.isArray(rows) && ok(envelope), compact: entry.kind === 'whole' && ok(JSON.parse(entry.text)), rangesOnly: true };
+    return { raw: ok(envelope), compact: entry.kind === 'whole' && ok(JSON.parse(entry.text)), rangesOnly: true };
   }
   if (fact.rest) {
     const kept = entry.kind === 'whole' ? get(JSON.parse(entry.text), fact.rest) : get(entry.rest, fact.rest);
     return { raw: get(envelope, fact.rest) === fact.value, compact: kept === fact.value, rangesOnly: kept === fact.value };
   }
-  const records = recordsOf(envelope);
+  const records = Array.isArray(envelope?.result) ? envelope.result : envelope?.result?.items;
+  if (!Array.isArray(records) || entry.kind !== 'list') return NONE;
+  const lines = renderResult(entry).split('\n');
+  const header = g => lines.find(l => l.startsWith(`(${entry.groups.indexOf(g) + 1}) `)).split(' · ');
+  const inHeader = (g, p, v) => [`${p} ${cellText(entry, p, v, true)}`, `${p} ${cellText(entry, p, v, true)} on all`]
+    .some(t => header(g).includes(t)) && (p in g.fields || p in g.same || g.count === 1);
   if (fact.where) {
-    const raw_ = records.filter(r => matches(r, fact.where));
-    const groups = entry.groups.filter(g => matches(g.fields, fact.where));
-    // In compact the fact must be in the group headers, read at a glance, never pieced together from rows.
-    const head = g => ({ ...g.same, ...g.fields });
-    const compact = groups.reduce((s, g) => s + g.count, 0) === fact.count && groups.every(g => matches(head(g), fact.all))
-      && Object.entries(fact.all).every(([k, v]) => text.includes(`${k} ${v}`));
+    const raw_ = records.filter(r => matches(r, fact.where)), groups = entry.groups.filter(g => matches(g.fields, fact.where));
+    // A group fact must be in the group headers, read at a glance, never pieced together from rows.
+    const compact = groups.length > 0 && groups.reduce((n, g) => n + g.count, 0) === fact.count
+      && groups.every(g => Object.entries(fact.all).every(([p, v]) => inHeader(g, p, v)));
     return { raw: raw_.length === fact.count && raw_.every(r => matches(r, fact.all)), compact, rangesOnly: compact };
   }
   const [[key, id]] = Object.entries(fact.record), rawRecord = records.find(r => r[key] === id);
   const raw_ = Boolean(rawRecord) && matches(rawRecord, fact.fields);
-  const g = entry.groups.find(x => x.rows.some(r => r.values[x.columns.indexOf(key)] === id) || (x.count === 1 && x.same[key] === id));
+  const g = entry.groups.find(x => (key in x.fields ? x.fields[key] === id : x.rows.some(r => r.values[x.columns.indexOf(key)] === id)));
   if (!g) return { raw: raw_, compact: false, rangesOnly: false };
-  const row = g.rows.find(r => r.values[g.columns.indexOf(key)] === id), at = p => g.columns.indexOf(p);
-  const valueOf = p => (p in g.fields ? g.fields[p] : p in g.same ? g.same[p] : row.values[at(p)]);
-  const compact = Object.entries(fact.fields).every(([p, v]) => valueOf(p) === v && text.includes(cellText(entry, p, v))) && text.includes(String(id));
+  const row = key in g.fields ? g.rows[0] : g.rows.find(r => r.values[g.columns.indexOf(key)] === id);
+  const cells = g.count > 1 && lines.find(l => l.startsWith('  ') && l.slice(2).split(' | ')[g.columns.indexOf(key)] === cellText(entry, key, id))?.slice(2).split(' | ');
+  const shown = (p, v) => inHeader(g, p, v) || (Array.isArray(cells) && g.columns.includes(p) && cells[g.columns.indexOf(p)] === cellText(entry, p, v));
+  const valueOf = p => (p in g.fields ? g.fields[p] : p in g.same ? g.same[p] : row.values[g.columns.indexOf(p)]);
+  const compact = Object.entries(fact.fields).every(([p, v]) => valueOf(p) === v && shown(p, v)) && shown(key, id);
   // Ranges only keeps a value in the header (an exact field, one the same on all, a lone record's) or at a range's end.
-  const end = p => [g.money[p], g.times[p]].some(r => r && [r.min[1], r.max[1]].includes(String(id)));
+  const end = p => [g.money[p], g.times[p]].some(r => r && [r.min[1], r.max[1]].includes(cellText(entry, key, id)));
   const rangesOnly = compact && Object.keys(fact.fields).every(p => p in g.fields || p in g.same || g.count === 1 || end(p));
   return { raw: raw_, compact, rangesOnly };
 }
@@ -108,7 +120,7 @@ export function lossReport({ controls = loadControlsV2({ split: 'dev' }), witnes
       if (!text.includes(`[${i + 1}] ${r.tool} ${r.arguments}`)) out.missing.push(`${c.id} [${i + 1}]: result index`);
       let envelope;
       try { envelope = JSON.parse(r.text); } catch { envelope = null; }
-      const lost = envelope === null ? [] : identifiers(envelope).filter(id => !renderResult(e).includes(id));
+      const lost = envelope === null ? [] : identifiers(envelope).filter(id => !hasToken(renderResult(e), id) && !hasToken(renderResult(e), JSON.stringify(id)));
       if (lost.length) out.missing.push(`${c.id} [${i + 1}]: ${lost.length} identifiers, first ${lost[0]}`);
       const back = expandResult(e).text;
       if (back !== r.text && !isDeepStrictEqual(JSON.parse(back), envelope)) out.roundTrip.push(`${c.id} [${i + 1}]`);

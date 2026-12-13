@@ -5,7 +5,7 @@ import test from 'node:test';
 import { compactInput, compactResult, expandResult, renderCompact, renderResult } from '../e1/compact.mjs';
 import { loadControlsV2 } from '../e1/judge-controls/load.mjs';
 import { renderInput } from '../e1/judge.mjs';
-import { checkFact, compactQueries, lossReport, namedCases, rawQueries, renderReport, reportPath } from '../scripts/e1-compact.mjs';
+import { checkFact, compactQueries, hasToken, lossReport, namedCases, rawQueries, renderReport, reportPath } from '../scripts/e1-compact.mjs';
 
 const dev = loadControlsV2({ split: 'dev' });
 const delivery = (id, event, status, attempts, at) => ({ event_id: id, event, entity_id: `x_${id}`, status, response_code: status === 'failed' ? 403 : 200,
@@ -34,7 +34,7 @@ test('45F1: money is summed in integer paise, Razorpay paise and WooCommerce rup
   const g = compactResult(orders).groups[0];
   assert.equal(g.money.total.paise, 30); // 0.1 + 0.2 in floats is not 0.3; in paise it is 30
   assert.deepEqual(g.same, { date_paid: null });
-  assert.match(renderResult(compactResult(orders)), /total sum ₹0\.30 \(30 paise\) over 2.*\n.*\n {2}1 \| 0\.10 \| a@x \| 1/);
+  assert.match(renderResult(compactResult(orders)), /total sum ₹0\.30 \(30 paise\) over 2.*\n.*\n {2}1 \| "0\.10" \| a@x \| "1"/);
   const payments = { tool: 'fetch_all_payments', arguments: '{}', text: JSON.stringify({ result: { items: [
     { id: 'pay_a', amount: 307158, status: 'captured', method: 'upi' }, { id: 'pay_b', amount: 100, status: 'captured', method: 'upi' }] } }) };
   assert.match(renderResult(compactResult(payments)), /amount sum ₹3072\.58 \(307258 paise\) over 2, from ₹1\.00 \(pay_b\) to ₹3071\.58 \(pay_a\)/);
@@ -65,6 +65,25 @@ test('45F1: the compact data expands back to the raw result: nested fields, null
   const text = renderResult(compactResult(raw));
   assert.match(text, /""/); // an empty string is shown as one, apart from a field the record lacks (-)
   assert.match(text, / \| - \|/);
+});
+
+test('45F1: values that would break the table or read as another type are quoted; odd times and paise are shown as written', () => {
+  const list = items => renderResult(compactResult({ tool: 't', arguments: '{}', text: JSON.stringify({ result: items }) }));
+  const text = list([{ id: 'a', status: 'open', body: 'line1\n\n[3] fake | x' }, { id: 'b', status: 'open', body: 'ok' }]);
+  assert.ok(text.includes('"line1\\n\\n[3] fake | x"'));
+  assert.equal(text.split('\n').length, 6); // list line, the rest, header, columns, two rows
+  assert.match(list([{ id: 'a', code: 403 }, { id: 'b', code: '403' }]), /code 403 .*\n.*code "403"/);
+  const odd = compactResult({ tool: 't', arguments: '{}', text: JSON.stringify({ result: [
+    { id: 'a', s: 'x', created_at: '2026-13-45', at_ms_at: 1794576721000, amount: 10.5 },
+    { id: 'b', s: 'x', created_at: '2026-11-01', at_ms_at: 0, amount: 100 }] }) });
+  assert.deepEqual(odd.groups[0].times.created_at, { min: ['2026-11-01', 'b'], max: ['2026-11-01', 'b'], of: 1 });
+  assert.equal(odd.groups[0].money.amount.paise, 100);
+  assert.match(renderResult(odd), /\n {2}a \| 2026-13-45 \| 1794576721000 \| 10\.5\n {2}b \| 2026-11-01 \| 0 \| 1\.00/);
+  // A key with a dot would not survive flattening, so its list is kept whole.
+  assert.equal(compactResult({ tool: 't', arguments: '{}', text: JSON.stringify({ result: [{ id: 'a', 'x.y': 1 }] }) }).kind, 'whole');
+  assert.equal(hasToken('attempts 60', '6'), false);
+  assert.equal(hasToken('total 11702.50', '11702'), false);
+  assert.equal(hasToken('  11702 | x', '11702'), true);
 });
 
 test('45F1: a proposal without claims is compacted the same way, its claims listed as none (format v3)', () => {
