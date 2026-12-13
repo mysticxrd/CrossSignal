@@ -153,8 +153,10 @@ export function compactInput({ proposal, priced, results }) {
   return { format: COMPACT_FORMAT, proposal, priced, results: results.map(r => ({ ...compactResult(r), cited: cited.filter(ref => shows(r.text, ref)) })) };
 }
 
+// Outside a table (`mark`), a value carries its own unit: an epoch says IST, paise turned to rupees say ₹; in a table
+// the column header says so once.
 const cell = (entry, p, v, mark = true) => (entry.classes[p] === 'time' ? showTime(v, mark)
-  : entry.classes[p] === 'money' && PAISE.test(last(p)) && Number.isInteger(v) ? rupees(v) : show(v));
+  : entry.classes[p] === 'money' && PAISE.test(last(p)) && Number.isInteger(v) ? `${mark ? '₹' : ''}${rupees(v)}` : show(v));
 // A value as a table row shows it (`mark`: as a header shows it), for the loss report's text checks.
 export const cellText = (entry, p, v, mark = false) => cell(entry, p, v, mark);
 const unit = (entry, g, p) => (entry.classes[p] === 'time' && g.rows.some(r => typeof r.values[g.columns.indexOf(p)] === 'number') ? ' (IST)'

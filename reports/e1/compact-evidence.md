@@ -34,8 +34,8 @@ no hand note naming the result they rest on). Witness notes: v2-dev-d054: The ha
 
 | Form | Median reduction | Largest reduction | Smallest |
 |---|---|---|---|
-| Compact (rows kept) | 11.1% | 23.6% (v2-dev-f05, 58259 to 44512) | -30.6% (v1-c02-webhook-disabled-planted, 1725 to 2253) |
-| Ranges only (ids in place of rows) | 28.6% | 53.9% (v2-dev-f05, 58259 to 26843) | |
+| Compact (rows kept) | 11.1% | 23.5% (v2-dev-f05, 58259 to 44550) | -30.6% (v1-c02-webhook-disabled-planted, 1725 to 2253) |
+| Ranges only (ids in place of rows) | 28.6% | 53.9% (v2-dev-f05, 58259 to 26881) | |
 
 A negative reduction is growth: a list of one or two records gains its group header. Ranges only is the design's first
 form; it would lose 4 of the 61 witness facts, so compact keeps a row per record:

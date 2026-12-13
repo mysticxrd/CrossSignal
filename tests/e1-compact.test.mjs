@@ -37,6 +37,9 @@ test('45F1: money is summed in integer paise, Razorpay paise and WooCommerce rup
   assert.match(renderResult(compactResult(orders)), /total sum ₹0\.30 \(30 paise\) over 2.*\n.*\n {2}1 \| "0\.10" \| a@x \| "1"/);
   const payments = { tool: 'fetch_all_payments', arguments: '{}', text: JSON.stringify({ result: { items: [
     { id: 'pay_a', amount: 307158, status: 'captured', method: 'upi' }, { id: 'pay_b', amount: 100, status: 'captured', method: 'upi' }] } }) };
+  // Paise turned to rupees outside a table carry ₹, so 512000 never reads as 5120.00 paise.
+  const lone = { ...payments, text: JSON.stringify({ result: { items: [{ id: 'pay_c', amount: 512000, status: 'refunded', method: 'card' }] } }) };
+  assert.match(renderResult(compactResult(lone)), /· amount ₹5120\.00$/m);
   assert.match(renderResult(compactResult(payments)), /amount sum ₹3072\.58 \(307258 paise\) over 2, from ₹1\.00 \(pay_b\) to ₹3071\.58 \(pay_a\)/);
 });
 
