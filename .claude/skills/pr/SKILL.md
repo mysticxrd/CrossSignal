@@ -94,8 +94,9 @@ Then take the first branch that matches:
    only, with no new marker. A PR comment from the owner asking for a change
    is worked the same way; a request to merge is refused, since the owner
    merges.
-5. `gh pr checks` shows a failed check on a run this thread has not already
-   fixed, rerun or reported: **Fix CI**.
+5. `gh pr checks` shows a failed check whose run and attempt this thread has
+   not already fixed, rerun or reported: **Fix CI**. A rerun is a new attempt,
+   so its failure is worked afresh.
 6. `mergeable` is `CONFLICTING`: report the conflict and end the turn; the
    owner chooses between a rebase and a fresh slice.
 7. Anything else (Codex still reviewing, checks still running, nothing new):
@@ -124,9 +125,10 @@ The watch stays on through every wake; register it once, at opening.
    }' --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)'
    ```
 
-   A finding is open while its thread is unresolved and the reviewer wrote the
-   latest comment. Work from that latest comment: when it isn't the first, the
-   reviewer has answered a reply.
+   A finding is open while its thread is unresolved and someone other than you
+   (the reviewer, or the owner) wrote the latest comment. Work from that
+   latest comment: when it isn't the first, the reviewer has answered a reply
+   or the owner has changed the call, and the owner's word wins.
 2. Fix each open finding, or decide to answer it with a one-line reason.
    Answer instead of fixing when a finding contradicts the owner's decision.
 3. If anything was fixed, run `npm test`, `npm run lint` and
