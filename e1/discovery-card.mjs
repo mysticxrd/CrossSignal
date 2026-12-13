@@ -4,6 +4,7 @@ import { canonicalJson } from './canonical.mjs';
 import { knownValues, leaks, maskString } from './export.mjs';
 import { POLICY_VERSION, policyFlags } from './policy.mjs';
 import { cardinality, sha256, verifyChain } from './run-log.mjs';
+import { chars, judgeShortening, SHORTEN, shortenMessage } from './shorten.mjs';
 import { ist as triggerTime } from './tools/core.mjs';
 import { EFFECT_TYPES, kindOfAction } from './tools/pricing.mjs';
 import { CAUSE_NAMES, proposeProblems, REF, TEMPLATES } from './tools/propose.mjs';
@@ -13,6 +14,30 @@ const hash = value => sha256(canonicalJson(value));
 const integer = n => Number.isSafeInteger(n) && n >= 0;
 const timestamp = n => integer(n) && triggerTime(n).length === 19;
 const ref = new RegExp(REF);
+
+// The loop keeps the original call intact. Only the first accepted shortener reply can replace its summary.
+function matchesCall(events, intent, outcome, proposal) {
+  const args = JSON.parse(intent.arguments);
+  const sends = events.slice(intent.seq + 1, outcome.seq).filter(e => e.type === 'send_intent');
+  if (!sends.length) return outcome.shortening === undefined && proposal.summary_shortened === undefined
+    && hash(args) === hash(proposal.arguments);
+
+  const original = args.summary;
+  if (typeof original !== 'string' || chars(original) <= SHORTEN.limit) return false;
+  let last = null;
+  for (const [i, send] of sends.entries()) {
+    if (last?.accepted || send.purpose !== 'shorten_summary' || send.turn !== intent.turn || send.try !== i + 1
+        || send.new_messages[0].content !== shortenMessage(original, { last })) return false;
+    const reply = events.find(e => e.type === 'send_outcome' && e.intent === send.seq);
+    if (!reply || reply.seq >= (sends[i + 1]?.seq ?? outcome.seq)) return false;
+    last = judgeShortening(original, reply.response.choices[0].message.content);
+  }
+  const record = { accepted: true, original_chars: chars(original), final_chars: last.length,
+    dropped: last.dropped, tries: sends.length, sends: sends.map(s => s.seq) };
+  return last.accepted && canonicalJson(outcome.shortening) === canonicalJson(record)
+    && canonicalJson(proposal.summary_shortened) === canonicalJson(record)
+    && hash({ ...args, summary: last.text }) === hash(proposal.arguments);
+}
 
 function reconstruct({ path, run_id, head }) {
   const chain = verifyChain(readFileSync(path, 'utf8'));
@@ -31,7 +56,7 @@ function reconstruct({ path, run_id, head }) {
   const p = priced.proposal, quoted = proposal.result.result, outcome = events[proposal.seq - 1];
   if (outcome.type !== 'call_outcome' || outcome.intent !== intent.seq || !outcome.ran
       || outcome.result_sha256 !== sha256(outcome.result) || hash(JSON.parse(outcome.result).result) !== hash(quoted)
-      || priced.proposal_hash !== hash(JSON.parse(intent.arguments))
+      || !matchesCall(events, intent, outcome, proposal)
       || priced.proposal_hash !== hash(proposal.arguments) || priced.proposal_hash !== hash(p)
       || priced.now !== intent.clock || priced.now < first.clock || priced.policy_version !== POLICY_VERSION
       || !timestamp(priced.expiry) || !timestamp(priced.now) || ![priced.orders, priced.notices, priced.gap_paise,

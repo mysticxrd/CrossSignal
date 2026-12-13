@@ -10,6 +10,7 @@ import { discoveryHtml } from '../e1/discovery-html.mjs';
 import { discoveryQueue } from '../e1/discovery.mjs';
 import { inr, ist } from '../e1/notices.mjs';
 import { sha256, verifyChain, ZERO } from '../e1/run-log.mjs';
+import { judgeShortening, shortenMessage } from '../e1/shorten.mjs';
 import { cardOf } from '../e1/view-card.mjs';
 import { escapeHtml } from '../e1/view-html.mjs';
 import { main } from '../scripts/e1-discovery.mjs';
@@ -99,6 +100,41 @@ test('agent text is masked and escaped even on a proposal without an approval re
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.match(html, /\[case\]/);
   assert.doesNotMatch(html, /test@example|9876543210|dev-05|47a98421c401|<script/);
+});
+
+test('only the accepted summary may differ from the proposal call, even after a rejected try', t => {
+  const dir = folder(t), events = structuredClone(original);
+  const p = find(events, 'proposal'), intent = events[p.intent], outcome = events[p.seq - 1];
+  const summary = p.arguments.summary, long = summary + ' Extra detail.'.repeat(100);
+  intent.arguments = JSON.stringify({ ...p.arguments, summary: long });
+  const attempts = [], sends = [];
+  let last = null;
+  for (const content of ['Added 999.', '  ' + summary + '  ']) {
+    const seq = outcome.seq + attempts.length;
+    sends.push(seq);
+    attempts.push({ type: 'send_intent', purpose: 'shorten_summary', turn: intent.turn, try: sends.length,
+      new_messages: [{ role: 'user', content: shortenMessage(long, { last }) }] },
+    { type: 'send_outcome', intent: seq, response: { choices: [{ message: { content } }] } });
+    last = judgeShortening(long, content);
+  }
+  outcome.shortening = { accepted: true, sends, tries: sends.length, original_chars: long.length,
+    final_chars: summary.length, dropped: 0 };
+  p.summary_shortened = structuredClone(outcome.shortening);
+  events.splice(outcome.seq, 0, ...attempts);
+  // A refusal has no independent approval hash to invalidate when we rebuild these chains.
+  events.splice(events.findIndex(e => e.type === 'decision'), Infinity,
+    { type: 'decision', approved: false, provenance: 'code' }, ...events.slice(-2));
+  const check = () => decisionCard(replace(dir, events));
+  assert.deepEqual(check(), read(fixtures).card);
+  const reply = attempts.at(-1).response.choices[0].message;
+  reply.content = summary.replace('oracle', 'edited');
+  assert.equal(check(), null);
+  reply.content = summary;
+  p.summary_shortened.sends.reverse();
+  assert.equal(check(), null);
+  p.summary_shortened.sends.reverse();
+  intent.arguments = JSON.stringify({ ...p.arguments, summary: long, cause: 'none' });
+  assert.equal(check(), null);
 });
 
 test('a fresh valid chain cannot excuse a price, proposal, result or approval mismatch', t => {
