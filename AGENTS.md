@@ -28,8 +28,9 @@ Design and Teach.
 3. Build: one slice, under about 300 changed lines plus its nearest test, as
    one focused commit; `npm test` and `npm run lint` pass.
 4. Review: run `/pr`. It reviews the diff locally, opens the PR and watches
-   it in T3; the wakes from that watch work Codex's one review and fix CI.
-   Each wake ends its turn; nothing sleeps or polls.
+   it in T3 when `watch_pull_request` is available. This applies to Claude
+   and Codex sessions alike. Watch events work Codex's one review and fix CI.
+   Each wake ends its turn. There is no polling.
 5. Teach: on a task's last slice, run `/walkthrough` over the whole task
    before I merge it; earlier slices merge without one. It ends with four
    questions on the principle the build applies.
@@ -88,8 +89,10 @@ checkout before the worktree goes (`CONTEXT.md`, Local only).
 ## Agent skills
 
 Codex discovers wrappers in `.agents/skills/`; invoke them with `$pr`,
-`$design`, `$walkthrough`, or another skill name. The shared instructions
-stay in `.claude/skills/`. Restart Codex if a new entry does not appear.
+`$design`, `$walkthrough`, or another skill name. Codex models share the
+same `$pr` wrapper and the same workflow in `.claude/skills/pr/SKILL.md`.
+T3 tool availability in the session determines whether the workflow can
+watch the PR automatically. Restart Codex if a new entry does not appear.
 
 `/grill-with-docs`, `/retro` and `to-tickets`, with the references they load,
 come from `mattpocock/skills`, pinned in `skills-lock.json`. They read the two

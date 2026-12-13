@@ -6,7 +6,10 @@ argument-hint: "[PR number]"
 
 # Pull request: review, open, answer, clean up
 
-PR: $ARGUMENTS (default: this branch's PR, from `gh pr view`).
+PR: $ARGUMENTS (default: the PR in the T3 wake, or the branch's PR when
+invoked manually). Use the T3 PR and CI tools for the operations they
+support. The GitHub CLI examples are fallbacks when the corresponding
+capability is unavailable.
 
 The PR drives this skill by events. Opening it registers a T3 watch; each
 wake (failed checks, passed checks, a new comment or review, a conflict, the
@@ -25,10 +28,12 @@ commit it reviewed and `code_review.status` is `completed` when done.
 
 Some events send no wake: a merge or close done from the CLI, and Codex
 editing its summary comment to `completed` without posting a new review. A
-run of `/pr` by hand covers them: it starts at **On a wake**. Without T3
-tools (`watch_pull_request` is missing, as in a Codex session), every step
-after opening runs that way: `/pr` again after Codex reviews and after the
-merge.
+manual `$pr` in Codex or `/pr` in Claude covers those events by starting at
+**On a wake**. Look up `watch_pull_request` in the current session. When it
+is available, use the same watch workflow in Codex and Claude. When it is
+unavailable, use the manual invocation after Codex reviews and after the
+merge. Call `unwatch_pull_request` only when the session has it and a watch
+exists.
 
 ## No PR yet: review it, then open it
 
@@ -60,17 +65,26 @@ merge.
    - **Not in this PR**: what was deferred.
 
    Under Proof, list what the local review found and what was fixed.
-6. Run `git push -u origin HEAD`, then
+6. Open the PR against `main` with `pull_request_create` using the slice
+   branch as `head`. It pushes and links the PR. Without that tool, run
+   `git push -u origin HEAD`, then
    `gh pr create --base main --title "<what changes>" --body-file <file>`.
+   If available, call `link_pull_request` immediately after opening by CLI.
    Title a ticketed slice with its ticket title.
-7. Call `watch_pull_request` with the PR's URL and `until: "merged"`, so the
-   thread stays live through review, CI and the owner's merge. It links the
-   PR too.
-8. Report the link and end the turn.
+7. With `watch_pull_request` available, call it with the PR URL and
+   `until: "merged"` so the thread stays live through review, CI and the
+   owner's merge. Report the link and end the turn. If the watch is
+   unavailable or registration fails, report that manual `$pr` or `/pr`
+   is needed after review and merge.
 
 ## On a wake
 
-A wake says something changed; GitHub says what is true now. Read it:
+Read current GitHub state with `pull_request_read` and request `comments`
+and `checks`. Read additional pages if needed to find Codex's summary and
+the handled marker. T3 returns `headSha` for the head commit and
+`baseBranch` for the base. Match the PR state and mergeability
+case-insensitively. Before editing or cleaning up, use the PR's head
+branch to identify the slice's worktree. Without the T3 read tool, use:
 
 ```bash
 gh pr view <PR> --json state,baseRefName,headRefOid,mergeable,comments --jq '.state, .baseRefName, .headRefOid, .mergeable, (.comments[] | select(.author.login == "chatgpt-codex-connector" or (.body | contains("crosssignal-review-handled"))) | .body[0:600])'
@@ -106,7 +120,9 @@ The watch stays on through every wake; register it once, at opening.
 
 ## Work Codex's review
 
-1. List the unresolved review threads:
+1. List unresolved review threads with `pull_request_read` and
+   `include: ["threads"]`. Read additional pages if results are truncated.
+   Without the T3 read tool, use:
 
    ```bash
    gh api graphql -F owner='{owner}' -F repo='{repo}' -F number=<PR> -f query='
@@ -134,7 +150,10 @@ The watch stays on through every wake; register it once, at opening.
 3. If anything was fixed, run `npm test`, `npm run lint` and
    `npm run typecheck`, then commit and push. A round that only answers has
    nothing to commit.
-4. Reply on each thread. For a fixed finding, reply and resolve:
+4. Reply on each thread with `pull_request_respond` and its
+   `reviewThreadId`. Pass `resolved: true` for a fixed finding and leave
+   the thread unresolved for an answered finding. Without the T3 tool, use
+   this command for a fixed finding:
 
    ```bash
    gh api graphql -f id=<thread id> -f body='Fixed in <sha>: <what changed>' -f query='
@@ -147,15 +166,17 @@ The watch stays on through every wake; register it once, at opening.
    For an answered finding, send the reply without `resolveReviewThread` and
    leave the thread open for the owner. Keep each reply to one line with no
    quotes or apostrophes, so it survives both Bash and PowerShell.
-5. Mark the review handled, naming the commit Codex reviewed:
+5. Mark the review handled with a PR-level `pull_request_respond` comment
+   using the body below, naming the commit Codex reviewed. Without the
+   T3 tool, use:
 
    ```bash
    gh pr comment <PR> --body '<!-- crosssignal-review-handled:v1 <reviewed sha> --> Codex review of <short sha> handled: <n> fixed, <n> answered'
    ```
 
 6. Report what was fixed, what was answered and what is still open, and end
-   the turn. Codex reviews once: send `gh pr comment <PR> --body '@codex
-   review'` only when the owner asks for another review.
+   the turn. Codex reviews once. Post an `@codex review` PR comment only
+   when the owner asks for another review.
 
    On the last slice of a product task, run `/walkthrough` next. The owner
    merges with "Squash and merge".
