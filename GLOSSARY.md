@@ -382,6 +382,14 @@ The share of actual errors the judge flags (true positive rate, TPR). An unjudge
 **False alarm**:
 A flag on a control clean for that judge. The false-alarm rate divides false alarms by all such controls, charging an unjudged clean control as a false alarm.
 
+**Compact evidence**:
+Every result a run read, rewritten by code for the judge: a list's records grouped by their exact categorical fields, each group with its count, money in paise, time ranges and a row per record; every other result kept whole; a partial page said as such. It drops nothing and expands back to the raw results.
+_Avoid_: summary, digest, retrieval
+
+**Contradiction witness**:
+The fact a control labelled `contradicted_cause: present` rests on, taken from its hand note and written as a check on the raw results (`e1/judge-controls/witnesses.json`); compact evidence must keep every one.
+_Avoid_: proof, counterexample (alone)
+
 **Floor**:
 An answer that never reads the records, such as always no cause, scored by the same grader; a method must beat every floor before its score says it read anything.
 _Avoid_: dummy baseline, trivial baseline

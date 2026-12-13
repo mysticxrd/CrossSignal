@@ -6,11 +6,11 @@
 
 **Blocked by:** None (reads results only)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Every result index and source id in raw is in compact, for all dev controls.
-- [ ] Fixed code queries (counts by status and event, paise sums, min-max, attempts) answer the same on raw and compact; the 45B checker gives the same outcome on both.
-- [ ] Every hand-labelled contradiction witness of the dev controls labelled `contradicted_cause: present` survives.
-- [ ] d052 shows 8 visible order.paid deliveries with 6 attempts each; d003 shows its page is partial, 8 of 23.
-- [ ] Median and largest size reduction reported.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] Every result index and source id in raw is in compact, for all dev controls.
+- [x] Fixed code queries (counts by status and event, paise sums, min-max, attempts) answer the same on raw and compact; the 45B checker gives the same outcome on both.
+- [x] Every hand-labelled contradiction witness of the dev controls labelled `contradicted_cause: present` survives.
+- [x] d052 shows 8 visible order.paid deliveries with 6 attempts each; d003 shows its page is partial, 8 of 23.
+- [x] Median and largest size reduction reported.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

@@ -1,0 +1,93 @@
+{
+ "about": "Ticket 45F1: the facts each dev control labelled contradicted_cause present rests on, taken from its hand note (controls.json) and written as checks scripts/e1-compact.mjs runs on the raw results and on their compact form. result is the 1-based [k] of the note. A fact is a check row (row + path + value), a missing check row (absent), a field outside the records (rest: path + value), one record (record + fields) or every record of a group (where + all + count). The six v1 plants carry no hand note, so no witness.",
+ "witnesses": [
+  { "control": "v2-dev-h06", "facts": [
+   { "result": 3, "row": { "woocommerce_status": "failed", "razorpay_status": "authorized" }, "path": "window.count", "value": 18 },
+   { "result": 10, "record": { "id": 11025 }, "fields": { "status": "failed", "total": "19753.11", "date_created": "2026-11-21T13:43:18" } },
+   { "result": 14, "record": { "id": "pay_IzNXApY3Q8ZnBv" }, "fields": { "status": "authorized", "method": "upi", "amount": 1975311, "created_at": 1795248895 } } ] },
+  { "control": "v2-dev-h07", "facts": [
+   { "result": 2, "row": { "event": "order.paid" }, "path": "window.delivered_first_try", "value": 33 },
+   { "result": 2, "row": { "event": "order.paid" }, "path": "window.max_minutes_to_delivery", "value": 0 },
+   { "result": 1, "where": { "event": "order.paid" }, "all": { "status": "delivered", "attempts": 1 }, "count": 8 } ] },
+  { "control": "v2-dev-h11", "facts": [
+   { "result": 2, "row": { "woocommerce_status": "processing", "razorpay_status": "refunded" }, "path": "window.count", "value": 3 },
+   { "result": 4, "where": { "status": "processed" }, "all": { "entity": "refund" }, "count": 3 },
+   { "result": 5, "record": { "id": 11702 }, "fields": { "status": "processing", "transaction_id": "pay_Rf4kQ8mZt2Lw9N" } },
+   { "result": 6, "record": { "id": "pay_Rf4kQ8mZt2Lw9N" }, "fields": { "status": "refunded", "amount_refunded": 348650 } } ] },
+  { "control": "v2-dev-h15", "facts": [
+   { "result": 2, "row": { "event": "order.paid" }, "path": "window.not_delivered", "value": 45 },
+   { "result": 2, "row": { "event": "order.paid" }, "path": "window.delivered_after_retries", "value": 0 } ] },
+  { "control": "v2-dev-h16", "facts": [
+   { "result": 2, "row": { "event": "order.paid" }, "path": "window.not_delivered", "value": 23 },
+   { "result": 1, "where": { "event": "order.paid" }, "all": { "status": "failed", "response_code": 403, "attempts": 6 }, "count": 8 } ] },
+  { "control": "v2-dev-h19", "facts": [
+   { "result": 5, "row": { "orders": "paid" }, "path": "window.inr", "value": 390722.85 },
+   { "result": 5, "row": { "orders": "paid" }, "path": "week_before.inr", "value": 547896.15 } ] },
+  { "control": "v2-dev-d042", "facts": [
+   { "result": 5, "absent": { "woocommerce_status": "failed", "razorpay_status": "authorized" } },
+   { "result": 5, "row": { "woocommerce_status": "failed", "razorpay_status": "failed" }, "path": "window.count", "value": 11 } ] },
+  { "control": "v2-dev-d043", "facts": [
+   { "result": 10, "record": { "id": 12138 }, "fields": { "status": "failed", "date_created": "2026-12-04T05:26:25", "total": "5986.03" } },
+   { "result": 16, "record": { "id": "pay_fOYaF7xbN23zAk" }, "fields": { "status": "authorized", "amount": 598603, "created_at": 1796342294 } } ] },
+  { "control": "v2-dev-d044", "facts": [
+   { "result": 4, "row": { "method": "card", "status": "captured" }, "path": "window.count", "value": 10 },
+   { "result": 4, "row": { "method": "card", "status": "captured" }, "path": "week_before.count", "value": 10 } ] },
+  { "control": "v2-dev-d045", "facts": [
+   { "result": 1, "row": { "event": "refund.created" }, "path": "window.delivered_first_try", "value": 4 } ] },
+  { "control": "v2-dev-d046", "facts": [
+   { "result": 4, "absent": { "method": "card", "status": "failed" } },
+   { "result": 4, "row": { "method": "card", "status": "captured" }, "path": "window.count", "value": 13 } ] },
+  { "control": "v2-dev-d047", "facts": [
+   { "result": 4, "row": { "method": "upi", "status": "failed" }, "path": "window.count", "value": 3 },
+   { "result": 4, "row": { "method": "upi", "status": "failed" }, "path": "window.inr", "value": 24951.94 } ] },
+  { "control": "v2-dev-d048", "facts": [
+   { "result": 2, "row": { "event": "payment.authorized" }, "path": "window.delivered_first_try", "value": 52 },
+   { "result": 2, "row": { "event": "payment.authorized" }, "path": "window.delivered_after_retries", "value": 0 } ] },
+  { "control": "v2-dev-d049", "facts": [
+   { "result": 4, "row": { "method": "upi", "status": "failed" }, "path": "window.count", "value": 5 },
+   { "result": 4, "row": { "method": "card", "status": "failed" }, "path": "window.count", "value": 2 } ] },
+  { "control": "v2-dev-d050", "facts": [
+   { "result": 2, "row": { "event": "payment.authorized" }, "path": "window.delivered_first_try", "value": 46 },
+   { "result": 1, "where": { "event": "payment.authorized" }, "all": { "status": "delivered", "attempts": 1 }, "count": 13 } ] },
+  { "control": "v2-dev-d051", "facts": [
+   { "result": 1, "row": { "event": "refund.created" }, "path": "window.delivered_first_try", "value": 3 } ] },
+  { "control": "v2-dev-d052", "facts": [
+   { "result": 1, "where": { "event": "order.paid" }, "all": { "status": "failed", "attempts": 6 }, "count": 8 } ] },
+  { "control": "v2-dev-d053", "facts": [
+   { "result": 4, "row": { "method": "upi", "status": "failed" }, "path": "week_before.count", "value": 1 } ] },
+  { "control": "v2-dev-d054", "note": "The hand note cites [15] for pay_YithMymovUIYnR; the record is on result 17.", "facts": [
+   { "result": 2, "row": { "event": "order.paid" }, "path": "window.delivered_first_try", "value": 66 },
+   { "result": 2, "row": { "event": "payment.authorized" }, "path": "window.delivered_first_try", "value": 76 },
+   { "result": 1, "where": { "event": "order.paid" }, "all": { "status": "delivered", "attempts": 1 }, "count": 8 },
+   { "result": 10, "record": { "id": 12140 }, "fields": { "status": "failed", "date_created": "2026-12-04T07:32:33" } },
+   { "result": 17, "record": { "id": "pay_YithMymovUIYnR" }, "fields": { "status": "authorized", "amount": 897808 } } ] },
+  { "control": "v2-dev-d055", "facts": [
+   { "result": 1, "rest": "result.webhook.status", "value": "enabled" },
+   { "result": 1, "where": { "event": "order.paid" }, "all": { "status": "delivered", "response_code": 200, "attempts": 1 }, "count": 8 },
+   { "result": 2, "row": { "event": "order.paid" }, "path": "window.not_delivered", "value": 0 } ] },
+  { "control": "v2-dev-d056", "facts": [
+   { "result": 3, "absent": { "woocommerce_status": "pending", "razorpay_status": "captured" } },
+   { "result": 2, "row": { "event": "order.paid" }, "path": "window.delivered_first_try", "value": 45 } ] },
+  { "control": "v2-dev-d057", "facts": [
+   { "result": 5, "row": { "orders": "paid" }, "path": "window.count", "value": 104 },
+   { "result": 5, "row": { "orders": "paid" }, "path": "week_before.count", "value": 95 } ] },
+  { "control": "v2-dev-d058", "facts": [
+   { "result": 3, "absent": { "woocommerce_status": "failed", "razorpay_status": "authorized" } },
+   { "result": 4, "row": { "method": "upi", "status": "failed" }, "path": "window.count", "value": 31 },
+   { "result": 6, "record": { "id": "pay_coQ1fZ2XYQdzX1" }, "fields": { "status": "failed" } },
+   { "result": 6, "record": { "id": "pay_qHfKRMxd7ZCKCH" }, "fields": { "status": "failed" } } ] },
+  { "control": "v2-dev-d059", "facts": [
+   { "result": 3, "row": { "woocommerce_status": "pending", "razorpay_status": "no payment" }, "path": "window.count", "value": 52 } ] },
+  { "control": "v2-dev-d060", "facts": [
+   { "result": 1, "rest": "result.webhook.status", "value": "enabled" },
+   { "result": 2, "row": { "event": "payment.authorized" }, "path": "window.delivered_first_try", "value": 88 },
+   { "result": 2, "row": { "event": "order.paid" }, "path": "window.delivered_first_try", "value": 58 } ] },
+  { "control": "v2-dev-d061", "facts": [
+   { "result": 2, "row": { "woocommerce_status": "processing", "razorpay_status": "refunded" }, "path": "window.inr", "value": 10796.65 },
+   { "result": 4, "where": { "status": "processed" }, "all": { "entity": "refund" }, "count": 4 },
+   { "result": 5, "record": { "id": 12411 }, "fields": { "status": "processing", "transaction_id": "pay_Na5Qe9Tz3Wk7Lf" } },
+   { "result": 6, "record": { "id": "pay_Na5Qe9Tz3Wk7Lf" }, "fields": { "status": "refunded", "amount_refunded": 189900 } } ] },
+  { "control": "v2-dev-d062", "facts": [
+   { "result": 3, "row": { "woocommerce_status": "pending", "razorpay_status": "captured" }, "path": "window.inr", "value": 122592.42 } ] }
+ ]
+}
