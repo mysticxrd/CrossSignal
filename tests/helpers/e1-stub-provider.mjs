@@ -2,7 +2,8 @@
 // request body. No request leaves the process, so no key is real and nothing is spent. A turn is
 // { calls: [[name, args], ...], content } (args a JSON value, or a raw string to send as it is) or { http, retryAfter }
 // for a provider error. Usage is a third of the request's bytes, which the reservation's byte bound always covers,
-// unless the turn sets `inflate`, a factor on the prompt tokens that can break the bound.
+// unless the turn sets `inflate`, a factor on the prompt tokens that can break the bound. A turn may set `finish`,
+// `completion` and `reasoning` to answer as a model cut at its output cap does (e1-mistake-types ticket 03).
 export function stubProvider(card, turns) {
   const requests = [];
   let next = 0;
@@ -20,9 +21,9 @@ export function stubProvider(card, turns) {
     const prompt = Math.ceil(Buffer.byteLength(init.body) / 3) * (turn.inflate ?? 1);
     return new Response(JSON.stringify({
       id: `stub-${next}`, model: turn.model ?? card.model,
-      usage: { prompt_tokens: prompt, completion_tokens: 40, total_tokens: prompt + 40,
-        prompt_tokens_details: { cached_tokens: 0 }, completion_tokens_details: { reasoning_tokens: 10 } },
-      choices: [{ finish_reason: toolCalls.length > 0 ? 'tool_calls' : 'stop', message: { role: 'assistant',
+      usage: { prompt_tokens: prompt, completion_tokens: turn.completion ?? 40, total_tokens: prompt + (turn.completion ?? 40),
+        prompt_tokens_details: { cached_tokens: 0 }, completion_tokens_details: { reasoning_tokens: turn.reasoning ?? 10 } },
+      choices: [{ finish_reason: turn.finish ?? (toolCalls.length > 0 ? 'tool_calls' : 'stop'), message: { role: 'assistant',
         content: turn.content ?? null, reasoning: `stub reasoning ${next}`, ...(toolCalls.length > 0 && { tool_calls: toolCalls }) } }],
     }), { status: 200 });
   };

@@ -9,6 +9,7 @@ copied. A prompt fix has no offline case: its entry names the report check to re
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] tests/e1-mistake-cases.test.mjs passes offline, and the list's test fails when a code fix names no case.
+- [x] tests/e1-mistake-cases.test.mjs passes offline, and the list's test fails when a code fix names no case.
+- [x] Every place in docs/mistake-types.md names its case; a code fix must name a test that exists, so renaming or deleting it fails the list test.
