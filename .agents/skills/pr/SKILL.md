@@ -8,3 +8,6 @@ Use the text after `$pr` or `/pr` as its arguments in place of
 `$ARGUMENTS`. Ignore Claude-only frontmatter; invocation policy is in
 `agents/openai.yaml` here. Follow `AGENTS.md` for nested skill calls and overrides.
 Resolve relative references from the shared skill's folder, not this wrapper.
+On a T3 PR wake, read the shared skill and start at **On a wake** with the
+PR in the notification. The watch path depends on tool availability in the
+session, regardless of the selected Codex model.
