@@ -9,6 +9,8 @@ import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { openCaseClock } from '../e1/clock.mjs';
 import { codeProvider } from '../e1/code-provider.mjs';
+import { decisionCard } from '../e1/discovery-card.mjs';
+import { discoveryQueue } from '../e1/discovery.mjs';
 import { checkRecordedWorld } from '../e1/replay-world.mjs';
 import { renderResultBlock } from '../e1/result-block.mjs';
 import { proposalCounts } from '../e1/results.mjs';
@@ -210,6 +212,9 @@ test('a stub-DeepSeek batch whose proposal is shortened replays reproduced, with
   const folder = join(root, 'runlogs', 'S1'), [file] = readdirSync(folder).filter(f => f.endsWith('.jsonl') && !f.endsWith('.sim.jsonl'));
   const events = verifyChain(readFileSync(join(folder, file), 'utf8')).events;
   assert.equal(of(events, 'proposal')[0].summary_shortened.tries, 1);
+  const { queue, sources } = discoveryQueue(folder, 'S1');
+  const review = decisionCard(sources.get(queue.proposals[0]));
+  assert.equal(review?.agent.summary, of(events, 'proposal')[0].arguments.summary);
   const before = shortenings;
   assert.equal((await checkLog(join(folder, file))).status, 'reproduced');
   assert.equal(shortenings, before, 'a replay sends nothing');
