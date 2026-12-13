@@ -58,20 +58,22 @@ function decision(c) {
       : '<p>No records cited.</p>'}</section></aside></div>`;
 }
 
-export function discoveryHtml(queue, position, card) {
-  const total = queue.proposals.length;
-  const link = (n, rel, title) => n > 0 && n <= total ? `<a rel="${rel}" href="/${n}">${title}</a>`
+export function discoveryHtml(queue, position, card, review = null) {
+  const total = review?.total ?? queue.proposals.length;
+  const link = (n, rel, title) => n > 0 && n <= total ? `<a rel="${rel}" href="${review?.prefix ?? '/'}${n}">${title}</a>`
     : `<span class="disabled">${title}</span>`;
   const missing = queue.incomplete.length + queue.unreadable.length;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Decision review · CrossSignal</title><style>${style}</style></head><body>
+    <title>Decision review · CrossSignal</title><style>${style}${review?.css ?? ''}</style></head><body>
     <header><div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>CrossSignal</div>
-    <small>Simulated store · Read only</small></header><main>
-    ${total ? `<nav aria-label="Proposals">${link(position - 1, 'prev', '← Previous')}<span>Proposal ${position} of ${total}</span>
+    <small>Simulated store · ${review ? 'Local review' : 'Read only'}</small></header><main>
+    ${total ? `<nav aria-label="Runs">${link(position - 1, 'prev', '← Previous')}<span>${review ? 'Run' : 'Proposal'} ${position} of ${total}</span>
     ${link(position + 1, 'next', 'Next →')}</nav>` : ''}
-    <div class="eyebrow">Decision review</div><h1>Could you safely decide what to do?</h1>
-    ${card ? decision(card) : `<section class="warn" role="alert"><h2>${total ? 'Proposal unavailable' : 'No proposals to review'}</h2>
+    <div class="eyebrow">${review?.label ?? 'Decision review'}</div><h1>${review?.title ?? 'Could you safely decide what to do?'}</h1>
+    ${review?.links ?? ''}
+    ${card ? decision(card) : review ? '' : `<section class="warn" role="alert"><h2>${total ? 'Proposal unavailable' : 'No proposals to review'}</h2>
     <p>${total ? 'The saved record changed or could not be verified. Check the original log.' : 'Check the batch for complete priced proposals.'}</p></section>`}
+    ${review?.body ?? ''}
     <footer>${missing || queue.unassigned_files ? `Incomplete or unreadable runs · ${missing} &nbsp; Unassigned files · ${queue.unassigned_files}<br>` : ''}
-    This review cannot change the store. Your responses are not recorded here.</footer></main></body></html>`;
+    This review cannot change the store. ${review ? 'Notes stay on this computer.' : 'Your responses are not recorded here.'}</footer></main></body></html>`;
 }

@@ -1,5 +1,5 @@
-// node scripts/e1-discovery.mjs dev-2 [--from <batch folder>] [--json | --serve]
-// Reads a local development batch without running or grading it. --json includes the ordered blind IDs.
+// node scripts/e1-discovery.mjs dev-2 [--from <batch folder>] [--json | --serve | --review]
+// --serve is read-only. --review saves local notes and grades on demand after the batch is complete.
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,40 +8,50 @@ import { NAME } from '../e1/batch.mjs';
 import { discoveryQueue } from '../e1/discovery.mjs';
 import { decisionCard } from '../e1/discovery-card.mjs';
 import { discoveryHtml } from '../e1/discovery-html.mjs';
+import { openNotes } from '../e1/discovery-notes.mjs';
+import { reviewReader } from '../e1/discovery-review.mjs';
 
 const root = fileURLToPath(new URL('../outputs/e1-runlogs/', import.meta.url));
 
 // Pin once. Re-read only the requested log against its original head on every visit.
-async function serve({ queue, sources }) {
+async function serve(discovery, folder, batch, notes) {
+  const { queue, sources } = discovery;
+  const review = notes && reviewReader(discovery, folder, batch, notes);
   const server = createServer((req, res) => {
-    const send = (status, body) => {
-      res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
-        'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'" });
+    const send = (status, body, type = 'text/html', location) => {
+      res.writeHead(status, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store',
+        ...(location && { Location: location }), 'Referrer-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"
+          + (review ? "; script-src 'self'; connect-src 'self'" : '') });
       res.end(body);
     };
     const host = `127.0.0.1:${server.address().port}`;
     if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== `http://${host}`))
       return send(403, 'Forbidden');
-    if (req.method !== 'GET') return send(405, 'Read only');
+    if (req.method !== 'GET' && !(review && req.method === 'POST' && req.headers.origin === `http://${host}`))
+      return send(405, 'Read only');
+    if (review) return review(req, send).catch(() => send(409, 'Review unavailable. Check the saved run and notes.'));
     const n = req.url === '/' ? 1 : /^\/[1-9]\d*$/.test(req.url) ? Number(req.url.slice(1)) : 0;
     if (!n || (req.url !== '/' && n > queue.proposals.length)) return send(404, 'Not found');
     const source = sources.get(queue.proposals[n - 1]);
     const card = source ? decisionCard(source) : null;
     return send(source && !card ? 409 : 200, discoveryHtml(queue, n, card));
   });
+  if (notes) server.once('close', notes.close);
   await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
   return { server, url: `http://127.0.0.1:${server.address().port}` };
 }
 
-export function main(args) {
+export function main(args, { notesDir = resolve(root, '../e1-discovery') } = {}) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true,
-    options: { from: { type: 'string' }, json: { type: 'boolean' }, serve: { type: 'boolean' } } });
+    options: { from: { type: 'string' }, json: { type: 'boolean' }, serve: { type: 'boolean' }, review: { type: 'boolean' } } });
   const [batch] = positionals;
-  if (positionals.length !== 1 || !NAME.test(batch) || (values.serve && values.json))
-    throw new Error('usage: node scripts/e1-discovery.mjs <batch> [--from <batch folder>] [--json | --serve]');
-  const discovery = discoveryQueue(values.from ? resolve(values.from) : resolve(root, batch), batch);
-  if (values.serve) return serve(discovery);
+  if (positionals.length !== 1 || !NAME.test(batch) || [values.serve, values.json, values.review].filter(Boolean).length > 1)
+    throw new Error('usage: node scripts/e1-discovery.mjs <batch> [--from <batch folder>] [--json | --serve | --review]');
+  const folder = resolve(values.from ?? resolve(root, batch));
+  const discovery = discoveryQueue(folder, batch);
+  if (values.serve || values.review) return serve(discovery, folder, batch,
+    values.review ? openNotes(resolve(notesDir, batch + '.sqlite')) : null);
   const q = discovery.queue;
   if (values.json) return JSON.stringify(q, null, 2);
   return [
@@ -55,7 +65,7 @@ export function main(args) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const output = await main(process.argv.slice(2));
-    console.log(typeof output === 'string' ? output : `Open ${output.url} for read-only decision review. Ctrl+C stops it.`);
+    console.log(typeof output === 'string' ? output : `Open ${output.url} for decision review. Ctrl+C stops it.`);
   }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }
