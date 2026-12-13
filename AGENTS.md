@@ -27,14 +27,16 @@ Design and Teach.
    then gets one titled ticket per slice (Agent skills, below).
 3. Build: one slice, under about 300 changed lines plus its nearest test, as
    one focused commit; `npm test` and `npm run lint` pass.
-4. Review: run `/pr`. It reviews the diff locally, opens the PR, and after
-   Codex's one review works the findings.
+4. Review: run `/pr`. It reviews the diff locally, opens the PR and watches
+   it in T3; the wakes from that watch work Codex's one review and fix CI.
+   Each wake ends its turn; nothing sleeps or polls.
 5. Teach: on a task's last slice, run `/walkthrough` over the whole task
    before I merge it; earlier slices merge without one. It ends with four
    questions on the principle the build applies.
-6. Merge: I squash-merge. Run `/pr` once more: it removes the worktree and
-   brings the home checkout up to main. The next slice starts from the updated
-   `origin/main`.
+6. Merge: I squash-merge; you never do. The merge wakes `/pr` (after a CLI
+   merge, I type `/pr`), which removes the worktree and brings the home
+   checkout up to main. The next slice starts from the updated `origin/main`,
+   on my word.
 7. Deploy: `npm run deploy:replay` publishes only replays, labelled with run
    id, date and model.
 
@@ -64,7 +66,7 @@ A slice is done when:
 | Tool | When |
 |---|---|
 | `/design` | Before a product change: brainstorm, then the design and my decision; on "build" it writes the tickets |
-| `/pr` | When the build passes, again after Codex reviews, and once after I merge |
+| `/pr` | When the build passes; its PR watch re-runs it on review, CI and merge events. Without T3, again after Codex reviews and after I merge |
 | `/walkthrough` | On a task's last slice, after review, before I merge it |
 | `/handoff` | Context past about half, or a session ending mid-task |
 | `/grill` | Weekly, on the week's biggest change; the gaps feed the post |
