@@ -1,6 +1,6 @@
 ---
 name: pr
-description: Review and open the pull request for a built CrossSignal slice, work Codex's findings on it, or clean up after the merge. Use when a slice passes npm test and npm run lint, after Codex reviews the PR, after the owner merges it, or when the owner types /pr.
+description: Review and open the pull request for a built CrossSignal slice, work Codex's findings on it, or clean up after the merge. Use when a slice passes npm test and npm run lint, when a watched PR wakes you, after the owner merges, or when the owner types /pr.
 argument-hint: "[PR number]"
 ---
 
@@ -8,10 +8,27 @@ argument-hint: "[PR number]"
 
 PR: $ARGUMENTS (default: this branch's PR, from `gh pr view`).
 
-Each run does one step and stops. Never wait or poll for a review or for CI;
-the owner runs `/pr` again once Codex has reviewed, and once more after
-merging. Codex (`chatgpt-codex-connector`) reviews a PR when it opens and when
-someone comments `@codex review`, not on every push.
+The PR drives this skill by events. Opening it registers a T3 watch; each
+wake (failed checks, passed checks, a new comment or review, a conflict, the
+merge or close) re-enters this skill at **On a wake**, which reads the PR's
+state from GitHub and runs the one section that state calls for. Between
+events the turn ends: the next event wakes you.
+
+Two lines hold in every section: the owner merges, and the owner starts the
+next slice. A wake only ever leads to review work, a CI fix, the walkthrough or the
+clean-up.
+
+Codex (`chatgpt-codex-connector`) reviews a PR once, when it opens. It
+records its latest review in one summary comment whose first lines carry
+`<!-- codex-review-state:v1 {...} -->`: `code_review.commit_sha` is the
+commit it reviewed and `code_review.status` is `completed` when done.
+
+Some events send no wake: a merge or close done from the CLI, and Codex
+editing its summary comment to `completed` without posting a new review. A
+run of `/pr` by hand covers them: it starts at **On a wake**. Without T3
+tools (`watch_pull_request` is missing, as in a Codex session), every step
+after opening runs that way: `/pr` again after Codex reviews and after the
+merge.
 
 ## No PR yet: review it, then open it
 
@@ -46,21 +63,49 @@ someone comments `@codex review`, not on every push.
 6. Run `git push -u origin HEAD`, then
    `gh pr create --base main --title "<what changes>" --body-file <file>`.
    Title a ticketed slice with its ticket title.
-7. Report the link and stop.
+7. Call `watch_pull_request` with the PR's URL and `until: "merged"`, so the
+   thread stays live through review, CI and the owner's merge. It links the
+   PR too.
+8. Report the link and end the turn.
 
-## PR open: work Codex's review
+## On a wake
 
-1. Check that Codex has finished with the head commit:
+A wake says something changed; GitHub says what is true now. Read it:
 
-   ```bash
-   gh pr view <PR> --json headRefOid,comments --jq '.headRefOid, (.comments[] | [.author.login, .body])'
-   ```
+```bash
+gh pr view <PR> --json state,baseRefName,headRefOid,mergeable,comments --jq '.state, .baseRefName, .headRefOid, .mergeable, (.comments[] | select(.author.login == "chatgpt-codex-connector" or (.body | contains("crosssignal-review-handled"))) | .body[0:600])'
+gh pr checks <PR>
+```
 
-   The first line is the head commit. Codex keeps one summary comment showing
-   its latest review, with status and commit. If that review isn't Completed
-   for the head commit, say so and stop. If there is no summary comment, Codex
-   isn't set up here: say so, and the local review stands as the review.
-2. List the unresolved review threads:
+Then take the first branch that matches:
+
+1. `MERGED`: **PR merged: clean up**.
+2. `CLOSED`: call `unwatch_pull_request`, report that the PR closed
+   unmerged, and end the turn.
+3. The Codex state shows `status` `completed` for a `commit_sha`, and no
+   comment carries `<!-- crosssignal-review-handled:v1 <that sha> -->`:
+   **Work Codex's review**. The handled marker makes this run once per
+   review, however many wakes follow. The reviewed commit is normally
+   `headRefOid`; when a CI fix has moved the head past it, the review still
+   runs, and each finding is checked against the head first.
+4. The review is handled, and an unresolved thread's latest comment is newer
+   than the marker and written by someone else (a reviewer answering a
+   reply, or the owner): **Work Codex's review** steps 1-4 for those threads
+   only, with no new marker. A PR comment from the owner asking for a change
+   is worked the same way; a request to merge is refused, since the owner
+   merges.
+5. `gh pr checks` shows a failed check on a run this thread has not already
+   fixed, rerun or reported: **Fix CI**.
+6. `mergeable` is `CONFLICTING`: report the conflict and end the turn; the
+   owner chooses between a rebase and a fresh slice.
+7. Anything else (Codex still reviewing, checks still running, nothing new):
+   report in one line where Codex's review and CI stand, and end the turn.
+
+The watch stays on through every wake; register it once, at opening.
+
+## Work Codex's review
+
+1. List the unresolved review threads:
 
    ```bash
    gh api graphql -F owner='{owner}' -F repo='{repo}' -F number=<PR> -f query='
@@ -71,7 +116,7 @@ someone comments `@codex review`, not on every push.
            nodes {
              id isResolved path line
              finding: comments(first: 1) { nodes { author { login } body url } }
-             latest: comments(last: 1) { nodes { author { login } body url } }
+             latest: comments(last: 1) { nodes { author { login } body url createdAt } }
            }
          }
        }
@@ -82,12 +127,12 @@ someone comments `@codex review`, not on every push.
    A finding is open while its thread is unresolved and the reviewer wrote the
    latest comment. Work from that latest comment: when it isn't the first, the
    reviewer has answered a reply.
-3. Fix each open finding, or decide to answer it with a one-line reason.
+2. Fix each open finding, or decide to answer it with a one-line reason.
    Answer instead of fixing when a finding contradicts the owner's decision.
-4. If anything was fixed, run `npm test`, `npm run lint` and
+3. If anything was fixed, run `npm test`, `npm run lint` and
    `npm run typecheck`, then commit and push. A round that only answers has
    nothing to commit.
-5. Reply on each thread. For a fixed finding, reply and resolve:
+4. Reply on each thread. For a fixed finding, reply and resolve:
 
    ```bash
    gh api graphql -f id=<thread id> -f body='Fixed in <sha>: <what changed>' -f query='
@@ -100,25 +145,42 @@ someone comments `@codex review`, not on every push.
    For an answered finding, send the reply without `resolveReviewThread` and
    leave the thread open for the owner. Keep each reply to one line with no
    quotes or apostrophes, so it survives both Bash and PowerShell.
-6. Report what was fixed, what was answered and what is still open, then
-   stop. Codex reviews once. Only when the owner asks for another review, send
-   `gh pr comment <PR> --body '@codex review'`.
+5. Mark the review handled, naming the commit Codex reviewed:
+
+   ```bash
+   gh pr comment <PR> --body '<!-- crosssignal-review-handled:v1 <reviewed sha> --> Codex review of <short sha> handled: <n> fixed, <n> answered'
+   ```
+
+6. Report what was fixed, what was answered and what is still open, and end
+   the turn. Codex reviews once: send `gh pr comment <PR> --body '@codex
+   review'` only when the owner asks for another review.
 
    On the last slice of a product task, run `/walkthrough` next. The owner
    merges with "Squash and merge".
 
+## Fix CI
+
+1. Read the failed job's log: T3's `ci_logs`, or
+   `gh run view <run id> --log-failed`.
+2. A failure the diff explains (a test, lint or typecheck error): fix it,
+   run the three checks, then commit and push. Codex's review is unaffected:
+   **On a wake** works it by the commit it names.
+3. A failure outside the diff (a runner, network or service error): rerun it
+   once, with T3's `ci_rerun` or `gh run rerun <run id> --failed`. When
+   `gh run view <run id> --json attempt` already shows attempt 2 or more,
+   report the failure instead.
+4. Report what failed and what you did, and end the turn.
+
 ## PR merged: clean up
 
-1. Confirm the merge reached main:
-
-   ```bash
-   gh pr view <PR> --json state,baseRefName --jq '.state, .baseRefName'
-   ```
-
-   Go on only for `MERGED` into `main`. For any other base, say that the work
-   is not on main yet and stop.
-2. In the worktree, run `git status --short`. If it lists work that isn't in
-   the PR, say so and stop.
+1. Confirm the merge reached main: the wake's read shows `MERGED` and base
+   `main`. For any other base, say that the work is not on main yet, call
+   `unwatch_pull_request`, and end the turn.
+2. In the worktree, run `git status --short` and
+   `git log --oneline origin/<branch>..HEAD`. If either lists work that isn't
+   in the PR, call `unwatch_pull_request`, say what is left and that `/pr`
+   finishes the clean-up once it is settled, and end the turn with the
+   worktree in place.
 3. Copy a batch a report cites, under `outputs/`, to the home checkout
    (`CONTEXT.md`, Local only).
 4. If the worktree's `node_modules` is a link to another checkout's, unlink it
@@ -132,5 +194,6 @@ someone comments `@codex review`, not on every push.
    `git rev-list --count origin/main..HEAD`. At 0, run
    `git merge --ff-only origin/main`. Above 0 its branch holds unmerged work:
    leave it and report how many commits it is behind main.
-7. Report what was removed and, for a task with tickets, the title of the
-   next ticket whose blockers are done.
+7. Call `unwatch_pull_request`. Report what was removed and, for a task with
+   tickets, the title of the next ticket whose blockers are done, and end the
+   turn; the next slice starts on the owner's word.
