@@ -4,7 +4,7 @@
 
 **What to build:** a settings probe (reasoning default vs off, cut-off rate), prompt development on `zai-org/GLM-5.3` against dev, then the same frozen prompt on GLM-5.3-Flash; the model picked by catch rate, false alarms and cost, and the prompt and model frozen in a commit. Expected and worst-case cost and ledger room stated before each live run;  settled for the whole task.
 
-**Blocked by:** 45
+**Blocked by:** 45, 45F2 (owner, 2026-12-12: the next probe is compact-only, on the same 8 cause controls, against the three raw probes: 9 of 24 cut off)
 
 **Status:** ready-for-agent
 
