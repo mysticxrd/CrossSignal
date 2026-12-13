@@ -14,7 +14,11 @@ import { SHORTEN } from './shorten.mjs';
 export const CAPS = Object.freeze({ agent: LOOP_CAPS.output_tokens, shorten: SHORTEN.output_tokens,
   judge: JUDGE_SETTINGS.max_completion_tokens, calls: LOOP_CAPS.calls });
 // The owner's rule (B + A): at least half the call's own cap, or over three times its component's median.
-export const RULE = Object.freeze({ share: 0.5, ratio: 3, min_sample: 5 });
+// `repeat_runs` (ticket 02): a tool refusal seen in this many runs of what is read is a rule the model keeps breaking.
+export const RULE = Object.freeze({ share: 0.5, ratio: 3, min_sample: 5, repeat_runs: 3 });
+// Every check the report runs; docs/mistake-types.md names its checks from this list (tests/e1-mistake-types.test.mjs).
+export const CHECKS = Object.freeze(['cut_off', 'near_cap', 'above_median', 'forced_at_call_cap', 'calls_above_median',
+  'repeated_refusal', 'refused_twice_in_a_row', 'no_answer']);
 
 const capOf = (component, caps) => caps[component] ?? caps[component.split(':')[0]] ?? null;
 
@@ -24,7 +28,37 @@ function answered(source, run_id, component, send, response, caps, cap = capOf(c
     reasoning: usage.completion_tokens_details?.reasoning_tokens ?? 0, cap };
 }
 
-// One run log's events: a row per send (answered or not) and the run's calls against the call cap.
+// A tool's refusals as the run log keeps them, one per field, keyed `tool (field)` with the rule's description when the
+// envelope gives it. propose bundles every rule a proposal breaks into one envelope (`fields`, e1/tools/propose.mjs
+// ruleError) whose description counts them, so each bundled field is its own refusal with no description of its own:
+// mending one field then leaves the other's key unchanged. The loop's own refusals (not alone, turn full, no calls left)
+// share one description and no field: their note names the reason, so it stands in for the field.
+function refusalsIn(intent, outcome) {
+  let envelope;
+  try { envelope = JSON.parse(outcome.result); } catch { return []; }
+  const error = envelope?.error, tool = intent?.tool ?? 'unknown tool';
+  if (!error) return [];
+  if (Array.isArray(error.fields) && error.fields.length > 1) return error.fields.map(field => ({ key: `${tool} (${field})`, description: null }));
+  return [{ key: `${tool} (${error.field ?? envelope.note ?? '-'})`, description: error.description ?? error.code ?? null }];
+}
+
+// One run log's tool refusals, the description each key was refused with, and the refusals that came back twice in a
+// row: the same tool refused on the same field on its next call too.
+function refusalsOf(events) {
+  const intents = new Map(events.filter(e => e.type === 'call_intent').map(e => [e.seq, e]));
+  const refusals = [], described = {}, twice = [], last = new Map();
+  for (const outcome of events.filter(e => e.type === 'call_outcome')) {
+    const intent = intents.get(outcome.intent), found = refusalsIn(intent, outcome), before = last.get(intent?.tool) ?? [];
+    for (const { key, description } of found) {
+      refusals.push(key);
+      if (description) described[key] ??= description;
+      if (before.includes(key) && !twice.includes(key)) twice.push(key);
+    }
+    last.set(intent?.tool, found.map(r => r.key));
+  }
+  return { refusals, refusal_descriptions: described, refused_twice: twice };
+}
+
 export function rowsFromRunLog(events, source, caps = CAPS) {
   const header = events[0], run_id = header.run_id;
   const outcomes = new Map(events.filter(e => e.type === 'send_outcome').map(e => [e.intent, e]));
@@ -35,7 +69,7 @@ export function rowsFromRunLog(events, source, caps = CAPS) {
   });
   const forced = events.find(e => e.type === 'send_intent' && e.forced_by === 'calls');
   return { calls, run: { source, run_id, case_id: header.case_id ?? null, calls: countCalls(events), call_cap: caps.calls,
-    forced_at_call_cap: Boolean(forced) } };
+    forced_at_call_cap: Boolean(forced), ...refusalsOf(events) } };
 }
 
 // One judge file's lines: a row per judge call. A call with no answer saved (provider failure) has no `raw`.
@@ -64,9 +98,17 @@ export function flag(calls, runs, rule = RULE) {
   // A run voided before its first call says nothing about how many calls a run takes.
   const calling = runs.filter(r => r.calls > 0);
   const callMedian = calling.length >= rule.min_sample ? median(calling.map(r => r.calls)) : null;
+  const descriptions = Object.assign({}, ...runs.map(r => r.refusal_descriptions ?? {}));
+  const said = key => (descriptions[key] ? `${key}: ${descriptions[key]}` : key);
   for (const r of runs) {
     if (r.forced_at_call_cap) flags.push({ check: 'forced_at_call_cap', ...r, why: `${r.calls} of ${r.call_cap} calls, proposal forced` });
     if (callMedian && r.calls > rule.ratio * callMedian) flags.push({ check: 'calls_above_median', ...r, why: `${r.calls} calls, median run ${callMedian}` });
+    for (const refusal of r.refused_twice ?? []) flags.push({ check: 'refused_twice_in_a_row', ...r, why: said(refusal) });
+  }
+  const seen = new Map();
+  for (const r of runs) for (const refusal of new Set(r.refusals ?? [])) seen.set(refusal, [...(seen.get(refusal) ?? []), r.run_id]);
+  for (const [refusal, ids] of seen) {
+    if (ids.length >= rule.repeat_runs) flags.push({ check: 'repeated_refusal', refusal, runs: ids, why: `${said(refusal)} in ${ids.length} of ${runs.length} run logs` });
   }
   return flags;
 }
@@ -122,6 +164,7 @@ export function readCalls(dirs, caps = CAPS) {
 export function renderReport({ calls, runs, files, skipped }, flags, caps = CAPS) {
   const components = [...new Set(calls.map(c => c.component))].sort();
   const count = check => flags.filter(f => f.check === check).length;
+  const subject = f => (f.refusal ? 'tool' : `${f.component ?? 'run'} ${f.run_id}${f.send != null ? ` send ${f.send}` : ''}`);
   return [
     `Files read ${files.read} of ${files.found} (${files.other.length} not call records)`,
     ...skipped.map(s => `skipped ${s.path}${s.line ? `:${s.line}` : ''}: ${s.why}`),
@@ -130,8 +173,7 @@ export function renderReport({ calls, runs, files, skipped }, flags, caps = CAPS
       const rows = calls.filter(c => c.component === k && c.answered), cut = rows.filter(c => c.finish === 'length').length;
       return `  ${k}: ${rows.length} answered, ${cut} cut off, cap ${capOf(k, caps) ?? 'from request'}, median reasoning ${median(rows.map(r => r.reasoning)) ?? '-'}`;
     }),
-    `Flags: cut_off ${count('cut_off')}, near_cap ${count('near_cap')}, above_median ${count('above_median')}, `
-      + `forced_at_call_cap ${count('forced_at_call_cap')}, calls_above_median ${count('calls_above_median')}, no_answer ${count('no_answer')}`,
-    ...flags.filter(f => f.check !== 'no_answer').map(f => `${f.check} ${f.component ?? 'run'} ${f.run_id}${f.send != null ? ` send ${f.send}` : ''}: ${f.why}`),
+    `Flags: ${CHECKS.map(check => `${check} ${count(check)}`).join(', ')}`,
+    ...flags.filter(f => f.check !== 'no_answer').map(f => `${f.check} ${subject(f)}: ${f.why}`),
   ].join('\n');
 }

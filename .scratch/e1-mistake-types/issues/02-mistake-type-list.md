@@ -10,6 +10,7 @@ GLOSSARY.md gains "mistake type".
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A test parses the list and fails when an entry's check is not one the report runs, or a place cites no run id, PR or commit.
+- [x] A test parses the list and fails when an entry's check is not one the report runs, or a place cites no run id, PR or commit.
+- [x] The report runs every check the list names: `repeated_refusal` and `refused_twice_in_a_row` added to e1/calls.mjs for the second and third types.
