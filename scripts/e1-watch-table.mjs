@@ -25,7 +25,7 @@ const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 // cardinality is graded as the grader grades it, a harness_error fail, and its recorded world is not replayed. A log
 // with no readable events (a broken hash chain, or an empty file a writer left) throws, unless `onUnreadable` is given:
 // then it is told the file and the reason and the log is left out, so one torn file does not hide the rest.
-export async function gradedLogs(folder, { keys = JSON.parse(readFileSync(keysPath, 'utf8')), rows = loadDaily(), onUnreadable = null } = {}) {
+export async function gradedLogs(folder, { keys = JSON.parse(readFileSync(keysPath, 'utf8')), rows = loadDaily(), onUnreadable = null, only = null } = {}) {
   const worlds = new Map(), out = [];
   const worldOf = c => {
     if (!worlds.has(c.id)) {
@@ -36,6 +36,7 @@ export async function gradedLogs(folder, { keys = JSON.parse(readFileSync(keysPa
     return worlds.get(c.id);
   };
   for (const file of logFiles(folder)) {
+    if (only !== null && file !== only) continue;
     const chain = verifyChain(readFileSync(join(folder, file), 'utf8'));
     const unreadable = !chain.ok ? `invalid_log: breaks its hash chain at seq ${chain.error.seq}: ${chain.error.reason}`
       : chain.events.length === 0 ? 'invalid_log: the file holds no events' : null;

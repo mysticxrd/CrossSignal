@@ -1,0 +1,44 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { sha256 } from './run-log.mjs';
+
+// One atomic insert per submission. The revision on the form identifies retries, even after a restart.
+export const binding = ({ run_id, head }, revision) => sha256(JSON.stringify([run_id, head, revision]));
+
+export function openNotes(file) {
+  mkdirSync(dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec(`PRAGMA synchronous = FULL;
+    CREATE TABLE IF NOT EXISTS notes_v1 (
+      run_id TEXT, head TEXT, revision INTEGER, data TEXT NOT NULL, saved_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY(run_id, head, revision)) STRICT`);
+  const select = db.prepare('SELECT data FROM notes_v1 WHERE run_id=? AND head=? ORDER BY revision');
+  const insert = db.prepare('INSERT INTO notes_v1(run_id,head,revision,data) VALUES(?,?,?,?)');
+  const history = s => select.all(s.run_id, s.head).map(row => JSON.parse(row.data));
+  function save(source, proposed, form) {
+    const rows = history(source), revision = Number(form.get('revision'));
+    if (form.get('revision') !== String(revision) || !Number.isSafeInteger(revision) || revision < 0 || revision > rows.length
+        || form.get('binding') !== binding(source, revision)) throw Error('Stale form');
+    const first = proposed && revision === 0;
+    const row = { stage: first ? 'first' : 'trace' };
+    const field = name => (form.get(name) ?? '').trim();
+    if (proposed) {
+      row.decision = field('decision');
+      row.impression = field('impression');
+      if (!['yes', 'no'].includes(row.decision) || !row.impression) throw Error('Incomplete decision');
+    } else if (form.has('decision') || form.has('impression')) throw Error('No proposal');
+    if (!first) {
+      row.observation = field('observation');
+      row.problem = field('problem');
+      row.impact = field('impact');
+      if (!row.observation) throw Error('Missing observation');
+    }
+    const data = JSON.stringify(row);
+    if (revision < rows.length) {
+      if (JSON.stringify(rows[revision]) !== data) throw Error('Conflicting revision');
+    } else if (JSON.stringify(rows.at(-1)) !== data) insert.run(source.run_id, source.head, revision, data);
+    return first;
+  }
+  return { history, save, close: () => db.close() };
+}
