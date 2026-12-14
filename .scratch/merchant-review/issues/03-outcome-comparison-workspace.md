@@ -2,7 +2,7 @@
 
 **What to build:** Once the batch is reviewed, let the owner compare the original judgment with what happened.
 
-**Blocked by:** 02
+**Blocked by:** 02e and complete independent batch review
 
 **Status:** ready-for-agent
 
