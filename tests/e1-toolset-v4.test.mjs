@@ -37,7 +37,8 @@ test('version 4 is version 3 with one line changed, the summary\'s, and one adde
   assert.deepEqual(changed.map(l => l.slice(0, 10)), ['- summary:']);
   assert.deepEqual(added.map(l => l.slice(0, 10)), ['- summary:', '- claims: ']);
   assert.equal(after.length, before.length + 1);
-  assert.ok(added[0].includes('write each figure as a claim\'s placeholder, such as {c1}, never as the number'));
+  // Ticket 45D: code writes the whole statement, so the placeholder stands for it, not for a bare number.
+  assert.ok(added[0].includes('write each statement of a figure as a claim\'s placeholder, such as {c1}, standing for the whole statement'));
   assert.ok(added[1].includes('a claim code cannot work out is shown as uncertain, with why, and the proposal stands'));
   assert.equal(PROMPTS.v4, AGENT_PROMPT);
 });

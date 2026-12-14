@@ -67,25 +67,25 @@ export function phraseOf(r, claim) {
   const step = percentOf(Math.abs(r.current - r.baseline), r.baseline, r.precision);
   const size = Number(step) === 0 ? `less than ${fixed(1, r.precision)}` : step;
   const moved = r.current === r.baseline ? 'held level' : `${r.current < r.baseline ? 'fell' : 'rose'} ${size}%`;
-  return `${what} ${moved}, to ${amount(r.measure, r.current, 2)} from ${amount(r.measure, r.baseline, 2)} in the same hours a week earlier`;
+  return `${what} ${moved} ${when(r.bounds)}, to ${amount(r.measure, r.current, 2)} from ${amount(r.measure, r.baseline, 2)} in the same hours a week earlier`;
 }
 
 // The figures the model typed in one text: numbers and percents, each with where it sits. A store reference's digits
-// (order:123, #670) name a record, not a measure, and so are not figures.
+// (order:123, #670) name a record, not a measure, and so are not figures. figuresIn reads "2,000," with the comma that
+// ends the clause, so the comma is cut: the mark goes on the figure, never after the comma on the next words.
 const typed = (text, where) => figuresIn(text, where)
   .filter(f => ['number', 'percent'].includes(f.kind) && !/(?:\b(?:order|issue|deploy):|#)$/.test(text.slice(0, f.at)))
-  .map(f => ({ where, at: f.at, text: f.text }));
+  .map(f => ({ where, at: f.at, text: f.text.replace(/,+$/, '') }));
 
 // The proposal as code writes it, from the one propose took (after any shortening) and its claims resolved in order.
 // Returns { proposal, rendering }: `proposal` is propose's arguments with each text rendered; `rendering` keeps the
 // version, the model's texts, each claim's phrase, the placeholders no claim names, the claims no text uses, and every
 // figure the model typed, which is marked unchecked in the text.
 export function renderProposal(args, resolved) {
-  const byId = new Map();
-  args.claims.forEach((claim, i) => {
-    const r = resolved[i];
-    if (!byId.has(claim.id)) byId.set(claim.id, r?.ok ? phraseOf(r, claim) : UNCERTAIN);
-  });
+  // An id's phrase is its claim that resolved, else uncertain. The resolver resolves at most one claim an id, the
+  // first well-formed one, so a malformed claim before it never hides it.
+  const byId = new Map(args.claims.map(c => [c.id, UNCERTAIN]));
+  args.claims.forEach((claim, i) => { if (resolved[i]?.ok && byId.get(claim.id) === UNCERTAIN) byId.set(claim.id, phraseOf(resolved[i], claim)); });
   const used = new Set(), unknown = new Set(), unbacked = [];
   const render = (text, where) => {
     if (text === null) return null;
