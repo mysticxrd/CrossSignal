@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { batchRunId } from '../e1/batch.mjs';
+import { turnHistory } from '../e1/discovery-history.mjs';
 import { historicalRequests } from '../e1/discovery-requests.mjs';
 import { closeNotRun, createRunLog, sha256 } from '../e1/run-log.mjs';
 
@@ -17,7 +18,7 @@ const delta = [
   { role: 'user', content: 'Only propose now' },
 ];
 
-function fixture(t, { v1 = false, promptV1 = v1, next = delta, change = () => {} } = {}) {
+function fixture(t, { v1 = false, promptV1 = v1, next = delta, change = () => {}, record } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'e1-requests-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const batch = v1 ? 'dev-1' : 'dev-2', system = data(promptV1 ? 'prompt-v1.json' : 'prompt-v3.json');
@@ -45,11 +46,14 @@ function fixture(t, { v1 = false, promptV1 = v1, next = delta, change = () => {}
   change({ header, pin, intents });
   writeFileSync(join(folder, 'batch.json'), JSON.stringify(pin));
   const path = join(folder, 'attempt.jsonl'), log = createRunLog(path, header);
-  log.append('send_intent', intents[0]);
-  log.append('send_outcome', { intent: 1, response: { reasoning_content: 'private reasoning' } });
-  log.append('send_intent', intents[1]);
+  if (record) record(log, intents, second);
+  else {
+    log.append('send_intent', intents[0]);
+    log.append('send_outcome', { intent: 1, response: { reasoning_content: 'private reasoning' } });
+    log.append('send_intent', intents[1]);
+  }
   closeNotRun(log, 'crashed');
-  return { source: { path, run_id, head: log.head }, first, second };
+  return { source: { path, run_id: header.run_id, head: log.head }, first, second };
 }
 
 for (const v1 of [true, false]) test('rebuilds complete pre-mask bytes for ' + (v1 ? 'v1' : 'v3'), t => {
@@ -107,4 +111,133 @@ test('unknown versions and missing inputs stay unavailable, changed or torn atte
     assert.deepEqual(historicalRequests({ ...source, ...edit }), { status: 'verification_failed' });
   appendFileSync(source.path, '{');
   assert.deepEqual(historicalRequests(source), { status: 'verification_failed' });
+});
+
+const result = '{"email":"alex@example.org","status":"paid"}';
+const reply = (log, intent) => log.append('send_outcome', { intent, response: {
+  choices: [{ message: { content: null, reasoning_content: 'private reasoning' } }],
+} });
+function call(log, id, text, ran = true) {
+  const { seq } = log.append('call_intent', { turn: 1, call_id: id, tool: 'fetch_all_payments' });
+  log.append('call_outcome', { intent: seq, result: text, result_sha256: sha256(text), ran, shown: true });
+}
+
+function investigation(log, [first, second], end = 'reply') {
+  log.append('send_intent', { ...first, turn: 1, send: 1 });
+  log.append('send_attempt', { intent: 1, attempt: 1, http_status: 503, error: 'provider_http_failure' });
+  log.append('send_attempt', { intent: 1, attempt: 2, http_status: 200 });
+  reply(log, 1);
+  call(log, 't1', result);
+  if (end === 'before_send') return;
+  const { seq } = log.append('send_intent', { ...second, turn: 2, send: 2, forced_by: 'calls' });
+  if (end === 'reply') reply(log, seq);
+}
+
+const messages = [{ ...delta[0] }, { ...delta[1], content: result }, delta[2]];
+test('delivery uses exact unmasked message bytes and ID, never the shown flag alone', t => {
+  for (const [edit, end, expected] of [
+    [{}, 'reply', 'included'], [{}, 'missing', 'included'], [{}, 'before_send', 'no_later_request'],
+    [{ tool_call_id: 'different' }, 'reply', 'unmatched'],
+    [{ content: result.replace('alex', 'anna') }, 'reply', 'unmatched'], // Identical masked text.
+  ]) {
+    const next = structuredClone(messages);
+    Object.assign(next[1], edit);
+    const { source } = fixture(t, { next, record: (log, intents) => investigation(log, intents, end) });
+    const history = turnHistory(source);
+    const [first, second] = history.attempts[0].invocations;
+    assert.deepEqual(first.attempts.map(a => a.http_status), [503, 200]);
+    assert.equal(first.attempts[0].error, 'provider_http_failure');
+    const [c] = first.calls;
+    assert.equal(c.returned, true);
+    assert.equal(c.added_to_history, true);
+    assert.equal(c.delivery, expected);
+    assert.deepEqual(c.included_in, expected === 'included' ? [second.seq] : []);
+    assert.deepEqual(c.replies, expected === 'included' && end === 'reply' ? [8] : []);
+    if (second) assert.equal(second.forced_by, 'calls');
+    if (end === 'missing') assert.equal(second.reply, null);
+    assert.doesNotMatch(JSON.stringify(history), /private reasoning|example.org|dev-01/);
+  }
+});
+
+test('a verified prefix persists across turns without crediting a reused ID for an old message', t => {
+  const { source } = fixture(t, { next: messages, record(log, intents, second) {
+    investigation(log, intents);
+    const reused = log.append('call_intent', { turn: 2, call_id: 't1', tool: 'fetch_all_payments' });
+    log.append('call_outcome', { intent: reused.seq, result, result_sha256: sha256(result), ran: true, shown: true });
+    const appended = [{ role: 'assistant', content: 'No call' }];
+    const payload = JSON.stringify({ ...second, messages: [...second.messages, ...appended] });
+    log.append('send_intent', { turn: 3, send: 3, forced: true, new_messages: appended,
+      request_sha256: sha256(payload), request_bytes: Buffer.byteLength(payload) });
+  } });
+  const [first, second, third] = turnHistory(source).attempts[0].invocations;
+  assert.deepEqual(first.calls[0].included_in, [second.seq, third.seq]);
+  assert.deepEqual(first.calls[0].replies, [second.reply]);
+  assert.equal(second.calls[0].delivery, 'unmatched');
+});
+
+test('restart joins only the pinned predecessor and never carries evidence across attempts', t => {
+  const prior = fixture(t, { record: (log, intents) => investigation(log, intents, 'before_send') }).source;
+  const { source } = fixture(t, { next: messages, record: investigation, change: ({ header }) => {
+    header.attempt = 2;
+    header.run_id += '-a2';
+    header.restart_of = { run_id: prior.run_id, head: prior.head };
+  } });
+  const [a, b] = turnHistory(source, prior).attempts;
+  assert.deepEqual([a.head, b.head], [prior.head, source.head]);
+  assert.equal(a.invocations[0].calls[0].delivery, 'no_later_request');
+  assert.equal(b.invocations[0].calls[0].delivery, 'included');
+  assert.equal(turnHistory(source).status, 'verification_failed');
+  appendFileSync(prior.path, '{');
+  assert.deepEqual(turnHistory(source, prior), { status: 'verification_failed' });
+});
+
+test('one message cannot deliver two identical results, and a changed request withholds history', t => {
+  function record(log, [first, second]) {
+    log.append('send_intent', { ...first, turn: 1 });
+    reply(log, 1);
+    call(log, 't1', result);
+    call(log, 't1', result);
+    log.append('send_intent', { ...second, turn: 2 });
+  }
+  const { source } = fixture(t, { next: messages, record });
+  assert.deepEqual(turnHistory(source).attempts[0].invocations[0].calls.map(c => c.delivery), ['included', 'unmatched']);
+  const bad = fixture(t, { record, change: ({ intents }) => intents[1].request_bytes++ });
+  assert.deepEqual(turnHistory(bad.source), { status: 'verification_failed' });
+});
+
+test('recorded-only chronology separates shortening tries, refusals, tool failures and missing outcomes', t => {
+  const { source } = fixture(t, {
+    change: ({ header, pin }) => { header.harness_version = pin.harness_version = 'a'.repeat(64); },
+    record(log) {
+      log.append('send_intent', { turn: 1, send: 1 });
+      reply(log, 1);
+      call(log, 'x', '{"error":{"code":"bad"}}', false);
+      call(log, 'y', '{"error":{"code":"bad"}}');
+      log.append('nudge', { turn: 1, text: 'Try again' });
+      const main = log.append('send_intent', { turn: 2, send: 2 });
+      reply(log, main.seq);
+      const parent = log.append('call_intent', { turn: 2, tool: 'propose', call_id: 'z' });
+      for (const n of [1, 2]) {
+        const s = log.append('send_intent', { purpose: 'shorten_summary', turn: 2, send: n + 2, try: n });
+        reply(log, s.seq);
+      }
+      log.append('call_outcome', { intent: parent.seq, ran: true, shown: true, result, result_sha256: sha256(result) });
+      log.append('proposal_retry', { turn: 2, intent: parent.seq, attempt: 1 });
+      const final = log.append('send_intent', { turn: 3, send: 5 });
+      reply(log, final.seq);
+      const failed = log.append('call_intent', { turn: 3, tool: 'wait' });
+      log.append('call_outcome', { intent: failed.seq, ran: true, shown: false, harness_error: 'internal detail' });
+      log.append('call_intent', { turn: 3, tool: 'propose' });
+    },
+  });
+  const [a, b, short1, short2, last] = turnHistory(source).attempts[0].invocations;
+  assert.deepEqual(a.calls.map(c => c.status), ['refused', 'tool_error']);
+  assert.equal(a.notes[0].type, 'nudge');
+  assert.equal(b.notes[0].call, b.calls[0].seq);
+  assert.equal(b.calls[0].delivery, 'unavailable');
+  assert.deepEqual([short1.try, short2.try], [1, 2]);
+  assert.equal(short1.parent_call, b.calls[0].seq);
+  assert.equal(short2.parent_call, b.calls[0].seq);
+  assert.deepEqual(last.calls.map(c => c.status), ['harness_error', 'missing_outcome']);
+  assert.equal(last.calls[1].added_to_history, null);
 });

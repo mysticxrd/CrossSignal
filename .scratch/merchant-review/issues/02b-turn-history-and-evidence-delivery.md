@@ -4,8 +4,8 @@
 
 **Blocked by:** 02a
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Associate intents, sends, replies or missing replies, calls, errors, refusals, nudges and forced proposals with their attempt.
-- [ ] Match call ID and result text in verified later messages. Distinguish returned, added to history, included, reply recorded and no later request.
-- [ ] Test restarts, incomplete runs and delivery distinctions with synthetic logs.
+- [x] Associate intents, sends, replies or missing replies, calls, errors, refusals, nudges and forced proposals with their attempt.
+- [x] Match call ID and result text in verified later messages. Distinguish returned, added to history, included, reply recorded and no later request.
+- [x] Test restarts, incomplete runs and delivery distinctions with synthetic logs.
