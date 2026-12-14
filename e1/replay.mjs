@@ -11,10 +11,10 @@ import { CODE_KEY } from './code-provider.mjs';
 import { NO_CONTROLS } from './controls.mjs';
 import { finishProposed } from './finish.mjs';
 import { runLoop } from './loop.mjs';
+import { toolsetOf } from './prompt.mjs';
 import { cardinality, createRunLog, sha256, verifyChain, VOID_STATUSES } from './run-log.mjs';
 import { openSimulator } from './simulator.mjs';
 import { ist } from './tools/core.mjs';
-import { TOOLSET } from './tools/index.mjs';
 
 export function readRecording(path) {
   const bytes = readFileSync(path), chain = verifyChain(bytes.toString('utf8'));
@@ -94,7 +94,7 @@ export async function replayRecording({ events, bytes }, { world, key, rebuild, 
       return replyOf(outcome);
     };
     const result = await runLoop({ log, runId: header.run_id, card, key: CODE_KEY, budget, system,
-      trigger: { alert: 'store_revenue_dip', now: ist(key.now) }, toolset: TOOLSET, backend: sim.backend, clock,
+      trigger: { alert: 'store_revenue_dip', now: ist(key.now) }, toolset: toolsetOf(system).toolset, backend: sim.backend, clock,
       stateHash: sim.stateHash, fetchImpl, ms: () => 0, utc: () => '2000-01-01T00:00:00.000Z' });
     if (result.status === 'proposed') {
       const { calls, turns, spent_micros } = result;

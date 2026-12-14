@@ -13,9 +13,10 @@ export const UNITS = Object.freeze({ store_revenue: 'orders', compare_records: '
   late_authorizations: 'payments', webhook_delivery_stats: 'deliveries' });
 // Measures a sum across rows means something for: counts and money. Medians and maxima of minutes never add up.
 const MONEY = new Set(['inr']);
-const SUMMABLE = new Set(['count', 'inr', 'deliveries', 'delivered_first_try', 'delivered_after_retries', 'not_delivered']);
+export const MEASURES = Object.freeze(['count', 'inr', 'deliveries', 'delivered_first_try', 'delivered_after_retries', 'not_delivered']);
+const SUMMABLE = new Set(MEASURES);
 export const OPERATIONS = Object.freeze(['value', 'change', 'share']);
-const PERIODS = ['window', 'week_before'];
+export const PERIODS = Object.freeze(['window', 'week_before']);
 const CLAIM_KEYS = ['id', 'measure', 'unit', 'source', 'filters', 'period', 'operation', 'whole', 'precision'];
 
 const refused = (id, reason) => ({ id: typeof id === 'string' ? id : null, ok: false, reason });

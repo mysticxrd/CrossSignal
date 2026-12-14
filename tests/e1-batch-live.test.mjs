@@ -7,17 +7,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { batchRunId, harnessVersion } from '../e1/batch.mjs';
 import { canonicalJson } from '../e1/canonical.mjs';
 import { codeProvider } from '../e1/code-provider.mjs';
 import { loadPriceCard } from '../e1/price-card.mjs';
-import { AGENT_PROMPT } from '../e1/prompt.mjs';
+import { AGENT_PROMPT, PROMPTS } from '../e1/prompt.mjs';
 import { ledgerAttempt } from '../e1/provider.mjs';
+import { batchResults } from '../e1/results.mjs';
 import { restartId } from '../e1/run.mjs';
 import { ZERO, sha256, verifyChain } from '../e1/run-log.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { LIVE_CARD, batchCommand } from '../scripts/e1-batch.mjs';
 import { checkLog } from '../scripts/e1-replay.mjs';
+import { gradedLogs } from '../scripts/e1-watch-table.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
 import { methods } from '../scripts/verify-e1.mjs';
 
@@ -53,8 +56,9 @@ function stubs(at, { price, chat } = {}) {
     env: { NEBIUS_API_KEY: KEY }, envFile: join(at.root, 'no.env'), fetchImpl, fetchFor } };
 }
 
-const live = (batch, cases, cap, ...more) => ['--live', '--batch', batch, '--cases', cases, '--repeats', '1', '--max-usd', cap, ...more];
-const runIdOf = (batch, caseId) => batchRunId({ batch, caseId, repeat: 1, harness: harnessVersion({ system: AGENT_PROMPT }) });
+// The checklist's turns propose without claims, as prompt version 3's toolset takes them (ticket 45C2).
+const live = (batch, cases, cap, ...more) => ['--live', '--batch', batch, '--prompt', 'v3', '--cases', cases, '--repeats', '1', '--max-usd', cap, ...more];
+const runIdOf = (batch, caseId) => batchRunId({ batch, caseId, repeat: 1, harness: harnessVersion({ system: PROMPTS.v3 }) });
 const rowsOf = path => {
   const db = new DatabaseSync(path);
   try {
@@ -72,7 +76,7 @@ test('a live batch reserves and settles every send in the shared ledger, row for
   assert.equal(sent.catalog, 1);
   assert.ok(sent.chat > 0);
   const events = logsIn(join(at.dir, 'L1')), header = events[0][0];
-  assert.equal(header.harness_version, harnessVersion({ system: AGENT_PROMPT }), 'the run starts from the agent\'s prompt');
+  assert.equal(header.harness_version, harnessVersion({ system: PROMPTS.v3 }), 'the run starts from the agent\'s prompt');
   assert.equal(JSON.parse(readFileSync(join(at.dir, 'L1', 'batch.json'), 'utf8')).card.model, card.model, 'the batch is pinned to the DeepSeek card');
   const { runs: claimed, sends } = rowsOf(at.ledgerPath);
   assert.deepEqual(claimed, [{ id: runIdOf('L1', 'dev-01'), provider: 'nebius' }]);
@@ -246,5 +250,99 @@ test('--live refuses a code policy, and --max-usd without --live', async t => {
   await assert.rejects(batchCommand([...live('L7', 'dev-01', '6'), '--method', 'checklist'], options), /a --live batch runs the model/);
   await assert.rejects(batchCommand(['--batch', 'L7', '--max-usd', '6'], options), /go with --live/);
   await assert.rejects(batchCommand(live('L7', 'dev-01', '0'), options), /needs --max-usd/);
+  // Ticket 45C2: which prompt a batch measures is never a default.
+  await assert.rejects(batchCommand(live('L7', 'dev-01', '6').filter(a => !['--prompt', 'v3'].includes(a)), options), /needs --prompt v4 or v3, not undefined/);
+  await assert.rejects(batchCommand(live('L7', 'dev-01', '6').map(a => (a === 'v3' ? 'v2' : a)), options), /needs --prompt v4 or v3, not v2/);
+  await assert.rejects(batchCommand(['--batch', 'L7', '--prompt', 'v4'], options), /go with --live/);
   assert.equal(existsSync(at.dir), false);
+});
+
+// Ticket 45C2: the checklist's turns with two claims added, as prompt version 4 asks: c1 on the compare_records report
+// its first turn reads, which resolves, and c2 on a window no run reads, which code cannot resolve.
+const withClaims = policy => async function* claims(trigger) {
+  const run = policy(trigger);
+  let read = null, step = await run.next();
+  while (!step.done) {
+    const turn = step.value.map(([name, args]) => {
+      if (name === 'compare_records') read ??= { tool: name, from: args.from, to: args.to };
+      if (name !== 'propose') return [name, args];
+      const claim = (id, source, filters) => ({ id, source, filters, measure: 'count', unit: 'orders', period: 'window', operation: 'value', whole: null, precision: 0 });
+      return [name, { ...args, summary: `{c1}; {c2}. ${args.summary}`, claims: [claim('c1', read, []),
+        claim('c2', { tool: 'store_revenue', from: 946684800, to: 946688400 }, [{ key: 'orders', value: 'paid' }])] }];
+    });
+    step = await run.next(yield turn);
+  }
+  return step.value;
+};
+
+// Rewrites a log with its header's harness version replaced, chained again, and its pin to match, as if the harness
+// had changed since the batch ran; `pin` edits the pin further.
+function rehashed(folder, file, pin = p => p) {
+  const events = verifyChain(readFileSync(join(folder, file), 'utf8')).events;
+  events[0].harness_version = ZERO;
+  let prev = ZERO;
+  writeFileSync(join(folder, file), `${events.map((event, seq) => {
+    const line = canonicalJson({ ...event, seq, prev });
+    prev = sha256(line);
+    return line;
+  }).join('\n')}\n`);
+  const path = join(folder, 'batch.json');
+  writeFileSync(path, JSON.stringify(pin({ ...JSON.parse(readFileSync(path, 'utf8')), harness_version: ZERO })));
+}
+
+test('a prompt version 4 batch pins its prompt and harness, records its claims as resolved, and replays', { timeout: 120_000 }, async t => {
+  const at = place(t), chat = codeProvider(card, withClaims(methods(keys.get('dev-01')).checklist)).fetchImpl;
+  const { options } = stubs(at, { chat });
+  const v4 = (batch, ...more) => live(batch, 'dev-01', '6', ...more).map(a => (a === 'v3' ? 'v4' : a));
+  assert.equal((await batchCommand(v4('L8', '--estimate'), { ...options, env: {}, log: () => {} })).prompt_version, sha256(AGENT_PROMPT));
+  const [run] = await batchCommand(v4('L8'), { ...options, log: () => {} });
+  const folder = join(at.dir, 'L8'), pin = JSON.parse(readFileSync(join(folder, 'batch.json'), 'utf8'));
+  assert.deepEqual([pin.prompt_version, pin.harness_version], [sha256(AGENT_PROMPT), harnessVersion({ system: AGENT_PROMPT })]);
+  assert.notEqual(pin.harness_version, harnessVersion({ system: PROMPTS.v3 }));
+  const file = `${run.run_id}.jsonl`, events = verifyChain(readFileSync(join(folder, file), 'utf8')).events;
+  assert.equal(events[0].harness_version, pin.harness_version);
+  // The model's arguments as it sent them, and the claims as code resolved them: c2 kept with its reason, not refused.
+  const proposal = events.find(e => e.type === 'proposal');
+  assert.deepEqual(proposal.arguments.claims.map(c => c.id), ['c1', 'c2']);
+  assert.match(proposal.arguments.summary, /^\{c1\}; \{c2\}\. /);
+  const [c1, c2] = proposal.claims;
+  assert.deepEqual([c1.id, c1.ok, c1.unit, c1.operation], ['c1', true, 'orders', 'value']);
+  assert.match(c1.source, /^results\[\d+\] compare_records$/);
+  assert.deepEqual(c2, { id: 'c2', ok: false, reason: 'no store_revenue call with from 946684800 and to 946688400 was read in this run' });
+  assert.equal(events.filter(e => e.type === 'proposal_retry').length, 0, 'never refused as a malformed proposal');
+  assert.equal((await checkLog(join(folder, file))).status, 'reproduced');
+  // e1:results and e1:watch run the recorded calls again on the pinned toolset too, so the v4 run is graded.
+  const manifest = { batch: 'L8', runs: [{ run_id: run.run_id, original: { head: verifyChain(readFileSync(join(folder, file), 'utf8')).head } }] };
+  const results = await batchResults(folder, { keys: JSON.parse(readFileSync(keysPath, 'utf8')), rows: loadDaily(), manifest });
+  assert.deepEqual(results.runs.map(r => r.run_id), [run.run_id]);
+  assert.deepEqual((await gradedLogs(folder)).map(l => l.excluded), [null]);
+  // Once the harness no longer matches, the pin's prompt version still picks version 4 and its toolset, so the
+  // recorded calls run again as they ran. Without it, version 3's toolset refuses the claims.
+  rehashed(folder, file);
+  assert.equal((await checkLog(join(folder, file))).status, 'harness_changed');
+  rehashed(folder, file, p => {
+    const older = { ...p };
+    delete older.prompt_version;
+    return older;
+  });
+  await assert.rejects(checkLog(join(folder, file)), /replay_mismatch: .* call_outcome\.result_sha256/);
+});
+
+test('a prompt version 3 batch pins version 3, runs version 3\'s toolset, and records no claims', { timeout: 120_000 }, async t => {
+  const at = place(t), { options } = stubs(at);
+  const [run] = await batchCommand(live('L9', 'dev-01', '6'), { ...options, log: () => {} });
+  const folder = join(at.dir, 'L9'), pin = JSON.parse(readFileSync(join(folder, 'batch.json'), 'utf8'));
+  const v3 = JSON.parse(readFileSync(new URL('../e1/prompt-v3.json', import.meta.url), 'utf8'));
+  assert.deepEqual([pin.prompt_version, pin.harness_version], [v3.prompt_version, v3.harness_version]);
+  const events = verifyChain(readFileSync(join(folder, `${run.run_id}.jsonl`), 'utf8')).events;
+  assert.equal('claims' in events.find(e => e.type === 'proposal'), false);
+  assert.equal((await checkLog(join(folder, `${run.run_id}.jsonl`))).status, 'reproduced');
+  // A pin written before prompt versions were pinned still matches a start under the same harness: the run is
+  // skipped as closed, and the estimate is not refused.
+  const older = { ...pin };
+  delete older.prompt_version;
+  writeFileSync(join(folder, 'batch.json'), JSON.stringify(older));
+  assert.deepEqual((await batchCommand(live('L9', 'dev-01', '6'), { ...options, log: () => {} })).map(r => r.ran), [false]);
+  assert.equal((await batchCommand(live('L9', 'dev-01', '6', '--estimate'), { ...options, env: {}, log: () => {} })).refused, undefined);
+  assert.equal((await checkLog(join(folder, `${run.run_id}.jsonl`))).status, 'reproduced');
 });

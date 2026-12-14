@@ -132,6 +132,8 @@ function derive({ nums, labels = new Map(), entities = new Set() }) {
 function figuresIn(text, where) {
   const found = [], taken = [];
   const claim = (m, fig) => { if (taken.some(([a, b]) => m.index < b && a < m.index + m[0].length)) return; taken.push([m.index, m.index + m[0].length]); found.push({ ...fig, text: m[0].trim(), where, at: m.index }); };
+  // Ticket 45C2: a claim's placeholder ({c1}, prompt version 4) stands where code writes a figure; it writes none.
+  for (const m of text.matchAll(/\{c[1-9]\d?\}/g)) taken.push([m.index, m.index + m[0].length]);
   // A record id (pay_…, msg_…) holds a digit; a template name (order_confirmed) doesn't.
   for (const m of text.matchAll(/\b[a-z]{2,6}_(?=[A-Za-z]*\d)[A-Za-z0-9]{8,}\b/g)) claim(m, { kind: 'id' });
   for (const m of text.matchAll(/#(\d+)\b/g)) {

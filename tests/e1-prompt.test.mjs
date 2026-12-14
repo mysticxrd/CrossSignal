@@ -5,7 +5,7 @@ import test from 'node:test';
 import { harnessVersion } from '../e1/batch.mjs';
 import { LOOP_CAPS } from '../e1/loop.mjs';
 import { loadPriceCard, reserveMicros } from '../e1/price-card.mjs';
-import { AGENT_PROMPT, AGENT_PROMPTS, CAUSE_LINES, EFFECT_LINES, PROMPT_VERSION, PROPOSE_LIMITS, WAIT_RESERVE, aimFor } from '../e1/prompt.mjs';
+import { AGENT_PROMPT, AGENT_PROMPTS, CAUSE_LINES, EFFECT_LINES, PROMPT_V3, PROMPT_VERSION, PROPOSE_LIMITS, WAIT_RESERVE, aimFor, toolsetOf } from '../e1/prompt.mjs';
 import { e1Request } from '../e1/request.mjs';
 import { sha256 } from '../e1/run-log.mjs';
 import { ist } from '../e1/tools/core.mjs';
@@ -57,7 +57,7 @@ test('the prompt version is its hash and moves the harness version off every cod
 
 test('the first send, prompt and 21 tools and trigger, sits far under the send cap and its reservation under the run cap', () => {
   const card = loadPriceCard('deepseek-v4.1-flash-1017');
-  const tools = TOOLSET.definitions.map(({ name, description, schema }) => ({ type: 'function', function: { name, description, strict: true, parameters: schema } }));
+  const tools = toolsetOf(AGENT_PROMPT).toolset.definitions.map(({ name, description, schema }) => ({ type: 'function', function: { name, description, strict: true, parameters: schema } }));
   assert.equal(tools.length, 21);
   const body = e1Request({ card, system: AGENT_PROMPT, tools, trigger: { alert: 'store_revenue_dip', now: ist(keys[0].key.now) }, history: [] });
   const bytes = Buffer.byteLength(JSON.stringify(body)), micros = reserveMicros(card, bytes, LOOP_CAPS.output_tokens);
@@ -114,15 +114,17 @@ test('the alert paragraph says the alert does not date the change', () => {
   assert.equal(AGENT_PROMPT.split('does not say when the change began').length, 2);
 });
 
-test('a replay finds the prompt its batch pinned: version 1 when its harness matches, the current one otherwise', () => {
+test('a replay finds the prompt its batch pinned: the one whose harness matches, version 3 otherwise', () => {
   const v1 = JSON.parse(readFileSync(new URL('../e1/prompt-v1.json', import.meta.url), 'utf8'));
-  assert.deepEqual(AGENT_PROMPTS, [AGENT_PROMPT, v1.text]);
+  assert.deepEqual(AGENT_PROMPTS, [AGENT_PROMPT, PROMPT_V3, v1.text]);
   assert.notEqual(PROMPT_VERSION, v1.prompt_version);
   assert.equal(sha256(v1.text), v1.prompt_version);
   // The harness version dev-1's batch.json pins. Ticket 38's new kind of action moved the toolset, so version 1 no
   // longer rebuilds it: dev-1's logs replay as harness_changed whatever the prompt, and reproduce at 7a88682.
   assert.notEqual(harnessVersion({ system: v1.text }), v1.harness_version);
-  assert.equal(agentPromptFor(v1.harness_version), AGENT_PROMPT);
+  // Ticket 45C2: version 3 was the current prompt until version 4, so a pin before it still falls back to version 3.
+  assert.equal(agentPromptFor(v1.harness_version), PROMPT_V3);
   assert.equal(agentPromptFor(harnessVersion({ system: AGENT_PROMPT })), AGENT_PROMPT);
-  assert.equal(agentPromptFor('0'.repeat(64)), AGENT_PROMPT);
+  assert.equal(agentPromptFor(harnessVersion({ system: PROMPT_V3 })), PROMPT_V3);
+  assert.equal(agentPromptFor('0'.repeat(64)), PROMPT_V3);
 });
