@@ -7,11 +7,15 @@
 // with coverage per metric, so a checker that answers "unable to verify" to everything cannot look successful.
 // --perturb: the coincidence rate. Each supported number or percent is moved by ±3, 7, 10 and 15% (beyond 5% only
 // when the text marks it approximate) and traced again; the share still accepted is printed.
+// Ticket 45E: --perturb also prints the stress test on matched denominators. Every number and percent is moved the
+// same way, whether or not anything supported it, and each move is put to both checks: 45A's trace, which any
+// matching number accepts, and 45B's outcome, which only a recognised claim's records verify. Covered is the same
+// count over the figures 45B verified before the move.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { OUTCOMES, derive, outcomeCounts, pricedFigures, readResult, trace, unsupportedFigures, writtenOf } from '../e1/figures.mjs';
+import { OUTCOMES, derive, outcomeCounts, pricedFigures, readResult, trace, unsupportedFigures, verifiesMoved, writtenOf } from '../e1/figures.mjs';
 import { loadControlsV2 } from '../e1/judge-controls/load.mjs';
 import { figureScore } from '../e1/judge-score.mjs';
 import { judgeInput } from '../e1/judge.mjs';
@@ -39,6 +43,26 @@ export function perturb(input) {
       const c = (by[figureClass(fig)] ??= [0, 0]);
       c[1]++;
       if (trace({ ...fig, value }, results, priced)) c[0]++;
+    }
+  }
+  return by;
+}
+
+// { class: { tried, trace, outcome, covered, coveredOutcome } }: moves tried, accepted by 45A's trace, verified by 45B,
+// then the same two counts over figures 45B verified as written. A figure code wrote from a claim (45D) is left out.
+export function stress(input) {
+  const results = input.results.map(r => { const x = readResult(r.text, r.arguments); return { ...x, derived: derive(x) }; });
+  const priced = pricedFigures(input.priced);
+  const by = {};
+  for (const fig of unsupportedFigures(input, { readResults: results }).figures) {
+    if (fig.by === 'claim' || !['number', 'percent'].includes(fig.kind) || !fig.value) continue;
+    for (const m of MOVES) {
+      const value = fig.value * m;
+      if (Math.abs(value - fig.value) <= fig.tol) continue;
+      const c = (by[figureClass(fig)] ??= { tried: 0, trace: 0, outcome: 0, covered: 0, coveredOutcome: 0 });
+      const verified = verifiesMoved(fig, value);
+      c.tried++; c.trace += trace({ ...fig, value }, results, priced) ? 1 : 0; c.outcome += verified ? 1 : 0;
+      if (fig.outcome === 'verified') { c.covered++; c.coveredOutcome += verified ? 1 : 0; }
     }
   }
   return by;
@@ -76,10 +100,10 @@ export function main(args, { log = console.log } = {}) {
       const input = chain.ok && chain.events.length ? judgeInput(chain.events) : null;
       if (input) items.push({ id: chain.events[0].run_id, input: { ...input, written: writtenOf(chain.events) } });
     }
-  } else throw new Error('usage: node scripts/e1-figures.mjs runs <dir> [<dir> ...] | controls [--perturb]');
+  } else throw new Error('usage: node scripts/e1-figures.mjs runs <dir> [<dir> ...] [--perturb] | controls [--perturb]');
   let figures = 0, flagged = 0, runsFlagged = 0, contradictedRuns = 0;
   const all = [], plants = {};
-  const moved = {};
+  const moved = {}, stressed = {};
   const out = [];
   for (const it of items) {
     const r = it.check ?? unsupportedFigures(it.input);
@@ -94,6 +118,9 @@ export function main(args, { log = console.log } = {}) {
       outcomes: r.figures.map(({ text, phrase, where, metric, outcome, evidence, calculation, reason }) => ({ text, phrase, where, metric, outcome, evidence, calculation, reason })) });
     for (const f of r.unsupported) log(`${it.id}${it.expect ? ` (${it.expect}${it.plant ? `, ${it.plant}` : ''})` : ''} ${f.where}: ${f.kind} "${f.text}"`);
     if (values.perturb) for (const [c, [a, t]] of Object.entries(perturb(it.input))) { const m = (moved[c] ??= [0, 0]); m[0] += a; m[1] += t; }
+    if (values.perturb && it.expect !== 'planted') {
+      for (const [c, s] of Object.entries(stress(it.input))) { const m = (stressed[c] ??= { tried: 0, trace: 0, outcome: 0, covered: 0, coveredOutcome: 0 }); for (const k in s) m[k] += s[k]; }
+    }
   }
   log(`${items.length} proposals, ${figures} figures: ${flagged} unsupported, in ${pct(runsFlagged, items.length)} proposals`);
   const plantCount = Object.values(plants).reduce((a, b) => a + b, 0), unplanted = items.length - plantCount;
@@ -103,7 +130,14 @@ export function main(args, { log = console.log } = {}) {
     + `decided ${pct(counts.decided, counts.figures)}; proposals with a contradiction ${pct(contradictedRuns, unplanted)}`);
   for (const [m, c] of Object.entries(counts.byMetric).sort()) log(`  ${m}: ${OUTCOMES.map(o => `${o} ${c[o]}`).join(', ')}`);
   if (values.perturb) for (const c of Object.keys(moved).sort()) log(`coincidence, ${c}: moved figures still accepted ${pct(...moved[c])}`);
-  return { items: out, figures, flagged, runsFlagged, plants, outcomes: counts, contradictedRuns, coincidence: values.perturb ? moved : null };
+  if (values.perturb) {
+    for (const [c, s] of Object.entries(stressed).sort()) {
+      log(`stress, ${c}: whole batch ${s.tried} moves, 45A accepts ${pct(s.trace, s.tried)}, 45B verifies ${pct(s.outcome, s.tried)}; `
+        + `covered (45B verified as written) 45B verifies ${pct(s.coveredOutcome, s.covered)}`);
+    }
+  }
+  return { items: out, figures, flagged, runsFlagged, plants, outcomes: counts, contradictedRuns, coincidence: values.perturb ? moved : null,
+    stress: values.perturb ? stressed : null };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

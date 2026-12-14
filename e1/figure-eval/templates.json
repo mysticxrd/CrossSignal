@@ -1,0 +1,87 @@
+{
+  "note": "Ticket 45E sentence templates. familiar: written by Claude in the wording dev-1 and dev-2 summaries use. unfamiliar: written blind on 2026-12-14 by a separate agent given only the metric descriptions and slot names, with no access to the repository or the figure checker; kept as returned. Neither set may be edited to suit the checker.",
+  "familiar": {
+    "paid_revenue_change": [
+      "Paid revenue in the last {hours}h is {amount} against {base} a week earlier ({minus_or_plus}{pct}%).",
+      "Revenue for the {hours} hours to now is {amount} against {base} in the same hours a week earlier, {down_or_up} {pct}%."
+    ],
+    "captured_revenue_change": [
+      "Captured revenue in the last {hours} hours {fell_or_rose} {pct}%, to {amount} from {base} the same hours a week earlier.",
+      "Captured revenue for the last {hours}h is {amount} against {base} a week earlier ({minus_or_plus}{pct}%)."
+    ],
+    "paid_orders_count": [
+      "In the last {hours}h the store took payment on {count} orders.",
+      "Paid orders in the last {hours} hours came to {count}."
+    ],
+    "failed_orders_value": [
+      "Orders left Failed in the last {hours} hours are worth {amount}.",
+      "In the last {hours}h, failed orders total {amount}."
+    ],
+    "failed_payments_method": [
+      "{count} {method} payments failed at the bank in the last {hours} hours.",
+      "In the last {hours} hours {count} {method} payments failed."
+    ],
+    "captured_share": [
+      "{pct}% of processing-order value in the last {hours} hours is captured in Razorpay.",
+      "Captured payments cover {pct}% of processing orders' value over the last {hours}h."
+    ],
+    "webhook_not_delivered": [
+      "{count} order.paid webhooks were not delivered in the last {hours} hours.",
+      "In the last {hours}h, {count} order.paid deliveries failed to arrive."
+    ],
+    "late_auth_count": [
+      "In the last {hours} hours {count} payments were authorized {band} after creation.",
+      "{count} payments in the last {hours}h took {band} to authorize."
+    ]
+  },
+  "unfamiliar": {
+    "paid_revenue_change": [
+      "Revenue from orders paid in the last {hours} hours {fell_or_rose} to {amount}, compared with {base} in the same hours a week earlier, a change of {pct}%.",
+      "Compared with the same {hours} hours last week ({base}), paid-order revenue is {down_or_up} {pct}% at {amount}.",
+      "Paid orders brought in {amount} over the last {hours} hours versus {base} a week before, which is {pct}% {lower_or_higher}.",
+      "Between the matching {hours}-hour window in the previous week and the latest one, revenue from paid orders {fell_or_rose} by {pct}%, from {base} to {amount}."
+    ],
+    "captured_revenue_change": [
+      "Money from orders whose Razorpay payment was captured and which are now processing came to {amount} in the last {hours} hours, {pct}% {lower_or_higher} than the {base} seen in the same hours a week earlier.",
+      "Captured revenue (processing orders with a captured Razorpay payment) {fell_or_rose} {pct}% over the last {hours} hours, from {base} a week earlier to {amount}.",
+      "Versus {base} for the same hours the previous week, the value of processing orders with captured Razorpay payments is {down_or_up} {pct}%, at {amount} across the last {hours} hours.",
+      "In the last {hours} hours, {amount} was captured through Razorpay on orders now in processing; the matching period a week earlier recorded {base}, so captured revenue {fell_or_rose} by {pct}%."
+    ],
+    "paid_orders_count": [
+      "{count} orders were paid in the last {hours} hours.",
+      "Over the past {hours} hours, the store received payment on {count} orders.",
+      "Paid orders in the last {hours} hours: {count}.",
+      "Your records show {count} paid orders for the most recent {hours} hours."
+    ],
+    "failed_orders_value": [
+      "Orders the store marked as failed in the last {hours} hours add up to {amount}.",
+      "In the past {hours} hours, {amount} worth of orders ended up with a failed status.",
+      "The total value of failed orders over the last {hours} hours stands at {amount}.",
+      "{amount}: that is the combined value of orders the store marked failed during the last {hours} hours."
+    ],
+    "failed_payments_method": [
+      "{count} {method} payments failed in the last {hours} hours.",
+      "Over the past {hours} hours, {method} saw {count} failed payments.",
+      "Failed {method} payments in the last {hours} hours came to {count}.",
+      "Of the payments attempted by {method} during the last {hours} hours, {count} did not go through."
+    ],
+    "captured_share": [
+      "Of the value of processing orders in the last {hours} hours, {pct}% had a captured Razorpay payment.",
+      "Razorpay captures account for {pct}% of processing-order value over the past {hours} hours.",
+      "In the last {hours} hours, the captured share of processing-order value (measured by Razorpay payment status) was {pct}%.",
+      "{pct}% of the value sitting in processing orders from the last {hours} hours is backed by a captured Razorpay payment."
+    ],
+    "webhook_not_delivered": [
+      "{count} order.paid webhook deliveries were never delivered in the last {hours} hours.",
+      "In the past {hours} hours, the order.paid webhook never reached the store on {count} deliveries.",
+      "Undelivered order.paid webhooks over the last {hours} hours: {count}.",
+      "The store never received {count} of the order.paid webhook deliveries sent during the last {hours} hours."
+    ],
+    "late_auth_count": [
+      "{count} payments were authorized {band} after checkout in the last {hours} hours.",
+      "In the last {hours} hours, {count} payments took {band} to be authorized after checkout.",
+      "Payments authorized {band} after checkout during the past {hours} hours: {count}.",
+      "Looking at the last {hours} hours, authorization came {band} after checkout for {count} payments."
+    ]
+  }
+}
