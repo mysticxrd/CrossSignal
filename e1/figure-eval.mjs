@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { UNITS } from './claims.mjs';
 import { unsupportedFigures, writtenOf } from './figures.mjs';
-import { renderProposal } from './render.mjs';
+import { renderProposal, UNCHECKED } from './render.mjs';
 import { judgeShortening } from './shorten.mjs';
 import { wilson } from './stats.mjs';
 import { resolveProposalClaims } from './toolset-v4.mjs';
@@ -62,8 +62,8 @@ function factOf(c, family) {
     return { ...fact, pct: Math.abs(fact.current - fact.prior) * 100 / fact.prior, dir: fact.current < fact.prior ? 'fell' : 'rose' };
   }
   if (spec.operation === 'share') {
-    const whole = sum(keep(rows, spec.whole), 'window', spec.measure);
-    return whole === 0 || fact.current === 0 ? null : { ...fact, whole, pct: fact.current * 100 / whole };
+    const total = sum(keep(rows, spec.whole), 'window', spec.measure);
+    return total === 0 || fact.current === 0 ? null : { ...fact, total, pct: fact.current * 100 / total };
   }
   return fact.current === 0 ? null : fact;
 }
@@ -182,9 +182,11 @@ function claimOutcome(claim, results, typed = null) {
   const r = resolved[0];
   if (!typed) return { resolved: r.ok, reason: r.ok ? null : r.reason, r, source: r.ok ? r.source : null, text: proposal.summary };
   const written = writtenOf([{ type: 'proposal', arguments: proposal, claims: resolved, rendering }]);
-  const at = proposal.summary.lastIndexOf(typed);
-  const f = unsupportedFigures({ proposal, priced: {}, results, written }).figures.find(x => x.at >= at && x.at < at + typed.length);
-  return { resolved: r.ok, typedOutcome: f?.outcome ?? 'unable to verify', marked: rendering.unbacked.some(u => typed.includes(u.text)), text: proposal.summary };
+  // The typed text closes the summary, each of its figures followed by a mark: count back from the end to its start.
+  const [first] = rendering.unbacked, at = proposal.summary.length - 1 - typed.length - rendering.unbacked.length * UNCHECKED.length;
+  const f = first && unsupportedFigures({ proposal, priced: {}, results, written }).figures
+    .find(x => x.at >= at && x.text.replace(/,+$/, '') === first.text);
+  return { resolved: r.ok, found: Boolean(f), typedOutcome: f?.outcome ?? 'unable to verify', marked: Boolean(first), text: proposal.summary };
 }
 
 // Whether a resolved claim gives what the rows here give for its reference.
@@ -196,12 +198,17 @@ const agrees = (r, claim, rows) => {
   return r.current === mine && r.whole === sum(keep(rows, Object.fromEntries(claim.whole.map(p => [p.key, p.value]))), 'window', claim.measure);
 };
 
+// Whether a resolved claim gives the fact counted above: its value, its two weeks, or its part and whole.
+const givesFact = (r, f) => r.current === f.current
+  && (f.operation !== 'change' || r.baseline === f.prior) && (f.operation !== 'share' || r.whole === f.total);
+
 export function claimItems(cases, facts, templates) {
   const items = [];
   for (const f of facts) {
     const c = cases.find(x => x.id === f.case), claim = claimOf(f, c), rows = f.rows;
     const ok = claimOutcome(claim, c.results);
-    items.push({ case: f.case, family: f.family, kind: 'correct', group: 'right', resolved: ok.resolved, agrees: ok.resolved && agrees(ok.r, claim, rows),
+    items.push({ case: f.case, family: f.family, kind: 'correct', group: 'right', resolved: ok.resolved,
+      agrees: ok.resolved && agrees(ok.r, claim, rows) && givesFact(ok.r, f),
       wrongSource: ok.resolved && ok.source !== `results[${f.index}] ${f.tool}`, text: ok.text });
     // A broken reference: the right answer is a refusal with its reason.
     const absent = f.tool === 'payment_outcomes' ? { key: 'method', value: 'emi' } : { key: claim.filters[0].key, value: 'refunded' };
@@ -238,7 +245,7 @@ export function claimItems(cases, facts, templates) {
       if (!slots || (slots[slot] === base[slot] && slots.dir === base.dir)) continue;
       const typed = slot === 'pct' ? `${slots.dir === 'fell' ? 'down' : 'up'} ${slots.pct}%` : slot === 'amount' ? slots.amount : `${slots.count} of them`;
       const out = claimOutcome(claim, c.results, typed);
-      items.push({ case: f.case, family: f.family, kind, group: 'typed', resolved: out.resolved, typedOutcome: out.typedOutcome, marked: out.marked });
+      items.push({ case: f.case, family: f.family, kind, group: 'typed', resolved: out.resolved, found: out.found, typedOutcome: out.typedOutcome, marked: out.marked });
     }
     // A shortening that keeps the fact's sentence but writes its figure moved, a number the original did not hold.
     const sentence = templates.familiar[f.family][0];
@@ -360,12 +367,13 @@ export function renderReport({ cases, facts, prose, claims }) {
     '',
     '| Claims | Items | Result |', '|---|---|---|',
     `| right reference | ${group('right').length} | resolved ${share(count(group('right'), i => i.resolved), group('right').length)}; `
-      + `value differs from the rows here ${count(group('right'), i => i.resolved && !i.agrees)}; from another report ${count(group('right'), i => i.wrongSource)} |`,
+      + `value differs from the fact or the rows here ${count(group('right'), i => i.resolved && !i.agrees)}; from another report ${count(group('right'), i => i.wrongSource)} |`,
     ...['invented', 'missing_rows', 'wrong_unit'].map(k => { const g = group('broken').filter(i => i.kind === k);
       return `| broken: ${k.replace('_', ' ')} | ${g.length} | refused with a reason ${share(count(g, i => !i.resolved), g.length)} |`; }),
     ...['stale', 'current_prior', 'count_revenue', 'paid_captured'].map(k => { const g = group('relabelled').filter(i => i.kind === k);
       return `| relabelled: ${k === 'stale' ? 'an older read of the run, its hours written' : k.replace('_', ' ')} | ${g.length} | written under the new reference's words ${share(count(g, i => i.resolved && i.agrees), g.length)} |`; }),
     `| wrong number typed beside the placeholder | ${typed.length} | marked unchecked ${share(count(typed, i => i.marked), typed.length)}; `
+      + `found by the check ${count(typed, i => i.found)} of ${typed.length}, `
       + `verified ${share(count(typed, i => i.typedOutcome === 'verified'), typed.length)} |`,
     `| shortening that adds a number | ${group('shortening').length} | refused ${share(count(group('shortening'), i => i.refused), group('shortening').length)} |`,
     '',

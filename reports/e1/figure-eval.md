@@ -65,7 +65,7 @@ The same facts as v4 claims. A claim holds no number: code reads it from the rep
 
 | Claims | Items | Result |
 |---|---|---|
-| right reference | 55 | resolved 55/55 (100.0%, 93.5–100.0); value differs from the rows here 0; from another report 0 |
+| right reference | 55 | resolved 55/55 (100.0%, 93.5–100.0); value differs from the fact or the rows here 0; from another report 0 |
 | broken: invented | 55 | refused with a reason 55/55 (100.0%, 93.5–100.0) |
 | broken: missing rows | 55 | refused with a reason 55/55 (100.0%, 93.5–100.0) |
 | broken: wrong unit | 55 | refused with a reason 55/55 (100.0%, 93.5–100.0) |
@@ -73,7 +73,7 @@ The same facts as v4 claims. A claim holds no number: code reads it from the rep
 | relabelled: current prior | 31 | written under the new reference's words 31/31 (100.0%, 89.0–100.0) |
 | relabelled: count revenue | 47 | written under the new reference's words 47/47 (100.0%, 92.4–100.0) |
 | relabelled: paid captured | 16 | written under the new reference's words 16/16 (100.0%, 80.6–100.0) |
-| wrong number typed beside the placeholder | 235 | marked unchecked 235/235 (100.0%, 98.4–100.0); verified 0/235 (0.0%, 0.0–1.6) |
+| wrong number typed beside the placeholder | 235 | marked unchecked 235/235 (100.0%, 98.4–100.0); found by the check 235 of 235, verified 0/235 (0.0%, 0.0–1.6) |
 | shortening that adds a number | 55 | refused 55/55 (100.0%, 93.5–100.0) |
 
 ## Why the prose check fails here

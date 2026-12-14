@@ -31,7 +31,7 @@ test('the claim path: right claims resolve to the recount, broken ones are refus
   assert.ok(group('right').length > 0 && group('right').every(i => i.resolved && i.agrees));
   assert.ok(group('broken').every(i => !i.resolved && i.reason));
   assert.ok(group('relabelled').every(i => i.resolved && i.agrees));
-  assert.ok(group('typed').every(i => i.marked && i.typedOutcome !== 'verified'));
+  assert.ok(group('typed').length > 0 && group('typed').every(i => i.found && i.marked && i.typedOutcome !== 'verified'));
   assert.ok(group('shortening').every(i => i.refused));
 });
 
