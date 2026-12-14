@@ -15,9 +15,9 @@ import { finishProposed } from './finish.mjs';
 import { LOOP_CAPS, LOOP_SETTINGS } from './loop.mjs';
 import { Admission, restartId, runCase } from './run.mjs';
 import { VOID_STATUSES, ZERO, closeCrashed, sha256, verifyChain } from './run-log.mjs';
+import { toolsetOf } from './prompt.mjs';
 import { openSimulator } from './simulator.mjs';
 import { ist } from './tools/core.mjs';
-import { TOOLSET, TOOLSET_HASH } from './tools/index.mjs';
 
 export const NAME = /^[\w-]+$/;
 // The preregistered limit on runs in flight (section 9, e1/preregistration.json `batch`).
@@ -46,13 +46,17 @@ export function takeBatchLock(path) {
   };
 }
 
-// The harness version (GLOSSARY): the prompt, the toolset and its sources, and the loop's settings, every one of
-// them (LOOP_SETTINGS: caps, the notes the model reads, the tools that must be alone), with the caps a batch runs
+// The harness version (GLOSSARY): the prompt, the toolset it runs with (e1/prompt.mjs toolsetOf) and its sources,
+// and the loop's settings, every one of them (LOOP_SETTINGS: caps, the notes the model reads, the tools that must be alone), with the caps a batch runs
 // under in place of the defaults; with the default caps the loop part is LOOP_HASH. The policy version sits outside
 // it (it shapes approval and execution, never the run), and so does the model, which the batch pins beside it. The
 // grader is not in it either: regrading a batch never reruns it. `settings` is replaced only by tests.
 export const harnessVersion = ({ system, caps = LOOP_CAPS, settings = LOOP_SETTINGS }) => sha256(canonicalJson({
-  prompt: sha256(system), toolset: TOOLSET_HASH, loop: sha256(canonicalJson({ ...settings, caps })) }));
+  prompt: sha256(system), toolset: toolsetOf(system).hash, loop: sha256(canonicalJson({ ...settings, caps })) }));
+
+// What batch.json holds (`pin`); the batch command's estimate builds the same to tell whether a start would be refused.
+export const batchPin = ({ batch, harness, system, worldVersion, card, cases, repeats }) => ({ batch, harness_version: harness,
+  prompt_version: sha256(system), world_version: worldVersion, card, cases: cases.map(c => c.id), repeats });
 
 // A run's fixed id: readable in front, the hash of everything that makes it this run behind.
 export const batchRunId = ({ batch, caseId, repeat, harness }) => `${caseId}-r${repeat}-${sha256(`${batch}|${caseId}|${repeat}|${harness}`).slice(0, 12)}`;
@@ -69,7 +73,9 @@ export function planBatch({ batch, cases, repeats, harness }) {
 }
 
 // The pin (decision `pin-harness`): the first start writes batch.json; a later one under another harness version,
-// world version, price card, case list or repeat count is refused, so one batch never mixes two. A pin that cannot
+// world version, price card, case list or repeat count is refused, so one batch never mixes two. Ticket 45C2: it
+// names the prompt version too, so a replay finds the prompt and the toolset the batch ran under even once the
+// harness version no longer matches any (scripts/e1-replay.mjs). A pin that cannot
 // be read refuses too. It is written whole in a private file and hard-linked into place, so a kill mid-write never
 // leaves a torn pin that would refuse every later start.
 function pin(folder, want) {
@@ -166,7 +172,7 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
     const plan = planBatch({ batch, cases, repeats, harness });
     const folder = join(dir, batch);
     mkdirSync(folder, { recursive: true });
-    pin(folder, { batch, harness_version: harness, world_version: worldVersions[0], card, cases: cases.map(c => c.id), repeats });
+    pin(folder, batchPin({ batch, harness, system, worldVersion: worldVersions[0], card, cases, repeats }));
     const controlsDir = join(folder, 'controls');
     mkdirSync(controlsDir, { recursive: true });
     // A switch left on from an earlier pause would turn every yes of this start into a no, and close its runs for
@@ -221,7 +227,7 @@ async function runOne({ run, folder, controlsDir, harness, batch, card, system, 
     const id = attempt === 1 ? run.run_id : restartId(run.run_id);
     sim = openSimulator({ world, journal: join(folder, `${id}.sim.jsonl`), clock: clock.now, rebuild, onJournaled });
     sims.push(sim);
-    return { toolset: TOOLSET, clock, backend: sim.backend, stateHash: sim.stateHash, system,
+    return { toolset: toolsetOf(system).toolset, clock, backend: sim.backend, stateHash: sim.stateHash, system,
       trigger: { alert: 'store_revenue_dip', now: ist(key.now) }, fetchImpl: fetchFor({ caseId: run.case.id, repeat: run.repeat, runId: id, attempt }) };
   };
   const header = { world: 'simulated', world_version: key.world_version, case_id: key.case_id, batch, repeat: run.repeat, harness_version: harness };

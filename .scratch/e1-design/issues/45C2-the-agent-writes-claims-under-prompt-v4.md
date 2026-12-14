@@ -6,8 +6,8 @@
 
 **Blocked by:** 45C
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A v3 batch replays unchanged; a v4 batch pins the new harness version.
-- [ ] A claim the resolver rejects is recorded with its reason, never refused as a malformed proposal.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] A v3 batch replays unchanged; a v4 batch pins the new harness version.
+- [x] A claim the resolver rejects is recorded with its reason, never refused as a malformed proposal.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

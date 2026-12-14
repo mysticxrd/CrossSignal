@@ -1,4 +1,6 @@
-// Re-grading follows the recorded calls even when a different harness would have taken a different path.
+// Re-grading follows the recorded calls even when a different harness would have taken a different path. Each call is
+// run again on `toolset`, the one the run's prompt runs with (ticket 45C2: version 4's propose takes claims, which
+// version 3's refuses).
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +14,7 @@ import { openSimulator } from './simulator.mjs';
 import { ist } from './tools/core.mjs';
 import { TOOLSET } from './tools/index.mjs';
 
-export async function checkRecordedWorld(events, world, key) {
+export async function checkRecordedWorld(events, world, key, toolset = TOOLSET) {
   if (events[0].world_version !== world.version.id)
     throw Object.assign(new Error(`unreproducible: world version ${events[0].world_version}`), { code: 'unreproducible' });
   const clock = openCaseClock({ world, now: key.now }), dir = mkdtempSync(join(tmpdir(), 'e1-world-check-'));
@@ -47,7 +49,7 @@ export async function checkRecordedWorld(events, world, key) {
           const intent = events[event.intent];
           let envelope;
           const args = argumentsOf(event, intent);
-          try { envelope = await TOOLSET.call(intent.tool, args, { clock, backend }); }
+          try { envelope = await toolset.call(intent.tool, args, { clock, backend }); }
           catch (error) { check(event, 'harness_error', error.message); }
           if (envelope) {
             let callsLeft;

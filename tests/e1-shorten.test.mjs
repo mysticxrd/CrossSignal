@@ -205,7 +205,7 @@ test('a stub-DeepSeek batch whose proposal is shortened replays reproduced, with
   };
   const catalog = async () => new Response(JSON.stringify({ data: [{ id: card.model, context_length: card.contextTokens,
     pricing: { prompt: '0.0000003', completion: '0.0000012', input_cache_read: '0.000000006' } }] }), { status: 200 });
-  await batchCommand(['--live', '--batch', 'S1', '--cases', 'dev-01', '--repeats', '1', '--max-usd', '6'], { dir: join(root, 'runlogs'),
+  await batchCommand(['--live', '--batch', 'S1', '--prompt', 'v3', '--cases', 'dev-01', '--repeats', '1', '--max-usd', '6'], { dir: join(root, 'runlogs'),
     lockPath: join(root, 'lock.sqlite'), ledgerPath: join(root, 'ledger.sqlite'), ceilingMicros: 25_000_000, log: () => {},
     env: { NEBIUS_API_KEY: KEY }, envFile: join(root, 'no.env'), fetchImpl: catalog, fetchFor });
   assert.equal(shortenings, 1);

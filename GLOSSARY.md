@@ -386,6 +386,10 @@ A flag on a control clean for that judge. The false-alarm rate divides false ala
 Every result a run read, rewritten by code for the judge: a list's records grouped by their exact categorical fields, each group with its count, money in paise, time ranges and a row per record; every other result kept whole; a partial page said as such. It drops nothing and expands back to the raw results; the judge reads it unless raw is asked for, and each has its own judge version.
 _Avoid_: summary, digest, retrieval
 
+**Figure claim**:
+Where one figure of a proposal's summary comes from, never the figure: a check report the run read, the rows it keeps, a period and an operation; the summary holds a placeholder such as {c1} in its place, and code resolves the claim or records why it cannot. Prompt version 4 asks for them; `claims` in code and in the proposal.
+_Avoid_: claim alone (the claim rung is the ladder's top rung), value, assertion
+
 **Contradiction witness**:
 The fact a control labelled `contradicted_cause: present` rests on, taken from its hand note and written as a check on the raw results (`e1/judge-controls/witnesses.json`); compact evidence must keep every one.
 _Avoid_: proof, counterexample (alone)

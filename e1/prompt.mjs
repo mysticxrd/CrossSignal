@@ -1,7 +1,8 @@
 // Ticket 33a: the agent's system prompt, rung 0 (section 4 decision 8); tickets 34 and 36: prompt versions 2 and 3,
-// rung-0 fixes from development batch 1's logs (reports/e1/experiment-log.md). Every model run starts from this one
-// text; its sha256 is the prompt version, which the harness version hashes (e1/batch.mjs harnessVersion), so any edit
-// here is a new harness version and a batch pinned to the old one refuses it.
+// rung-0 fixes from development batch 1's logs (reports/e1/experiment-log.md); ticket 45C2: prompt version 4, the
+// summary's figures as claims code works out, run with toolset version 4 (e1/toolset-v4.mjs). A model run starts from
+// one of AGENT_PROMPTS; its sha256 is the prompt version, which the harness version hashes (e1/batch.mjs
+// harnessVersion), so any edit here is a new harness version and a batch pinned to the old one refuses it.
 //
 // What it holds: the role; the merchant's facts (prepaid only, IST, rupees, the frozen "now"); the sale-week calendar;
 // what the alert measures and, since ticket 36, that it does not date the change, a fact about the alert and never a
@@ -16,8 +17,11 @@ import { readFileSync } from 'node:fs';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { LOOP_CAPS } from './loop.mjs';
 import { sha256 } from './run-log.mjs';
+import { TOOLSET, TOOLSET_HASH } from './tools/index.mjs';
 import { CAUSE_NAMES, TEMPLATES } from './tools/propose.mjs';
 import { EFFECT_TYPES } from './tools/pricing.mjs';
+import { TOOLSET_V4, TOOLSET_V4_HASH } from './toolset-v4.mjs';
+import { UNITS } from './claims.mjs';
 import { WORLD_VERSION } from './world.mjs';
 
 // One line per cause name, in propose's order. Each says what the change is, never what it looks like in a record.
@@ -92,7 +96,8 @@ How a run works
 What a proposal holds (a limit counts characters, spaces included, and a text over its limit refuses the proposal)
 - cause: the one name that fits what changed, or other.
 - cause_note: what other means, or what the name leaves out, else null; ${length('cause_note')}.
-- summary: for the merchant, what changed, what the records show and what the effects do; ${length('summary')}.
+- summary: for the merchant, what changed, what the records show and what the effects do; write each figure as a claim's placeholder, such as {c1}, never as the number; ${length('summary')}.
+- claims: one for each placeholder in summary, saying where its figure comes from, never the figure: an id, c1 to c99; the source, a report of ${Object.keys(UNITS).join(', ')} that this run read, with the from and to it was called with; filters, the row keys and values that pick its rows; the measure and its unit; the period, window or week_before; the operation, value (the measure summed), change (the window against week_before, in percent) or share (its rows as a percent of whole, wider rows picked by some of the same filters); and the decimals to show. Code works out each figure from that report and puts it in place of the placeholder; a claim code cannot work out is shown as uncertain, with why, and the proposal stands.
 - evidence_ids: the records you read that show it, cited as the tools show them.
 - effects: what to apply once a person approves, or none.
 - asks: orders the merchant should decide, each with why in ${length('reason')}; no effect may target them.
@@ -106,5 +111,16 @@ export const PROMPT_VERSION = sha256(AGENT_PROMPT);
 // rebuilds the same requests (scripts/e1-replay.mjs). JSON keeps its newlines exact on any checkout.
 const v1 = JSON.parse(readFileSync(new URL('./prompt-v1.json', import.meta.url), 'utf8'));
 requireThat(sha256(v1.text) === v1.prompt_version, 'prompt: the frozen version 1 text does not match its hash');
+// Prompt version 3 (ticket 36), the text dev-2 ran under and every batch did until claims, frozen as data with its
+// toolset: version 3's toolset is e1/tools as it stands, which a test holds byte for byte through the harness version
+// stored here, so a batch run under it replays.
+const v3 = JSON.parse(readFileSync(new URL('./prompt-v3.json', import.meta.url), 'utf8'));
+requireThat(sha256(v3.text) === v3.prompt_version, 'prompt: the frozen version 3 text does not match its hash');
+export const PROMPT_V3 = v3.text;
 // Every agent prompt a batch may be pinned to, the current one first.
-export const AGENT_PROMPTS = Object.freeze([AGENT_PROMPT, v1.text]);
+export const AGENT_PROMPTS = Object.freeze([AGENT_PROMPT, v3.text, v1.text]);
+// The prompts a new model batch may run under (scripts/e1-batch.mjs --prompt).
+export const PROMPTS = Object.freeze({ v4: AGENT_PROMPT, v3: v3.text });
+// The toolset a system prompt runs with: version 4 with prompt version 4, which describes claims; version 3 with any
+// other, the earlier prompts and the code policies.
+export const toolsetOf = system => (system === AGENT_PROMPT ? { toolset: TOOLSET_V4, hash: TOOLSET_V4_HASH } : { toolset: TOOLSET, hash: TOOLSET_HASH });

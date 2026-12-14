@@ -92,6 +92,8 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
   const allTools = toolset.definitions.map(asNebius);
   const proposeOnly = allTools.filter(t => t.function.name === 'propose');
   const history = [];
+  // Ticket 45C2: every result the model was shown, as the judge reads them (e1/judge.mjs judgeInput), for the claims.
+  const shown = [];
   // `logged`: messages already in the run log. The system prompt is logged by its prompt version, never as text;
   // the trigger record and every later message are logged once, in the send that first carries them.
   let sent = 0, calls = 0, nudges = 0, attempts = 0, turn = 0, forced = false, logged = 1;
@@ -155,8 +157,10 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
         if (outcome.overdue) return end(outcome.overdue);
         if (outcome.proposed) {
           const shortened = outcome.shortening?.accepted ? { summary_shortened: outcome.shortening } : {};
+          // A toolset that takes claims (version 4) gets them resolved here, against the results this run was shown;
+          // a claim code cannot resolve is kept with its reason, and the proposal stands.
           log.append('proposal', { turn, intent: outcome.intent, forced, ...(forced && { forced_by: forcedBy }), arguments: outcome.args,
-            result: outcome.envelope, ...shortened });
+            ...(toolset.claims && { claims: toolset.claims(outcome.args.claims, shown) }), result: outcome.envelope, ...shortened });
           if (spent > caps.run_micros) return end('reservation_bound_broken');
           return { status: 'proposed', calls, turns: turn, forced, forced_by: forcedBy, proposal: outcome.args,
             priced: outcome.envelope.result, ...times(), spent_micros: spent };
@@ -239,7 +243,10 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
     log.append('call_outcome', { intent: intent.seq, counted, ran: byLoop === null, shown: !proposed, result: text,
       result_sha256: sha256(text), clock: clock.now(), ...(stateHash && { state: stateHash() }), ...(shortening && { shortening }),
       latency_ms: Math.round(ms() - began), t_ms: at() });
-    if (!proposed) history.push({ role: 'tool', tool_call_id: call.id, content: text });
+    if (!proposed) {
+      history.push({ role: 'tool', tool_call_id: call.id, content: text });
+      shown.push({ tool: name, arguments: raw, text });
+    }
     return { intent: intent.seq, proposed, args, envelope, shortening, overdue };
   }
 
