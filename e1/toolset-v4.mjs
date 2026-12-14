@@ -85,6 +85,7 @@ export const resolveProposalClaims = (claims, results) => resolveClaims(claims.m
 export const TOOLS_V4 = Object.freeze(TOOLS.map(t => (t.name === 'propose' ? PROPOSE_V4 : t)));
 // `claims` marks a toolset whose proposals carry claims: the loop resolves them against the results it showed.
 export const TOOLSET_V4 = Object.freeze({ ...createToolset(TOOLS_V4), claims: resolveProposalClaims });
-// Version 3's modules and this one's: the resolver is in it, since the claims it records are part of the run log.
-const own = ['e1/toolset-v4.mjs', 'e1/claims.mjs'].map(path => [path, readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')]);
+// Version 3's modules and this one's: the resolver and the renderer (ticket 45D) are in it, since the claims and the
+// rendered proposal they make are part of the run log.
+const own = ['e1/toolset-v4.mjs', 'e1/claims.mjs', 'e1/render.mjs', 'e1/figures.mjs', 'e1/shorten.mjs'].map(path => [path, readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')]);
 export const TOOLSET_V4_HASH = toolsetHash({ tools: TOOLS_V4, notes: NOTES_V4, sources: { ...TOOL_SOURCES, ...Object.fromEntries(own) } });

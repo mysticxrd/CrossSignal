@@ -6,9 +6,9 @@
 
 **Blocked by:** 45C2
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Missing references, unsupported raw numbers and unresolved placeholders never silently become verified.
-- [ ] The worked case renders as a fall of about 44% in captured revenue against the same hours a week earlier.
-- [ ] Numbers introduced by the summary shortener are caught.
-- [ ] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.
+- [x] Missing references, unsupported raw numbers and unresolved placeholders never silently become verified.
+- [x] The worked case renders as a fall of about 44% in captured revenue against the same hours a week earlier.
+- [x] Numbers introduced by the summary shortener are caught.
+- [x] `npm test`, `npm run lint`, `npm run typecheck` and `npm run verify:e1` pass.

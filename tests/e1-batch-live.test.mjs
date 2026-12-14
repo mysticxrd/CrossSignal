@@ -13,6 +13,8 @@ import { canonicalJson } from '../e1/canonical.mjs';
 import { codeProvider } from '../e1/code-provider.mjs';
 import { loadPriceCard } from '../e1/price-card.mjs';
 import { AGENT_PROMPT, PROMPTS } from '../e1/prompt.mjs';
+import { decisionCard } from '../e1/discovery-card.mjs';
+import { RENDER_VERSION, UNCERTAIN } from '../e1/render.mjs';
 import { ledgerAttempt } from '../e1/provider.mjs';
 import { batchResults } from '../e1/results.mjs';
 import { restartId } from '../e1/run.mjs';
@@ -301,10 +303,20 @@ test('a prompt version 4 batch pins its prompt and harness, records its claims a
   assert.notEqual(pin.harness_version, harnessVersion({ system: PROMPTS.v3 }));
   const file = `${run.run_id}.jsonl`, events = verifyChain(readFileSync(join(folder, file), 'utf8')).events;
   assert.equal(events[0].harness_version, pin.harness_version);
-  // The model's arguments as it sent them, and the claims as code resolved them: c2 kept with its reason, not refused.
+  // The claims as code resolved them, c2 kept with its reason, not refused; ticket 45D: the summary as code wrote it,
+  // c1 a phrase and c2 a statement of uncertainty, with the model's own text kept beside it and in the call's intent.
   const proposal = events.find(e => e.type === 'proposal');
   assert.deepEqual(proposal.arguments.claims.map(c => c.id), ['c1', 'c2']);
-  assert.match(proposal.arguments.summary, /^\{c1\}; \{c2\}\. /);
+  const sent = JSON.parse(events[proposal.intent].arguments).summary;
+  assert.match(sent, /^\{c1\}; \{c2\}\. /);
+  assert.equal(proposal.rendering.texts.summary, sent);
+  assert.equal(proposal.rendering.version, RENDER_VERSION);
+  assert.match(proposal.arguments.summary, new RegExp(`^Orders came to \\d+ between .* IST; ${UNCERTAIN}\\. `));
+  // Pricing and approval bind to the rendered proposal.
+  assert.equal(events.find(e => e.type === 'priced_proposal').proposal_hash, sha256(canonicalJson(proposal.arguments)));
+  const path = join(folder, file);
+  const display = decisionCard({ path, run_id: run.run_id, head: verifyChain(readFileSync(path, 'utf8')).head });
+  assert.ok(display?.agent.summary.startsWith('Orders came to '));
   const [c1, c2] = proposal.claims;
   assert.deepEqual([c1.id, c1.ok, c1.unit, c1.operation], ['c1', true, 'orders', 'value']);
   assert.match(c1.source, /^results\[\d+\] compare_records$/);
