@@ -451,6 +451,12 @@ function writtenSpans(text, written = []) {
   return spans;
 }
 
+// Ticket 45E: each figure's recognised claim, kept off the figure so its fields stay 45B's, for the moved-value test.
+const BASES = new WeakMap();
+// Whether 45B still verifies `fig` (a figure unsupportedFigures returned) with its value moved to `value`: the same
+// recognised claim, read again. A figure with no recognised claim is never verified, moved or not.
+export const verifiesMoved = (fig, value) => outcomeOf({ ...fig, value }, BASES.get(fig) ?? null, []).outcome === 'verified';
+
 // The figures of one judge input, each traced: { figures: [{ text, where, kind, by, outcome, ... }], unsupported: [...] }.
 // `by` and `unsupported` are 45A's, unchanged; `outcome` and its fields are 45B's.
 export function unsupportedFigures(input, { readResults = input.results.map(r => readResult(r.text, r.arguments)) } = {}) {
@@ -477,7 +483,9 @@ export function unsupportedFigures(input, { readResults = input.results.map(r =>
     const claim = basis(f, text, facts);
     if (claim?.candidates) f.basis = claim.candidates.map(c => c.v);
     f.by = trace(f, results, pricedValues);
-    return { ...f, phrase: phraseAt(text, f.at), ...outcomeOf(f, claim, results) };
+    const out = { ...f, phrase: phraseAt(text, f.at), ...outcomeOf(f, claim, results) };
+    BASES.set(out, claim);
+    return out;
   }); });
   return { figures, unsupported: figures.filter(f => !f.by) };
 }
