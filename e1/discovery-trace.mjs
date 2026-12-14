@@ -1,0 +1,173 @@
+// The trace explorer renders only what turnHistory already verified and masked.
+// The reader builds it only after the review stage allows the trace, so withholding happens on the server.
+// Steps are selected by fragment links: moving through the trace never reloads the page or drops a draft.
+import { escapeHtml as h } from './view-html.mjs';
+
+const CALL = { ran: 'Ran', tool_error: 'Tool error', refused: 'Refused', harness_error: 'Harness error',
+  missing_outcome: 'No outcome recorded' };
+const DELIVERY = {
+  included: 'Included in a later verified request',
+  unmatched: 'Not found in the next verified request',
+  no_later_request: 'Added to history · no later request was sent',
+  unavailable: 'Added to history · this harness’s requests cannot be verified',
+};
+const NOTE = { nudge: 'Nudge', proposal_retry: 'Proposal retry', proposal: 'Proposal recorded' };
+const REQUESTS = { verified: 'Rebuilt and matched to the logged hash and size',
+  unavailable: 'Not reconstructable for this harness' };
+
+export const traceCss = `
+.explorer{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2fr) minmax(260px,1fr);gap:16px;align-items:start;
+  width:min(1360px,calc(100vw - 32px));margin:24px calc(50% - min(680px,50vw - 16px))}
+.pane{min-width:0}.timeline,.notes{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+.timeline{display:block;font-size:inherit;border:1px solid var(--rule);border-radius:13px;padding:14px}
+.timeline ol{list-style:none;margin:0;padding:0}.timeline ol ol{padding-left:14px;border-left:1px solid var(--rule);margin:2px 0 6px 6px}
+.timeline li+li{margin-top:2px}.timeline .attempt{display:block;font-size:13px;font-weight:700;margin:10px 0 4px}
+.timeline a{display:block;padding:4px 8px;border-radius:6px;color:inherit;text-decoration:none;font-size:14px}
+.timeline a:hover{background:#edf6f4}.timeline a[aria-current]{background:#dcefeb;font-weight:650}
+.timeline small,.step .eyebrow{display:block}
+@supports selector(:has(*)){.detail .step{display:none}
+  .detail .step:target,.detail:not(:has(.step:target)) .step:first-child{display:block}}
+.facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;padding:10px 0}
+.facts dd{font-size:15px;font-weight:500;letter-spacing:0;white-space:pre-line}
+.tabs{display:none;gap:4px;margin:16px 0 0}.tabbed .tabs{display:flex;grid-column:1/-1}
+.tabs button{background:none;color:var(--ink);border:1px solid var(--rule)}.tabs [aria-selected=true]{background:var(--accent);color:#fff}
+.tabbed{grid-template-columns:1fr}.tabbed>.pane:not(.active){display:none}.tabbed .pane{position:static;max-height:none}`;
+
+// Progressive: without script the panes stack. Narrow screens get an ARIA tab list.
+export const traceScript = `const explorer = document.querySelector(".explorer");
+if (explorer) {
+  const tabs = [...explorer.querySelectorAll("[role=tab]")];
+  const panes = tabs.map(t => document.getElementById(t.getAttribute("aria-controls")));
+  const links = [...explorer.querySelectorAll(".timeline a")];
+  const show = (i, focus) => tabs.forEach((t, j) => {
+    t.setAttribute("aria-selected", String(i === j));
+    t.tabIndex = i === j ? 0 : -1;
+    panes[j].classList.toggle("active", i === j);
+    if (i === j && focus) t.focus();
+  });
+  const narrow = matchMedia("(max-width: 960px)");
+  const layout = () => {
+    explorer.classList.toggle("tabbed", narrow.matches);
+    panes.forEach((p, j) => {
+      if (narrow.matches) { p.setAttribute("role", "tabpanel"); p.setAttribute("aria-labelledby", tabs[j].id); }
+      else { p.removeAttribute("role"); p.removeAttribute("aria-labelledby"); }
+    });
+  };
+  const keys = (list, i, e, act, [back, on]) => {
+    const k = { [on]: i + 1, [back]: i - 1, Home: 0, End: list.length - 1 }[e.key];
+    if (k === undefined) return;
+    e.preventDefault();
+    act((k + list.length) % list.length);
+  };
+  // Open the pane that holds the fragment: a step after a link or Back, the saved notes after the first save.
+  const follow = () => {
+    const at = links.find(a => a.hash === location.hash) ?? links[0];
+    links.forEach(a => a === at ? a.setAttribute("aria-current", "step") : a.removeAttribute("aria-current"));
+    const target = location.hash && document.getElementById(location.hash.slice(1));
+    show(Math.max(0, panes.findIndex(p => target && p.contains(target))));
+  };
+  tabs.forEach((t, i) => {
+    t.onclick = () => show(i);
+    t.onkeydown = e => keys(tabs, i, e, k => show(k, true), ["ArrowLeft", "ArrowRight"]);
+  });
+  links.forEach((a, i) => {
+    a.onclick = () => show(1); // Reselecting the current step fires no hashchange.
+    a.onkeydown = e => keys(links, i, e, k => links[k].focus(), ["ArrowUp", "ArrowDown"]);
+  });
+  narrow.addEventListener("change", layout);
+  addEventListener("hashchange", follow);
+  layout();
+  follow();
+}`;
+
+function pretty(text) {
+  try {
+    const parsed = JSON.parse(text);
+    if (JSON.stringify(parsed) === text) return JSON.stringify(parsed, null, 2);
+  } catch { /* A malformed call is evidence too. */ }
+  return text;
+}
+
+const facts = rows => `<dl class="facts">${rows.filter(([, v]) => v != null && v !== '')
+  .map(([k, v]) => `<dt>${k}</dt><dd>${h(v)}</dd>`).join('')}</dl>`;
+const step = (id, eyebrow, title, body) =>
+  `<div class="step" id="${id}" tabindex="-1"><p class="eyebrow">${h(eyebrow)}</p><h2>${h(title)}</h2>${body}</div>`;
+const link = (id, label, note) => `<a href="#${id}">${h(label)}${note ? `<small>${h(note)}</small>` : ''}</a>`;
+
+function invocationTitle(i) {
+  if (i.purpose === 'shorten_summary') return `Summary shortening · try ${i.try}`;
+  return i.forced ? 'Forced proposal request' : 'Model request';
+}
+
+function tries(i) {
+  if (!i.attempts.length) return 'No send recorded';
+  return i.attempts.map(a => `Try ${a.attempt} · ${a.http_status == null ? 'no HTTP status' : 'HTTP ' + a.http_status}`
+    + (a.error == null ? '' : ' · ' + (typeof a.error === 'string' ? a.error : JSON.stringify(a.error)))).join('\n');
+}
+
+function delivery(c) {
+  if (!c.added_to_history) return c.returned ? 'Returned · not added to history' : 'Nothing returned';
+  return DELIVERY[c.delivery] ?? 'Unknown';
+}
+
+function callStep(a, at, c) {
+  const result = c.result ?? c.harness_error;
+  return step(at(c.seq), `Attempt ${a.attempt} · tool call`, `${c.tool} · ${CALL[c.status] ?? c.status}`,
+    facts([['Delivery', delivery(c)], ['Replies after inclusion', c.delivery === 'included' ? c.replies.length : null]])
+    + '<p class="note">Delivery shows what a request carried. It cannot show what the model understood.</p>'
+    + `<h3>Arguments</h3><pre>${h(pretty(c.arguments))}</pre>`
+    + `<h3>${c.harness_error == null ? 'Result' : 'Error'}</h3><pre>${h(result == null ? 'No result recorded' : pretty(result))}</pre>`);
+}
+
+function noteStep(a, at, n) {
+  const title = NOTE[n.type] + (n.type === 'proposal_retry' ? ` · try ${n.attempt}` : '');
+  return step(at(n.seq), `Attempt ${a.attempt} · harness`, title,
+    n.text ? `<p class="words">${h(n.text)}</p>` : '<p class="note">Recorded from the propose call in this turn.</p>');
+}
+
+export function traceExplorer(history, notes) {
+  const tabs = ['Trace', 'Detail', 'Notes'].map((name, i) => `<button type="button" role="tab" id="tab-${i}"
+    aria-controls="${['pane-timeline', 'pane-detail', 'pane-notes'][i]}" aria-selected="${!i}">${name}</button>`).join('');
+  let timeline, detail;
+  if (history.status !== 'recorded') {
+    timeline = '<p class="note">No trace to browse.</p>';
+    detail = `<section class="warn" role="alert"><h2>Trace unavailable</h2>
+      <p>The saved attempts could not be verified and put in order. Check the original log.</p></section>`;
+  } else {
+    const items = [], steps = [];
+    for (const a of history.attempts) {
+      const at = seq => `a${a.attempt}-e${seq}`;
+      const ended = a.ended === 'priced_proposal' ? 'ended with a priced proposal'
+        : `ended ${(a.ended ?? 'without a closing record').replaceAll('_', ' ')}`;
+      // A shortener is its own request, but it runs inside the propose call that started it. Nest it there, in log order.
+      const shorteners = new Map();
+      for (const i of a.invocations) if (i.purpose === 'shorten_summary')
+        shorteners.set(i.parent_call, [...shorteners.get(i.parent_call) ?? [], i]);
+      const requestStep = (i, nested) => step(at(i.seq), `Attempt ${a.attempt} · turn ${i.turn}`, invocationTitle(i), facts([
+        ['Tries', tries(i)], ['Reply', i.reply === null ? 'No reply recorded' : 'Recorded'],
+        ['Forced by', i.forced ? i.forced_by ?? 'unknown' : null], ['Request', REQUESTS[a.requests] ?? 'Unknown'],
+      ]) + (nested.length ? `<h3>Steps in this turn</h3><ol>${nested.map(n => `<li>${n.html}</li>`).join('')}</ol>` : ''));
+      const requestNote = i => `Turn ${i.turn}` + (i.attempts.length > 1 ? ` · ${i.attempts.length} tries` : '')
+        + (i.reply === null ? ' · no reply' : '');
+      const turns = a.invocations.filter(i => i.purpose !== 'shorten_summary').map(i => {
+        const nested = [...i.calls.map(c => ({ seq: c.seq, html: link(at(c.seq), c.tool, CALL[c.status] ?? c.status),
+          step: () => callStep(a, at, c) })), ...i.notes.map(n => ({ seq: n.seq, html: link(at(n.seq), NOTE[n.type]),
+          step: () => noteStep(a, at, n) })),
+          ...i.calls.flatMap(c => shorteners.get(c.seq) ?? []).map(sh => ({ seq: sh.seq,
+            html: link(at(sh.seq), invocationTitle(sh), requestNote(sh)), step: () => requestStep(sh, []) })),
+        ].sort((x, y) => x.seq - y.seq);
+        steps.push(requestStep(i, nested), ...nested.map(n => n.step()));
+        return `<li>${link(at(i.seq), invocationTitle(i), requestNote(i))}${nested.length
+          ? `<ol>${nested.map(n => `<li>${n.html}</li>`).join('')}</ol>` : ''}</li>`;
+      });
+      items.push(`<li><span class="attempt">Attempt ${a.attempt}${a.attempt > 1 ? ' · restart' : ''} · ${h(ended)}</span>
+        <ol>${turns.join('') || '<li class="note">No model requests recorded.</li>'}</ol></li>`);
+    }
+    timeline = `<ol>${items.join('')}</ol>`;
+    detail = steps.join('') || '<p>No steps recorded.</p>';
+  }
+  return `<div class="explorer"><div class="tabs" role="tablist" aria-label="Trace panes">${tabs}</div>
+    <nav class="pane timeline" id="pane-timeline" aria-label="Trace steps"><h2>Trace</h2>${timeline}</nav>
+    <div class="pane detail" id="pane-detail" aria-label="Selected step">${detail}</div>
+    <aside class="pane notes" id="pane-notes" aria-label="Notes">${notes}</aside></div><script src="/trace.js"></script>`;
+}

@@ -4,8 +4,8 @@
 
 **Blocked by:** 02b
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Withhold trace payloads on the server until the first impression is saved. Keep direct observation for runs without a proposal.
-- [ ] Provide keyboard navigation, three panes and narrow-screen tabs. Keep annotation space visible while inspecting details.
-- [ ] Test direct URLs and response payloads, redaction, restart navigation and the outcome boundary with fictional records.
+- [x] Withhold trace payloads on the server until the first impression is saved. Keep direct observation for runs without a proposal.
+- [x] Provide keyboard navigation, three panes and narrow-screen tabs. Keep annotation space visible while inspecting details.
+- [x] Test direct URLs and response payloads, redaction, restart navigation and the outcome boundary with fictional records.

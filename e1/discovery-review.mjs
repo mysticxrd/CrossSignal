@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { gradedLogs } from '../scripts/e1-watch-table.mjs';
 import { canonicalJson } from './canonical.mjs';
-import { decisionCard, maskedFields } from './discovery-card.mjs';
+import { decisionCard } from './discovery-card.mjs';
+import { turnHistory } from './discovery-history.mjs';
 import { discoveryHtml } from './discovery-html.mjs';
 import { binding } from './discovery-notes.mjs';
+import { traceCss, traceExplorer, traceScript } from './discovery-trace.mjs';
 import { discoveryQueue } from './discovery.mjs';
 import { inr, ist } from './notices.mjs';
 import { sha256, verifyChain } from './run-log.mjs';
@@ -20,7 +22,7 @@ button{background:var(--accent);color:white;border:none;font-weight:650;cursor:p
 summary{cursor:pointer;padding:8px 0}details+details{border-top:1px solid var(--rule)}
 pre{white-space:pre-wrap;max-height:360px;overflow:auto;font-size:13px}
 .saved{background:#e7f5ef}.links{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
-[role=alert]{color:#96341a;font-weight:600}button:disabled{opacity:.6}`;
+[role=alert]{color:#96341a;font-weight:600}button:disabled{opacity:.6}${traceCss}`;
 
 // Keep the form mounted on failures, including when the reader has stopped.
 export const saveScript = `const form = document.querySelector("form");
@@ -76,34 +78,6 @@ function read(source) {
   return log.events;
 }
 
-function pretty(text) {
-  try {
-    const parsed = JSON.parse(text);
-    if (JSON.stringify(parsed) === text) return JSON.stringify(parsed, null, 2);
-  } catch { /* A malformed call is evidence too. */ }
-  return text;
-}
-
-function trace(log, title) {
-  const price = log.find(e => e.type === 'priced_proposal');
-  const events = price ? log.slice(0, price.seq) : log;
-  const outcomes = new Map(events.filter(e => e.type === 'call_outcome').map(e => [e.intent, e]));
-  const calls = events.filter(e => e.type === 'call_intent').map(e => {
-    const out = outcomes.get(e.seq);
-    if (out?.result != null && sha256(out.result) !== out.result_sha256) throw Error('Changed result');
-    return { tool: e.tool, args: e.arguments, result: out?.result ?? out?.harness_error ?? 'No result recorded',
-      status: !out ? 'No outcome' : out.harness_error ? 'Tool failed' : !out.ran ? 'Not run' : out.shown ? 'Shown to agent' : 'Not shown to agent' };
-  });
-  const safe = maskedFields(calls, events);
-  if (!safe) throw Error('Unsafe trace');
-  const end = price ? '' :
-    `<p class="note">Run ended · ${h(events.at(-1).status.replaceAll('_', ' '))}</p>`;
-  return `<section><h2>${title}</h2>${end}${safe.map((c, i) => `<details>
-    <summary>${i + 1}. ${h(c.tool)} · ${h(c.status)}</summary>
-    <h3>Arguments</h3><pre>${h(pretty(c.args))}</pre><h3>Result</h3><pre>${h(pretty(c.result))}</pre></details>`).join('')
-      || '<p>No tool calls recorded.</p>'}</section>`;
-}
-
 const entry = row => [['Safe to decide', row.decision], ['Assessment', row.impression], ['Observation', row.observation],
   ['First problem', row.problem], ['Impact', row.impact]].filter(([, value]) => value)
   .map(([label, value]) => `<p class="words"><strong>${label}</strong> · ${h(value)}</p>`).join('');
@@ -149,6 +123,7 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
   const resume = () => '/' + Math.max(1, keys.findIndex(key => !done(key)) + 1);
   return async (req, send) => {
     if (req.url === '/save.js' && req.method === 'GET') return send(200, saveScript, 'text/javascript');
+    if (req.url === '/trace.js' && req.method === 'GET') return send(200, traceScript, 'text/javascript');
     if (!keys.length) return send(409, 'No reviewable logs. Check the batch.');
     if (req.url === '/' && req.method === 'GET') return send(303, '', 'text/html', resume());
     const match = /^\/(compare\/)?([1-9]\d*)$/.exec(req.url);
@@ -176,9 +151,6 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
     const events = read(source), card = proposed ? decisionCard(source) : null;
     if (proposed && !card) throw Error('Invalid proposal');
     const rows = notes.history(source);
-    const previousTrace = previous.has(key) && (!proposed || rows.length) ? trace(read(previous.get(key)), 'Earlier attempt') : '';
-    const show = !proposed || rows.length;
-    const tools = show ? trace(events, 'Tool history') : '';
     if (form) {
       const first = notes.save(source, proposed, form);
       return send(200, first ? `/${n}#trace` : resume(), 'text/plain');
@@ -195,6 +167,9 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
       : compare ? 'Compare your decision with the outcome' : undefined;
     return send(200, discoveryHtml(q, n, card, { total: keys.length, css, title, links, saved: !!rows.length, prefix: compare ? '/compare/' : '/',
       label: `${compare ? 'Comparison' : 'Independent review'} · ${finished} of ${q.planned} complete`,
-      body: prior + previousTrace + tools + (compare ? await comparison(folder, source, events) : formFor(n, source, proposed, rows)) }));
+      body: proposed && !rows.length ? formFor(n, source, proposed, rows)
+        // Build no trace payload until the first impression is saved. A run without a proposal has nothing to judge first.
+        : traceExplorer(turnHistory(source, previous.get(key)), prior + (compare ? '' : formFor(n, source, proposed, rows)))
+          + (compare ? await comparison(folder, source, events) : '') }));
   };
 }

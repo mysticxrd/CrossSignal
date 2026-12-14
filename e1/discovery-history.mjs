@@ -38,6 +38,7 @@ function toolCall(intent, outcome) {
     : !outcome.ran ? 'refused' : error ? 'tool_error' : 'ran';
   return {
     seq: intent.seq, tool: intent.tool, outcome: outcome?.seq ?? null, status, ran: outcome?.ran ?? null,
+    arguments: intent.arguments, result: returned ? outcome.result : null, harness_error: outcome?.harness_error ?? null,
     returned, added_to_history: outcome?.shown ?? null,
     delivery: null, included_in: [], replies: [],
   };
@@ -111,7 +112,9 @@ function attempt(source, events) {
   deliveries(events, invocations, verified);
   const safe = maskedFields(invocations, prefix);
   if (!safe) throw Error('Unsafe history');
-  return { head: source.head, attempt: events[0].attempt, requests: reconstruction.status, invocations: safe };
+  // The trace stops at the priced proposal. Anything later belongs to the outcome stage.
+  const ended = boundary ? 'priced_proposal' : events.at(-1).status ?? null;
+  return { head: source.head, attempt: events[0].attempt, requests: reconstruction.status, ended, invocations: safe };
 }
 
 export function turnHistory(source, previous) {
