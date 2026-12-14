@@ -387,7 +387,7 @@ Every result a run read, rewritten by code for the judge: a list's records group
 _Avoid_: summary, digest, retrieval
 
 **Figure claim**:
-Where one figure of a proposal's summary comes from, never the figure: a check report the run read, the rows it keeps, a period and an operation; the summary holds a placeholder such as {c1} in its place, and code resolves the claim or records why it cannot. Prompt version 4 asks for them; `claims` in code and in the proposal.
+Where one figure of a proposal's summary comes from, never the figure: a check report the run read, the rows it keeps, a period and an operation; the summary holds a placeholder such as {c1} in its place, and code resolves the claim or records why it cannot, then writes the figure as a whole phrase in the placeholder's place, or a plain statement of uncertainty when it could not resolve it. The rendered proposal is the official one; the model's own text is kept beside it (`rendering`). Prompt version 4 asks for them; `claims` in code and in the proposal.
 _Avoid_: claim alone (the claim rung is the ladder's top rung), value, assertion
 
 **Contradiction witness**:

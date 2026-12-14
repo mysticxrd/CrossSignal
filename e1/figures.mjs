@@ -432,6 +432,25 @@ export function outcomeCounts(figures) {
   return { ...all, figures: figures.length, decided: all.verified + all.contradicted, byMetric };
 }
 
+// Ticket 45D: the phrases code wrote in a v4 run's proposal, each with the claim it resolved, or undefined for a run
+// without them. Kept beside the judge's input, not in it: e1/judge.mjs's source is part of the judge version.
+export function writtenOf(events) {
+  const event = events.find(e => e.type === 'proposal');
+  return event?.rendering?.phrases.map(p => ({ ...p, claim: event.claims.find(c => c.id === p.id && c.ok) ?? null }));
+}
+
+// Where a text holds a phrase code wrote from a resolved claim (input `written`, from writtenOf): its
+// figures are the claim's, read from the claim's source, so the claim decides them, not the phrase's wording.
+function writtenSpans(text, written = []) {
+  const spans = [];
+  for (const w of written.filter(x => x.claim)) {
+    for (const phrase of new Set([w.text, w.text[0].toUpperCase() + w.text.slice(1)])) {
+      for (let at = text.indexOf(phrase); at >= 0; at = text.indexOf(phrase, at + 1)) spans.push({ from: at, to: at + phrase.length, w });
+    }
+  }
+  return spans;
+}
+
 // The figures of one judge input, each traced: { figures: [{ text, where, kind, by, outcome, ... }], unsupported: [...] }.
 // `by` and `unsupported` are 45A's, unchanged; `outcome` and its fields are 45B's.
 export function unsupportedFigures(input, { readResults = input.results.map(r => readResult(r.text, r.arguments)) } = {}) {
@@ -441,7 +460,12 @@ export function unsupportedFigures(input, { readResults = input.results.map(r =>
     ...(input.proposal.side_findings ?? []).map((s, i) => [`side_findings[${i}]`, s.summary ?? ''])];
   const facts = evidence(input, results);
   const recheck = Number.isSafeInteger(input.proposal.recheck_at) ? ist(input.proposal.recheck_at * 1000) : null;
-  const figures = texts.flatMap(([where, text]) => figuresIn(text, where).map(f => {
+  const figures = texts.flatMap(([where, text]) => { const spans = writtenSpans(text, input.written); return figuresIn(text, where).map(f => {
+    const span = spans.find(s => f.at >= s.from && f.at < s.to);
+    if (span) {
+      return { ...f, by: 'claim', phrase: span.w.text, metric: `claim ${span.w.id}`, outcome: 'verified', evidence: [span.w.claim.source],
+        calculation: span.w.claim.calculation, reason: 'code wrote it from the claim' };
+    }
     // A scheduled check is a statement about the proposal, not the store's past.
     if (recheck && ['time', 'date'].includes(f.kind) && /\b(?:look again|re-?check)\s+(?:at|on)\s+(?:\d\d?:\d\d (?:IST )?on )?$/i.test(text.slice(0, f.at))) {
       const matches = (!f.time || f.time === recheck.time) && (!f.date || f.date === recheck.date)
@@ -454,7 +478,7 @@ export function unsupportedFigures(input, { readResults = input.results.map(r =>
     if (claim?.candidates) f.basis = claim.candidates.map(c => c.v);
     f.by = trace(f, results, pricedValues);
     return { ...f, phrase: phraseAt(text, f.at), ...outcomeOf(f, claim, results) };
-  }));
+  }); });
   return { figures, unsupported: figures.filter(f => !f.by) };
 }
 

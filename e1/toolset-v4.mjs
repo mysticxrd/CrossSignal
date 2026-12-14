@@ -23,7 +23,7 @@ export const MAX_CLAIMS = 10;
 const CLAIM_IDS = Array.from({ length: MAX_CLAIMS }, (_, i) => `c${i + 1}`);
 // Strict mode takes enums, so a claim's names come from fixed lists; whether its rows, period and sum exist is the
 // resolver's to say.
-const CLAIMS = { type: 'array', maxItems: MAX_CLAIMS, description: `Up to ${MAX_CLAIMS}: one for each placeholder in summary, saying where its figure comes from. No claim holds a number; code works it out.`,
+const CLAIMS = { type: 'array', maxItems: MAX_CLAIMS, description: `Up to ${MAX_CLAIMS}: one for each placeholder in summary, saying where its figure comes from. No claim holds a number; code works it out and writes the whole statement.`,
   items: object({
     id: { type: 'string', enum: CLAIM_IDS, description: `c1 to c${MAX_CLAIMS}; summary holds it as {c1}.` },
     source: { ...object({ tool: { type: 'string', enum: Object.keys(UNITS) }, from: WINDOW.from, to: WINDOW.to }),
@@ -65,7 +65,7 @@ function refusalOf(problems) {
 const v3 = TOOLS.find(t => t.name === 'propose');
 export const PROPOSE_V4 = defineTool({
   name: 'propose',
-  description: `${v3.description} Write each figure in summary as a placeholder such as {c1}, and give a claim for it in claims; code works out the figure from the report the claim names.`,
+  description: `${v3.description} Write each statement of a figure in summary as a placeholder such as {c1}, standing for the whole statement, and give a claim for it in claims; code works out the figure from the report the claim names and writes the statement: the measure, its hours, and its amount, share or change with its direction.`,
   authored: true,
   schema: object({ ...v3.schema.properties, claims: CLAIMS }),
   // Version 3's rules and handler, then the placeholders: a proposal breaking both is refused once for all of them.
@@ -85,6 +85,7 @@ export const resolveProposalClaims = (claims, results) => resolveClaims(claims.m
 export const TOOLS_V4 = Object.freeze(TOOLS.map(t => (t.name === 'propose' ? PROPOSE_V4 : t)));
 // `claims` marks a toolset whose proposals carry claims: the loop resolves them against the results it showed.
 export const TOOLSET_V4 = Object.freeze({ ...createToolset(TOOLS_V4), claims: resolveProposalClaims });
-// Version 3's modules and this one's: the resolver is in it, since the claims it records are part of the run log.
-const own = ['e1/toolset-v4.mjs', 'e1/claims.mjs'].map(path => [path, readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')]);
+// Version 3's modules and this one's: the resolver and the renderer (ticket 45D) are in it, since the claims and the
+// rendered proposal they make are part of the run log.
+const own = ['e1/toolset-v4.mjs', 'e1/claims.mjs', 'e1/render.mjs', 'e1/figures.mjs', 'e1/shorten.mjs'].map(path => [path, readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')]);
 export const TOOLSET_V4_HASH = toolsetHash({ tools: TOOLS_V4, notes: NOTES_V4, sources: { ...TOOL_SOURCES, ...Object.fromEntries(own) } });

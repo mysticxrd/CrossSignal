@@ -17,6 +17,7 @@ import { canonicalJson } from './canonical.mjs';
 import { reserveMicros } from './price-card.mjs';
 import { sendE1 } from './provider.mjs';
 import { e1Request } from './request.mjs';
+import { renderProposal } from './render.mjs';
 import { VOID_STATUSES, closeNotRun, sha256 } from './run-log.mjs';
 import { SHORTEN, SHORTEN_PROMPT, chars, judgeShortening, shortenRequest, summaryOnly } from './shorten.mjs';
 import { ist } from './tools/core.mjs';
@@ -158,11 +159,14 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
         if (outcome.proposed) {
           const shortened = outcome.shortening?.accepted ? { summary_shortened: outcome.shortening } : {};
           // A toolset that takes claims (version 4) gets them resolved here, against the results this run was shown;
-          // a claim code cannot resolve is kept with its reason, and the proposal stands.
-          log.append('proposal', { turn, intent: outcome.intent, forced, ...(forced && { forced_by: forcedBy }), arguments: outcome.args,
-            ...(toolset.claims && { claims: toolset.claims(outcome.args.claims, shown) }), result: outcome.envelope, ...shortened });
+          // a claim code cannot resolve is kept with its reason, and the proposal stands. Ticket 45D: code then writes
+          // each figure (e1/render.mjs), and the rendered proposal is the one logged, priced and approved.
+          const claims = toolset.claims ? toolset.claims(outcome.args.claims, shown) : null;
+          const made = claims && renderProposal(outcome.args, claims), official = made ? made.proposal : outcome.args;
+          log.append('proposal', { turn, intent: outcome.intent, forced, ...(forced && { forced_by: forcedBy }), arguments: official,
+            ...(made && { claims, rendering: made.rendering }), result: outcome.envelope, ...shortened });
           if (spent > caps.run_micros) return end('reservation_bound_broken');
-          return { status: 'proposed', calls, turns: turn, forced, forced_by: forcedBy, proposal: outcome.args,
+          return { status: 'proposed', calls, turns: turn, forced, forced_by: forcedBy, proposal: official,
             priced: outcome.envelope.result, ...times(), spent_micros: spent };
         }
         // One proposal attempt a turn, however many propose calls it holds. A propose refused for not being alone

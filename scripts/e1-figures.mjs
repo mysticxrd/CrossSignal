@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { OUTCOMES, derive, outcomeCounts, pricedFigures, readResult, trace, unsupportedFigures } from '../e1/figures.mjs';
+import { OUTCOMES, derive, outcomeCounts, pricedFigures, readResult, trace, unsupportedFigures, writtenOf } from '../e1/figures.mjs';
 import { loadControlsV2 } from '../e1/judge-controls/load.mjs';
 import { figureScore } from '../e1/judge-score.mjs';
 import { judgeInput } from '../e1/judge.mjs';
@@ -31,7 +31,8 @@ export function perturb(input) {
   const priced = pricedFigures(input.priced);
   const by = {};
   for (const fig of unsupportedFigures(input, { readResults: results }).figures) {
-    if (!fig.by || !['number', 'percent'].includes(fig.kind) || !fig.value) continue;
+    // A figure code wrote from a claim (ticket 45D) was never traced by its wording, so it measures no coincidence.
+    if (!fig.by || fig.by === 'claim' || !['number', 'percent'].includes(fig.kind) || !fig.value) continue;
     for (const m of MOVES) {
       const value = fig.value * m;
       if (Math.abs(value - fig.value) <= fig.tol) continue; // inside what the writing allows: not a wrong figure
@@ -73,7 +74,7 @@ export function main(args, { log = console.log } = {}) {
     for (const dir of dirs.map(d => resolve(d))) for (const f of logFiles(dir)) {
       const chain = verifyChain(readFileSync(join(dir, f), 'utf8'));
       const input = chain.ok && chain.events.length ? judgeInput(chain.events) : null;
-      if (input) items.push({ id: chain.events[0].run_id, input });
+      if (input) items.push({ id: chain.events[0].run_id, input: { ...input, written: writtenOf(chain.events) } });
     }
   } else throw new Error('usage: node scripts/e1-figures.mjs runs <dir> [<dir> ...] | controls [--perturb]');
   let figures = 0, flagged = 0, runsFlagged = 0, contradictedRuns = 0;

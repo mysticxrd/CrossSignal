@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { canonicalJson } from './canonical.mjs';
 import { knownValues, leaks, maskString } from './export.mjs';
 import { POLICY_VERSION, policyFlags } from './policy.mjs';
+import { renderProposal } from './render.mjs';
+import { resolveProposalClaims } from './toolset-v4.mjs';
 import { cardinality, sha256, verifyChain } from './run-log.mjs';
 import { chars, judgeShortening, SHORTEN, shortenMessage } from './shorten.mjs';
 import { ist as triggerTime } from './tools/core.mjs';
@@ -18,9 +20,20 @@ const ref = new RegExp(REF);
 // The loop keeps the original call intact. Only the first accepted shortener reply can replace its summary.
 function matchesCall(events, intent, outcome, proposal) {
   const args = JSON.parse(intent.arguments);
+  // Length limits apply to the accepted model text. Rebuild any later expansion from the same evidence.
+  const matches = accepted => {
+    if (proposeProblems(accepted, intent.clock).length) return false;
+    if (proposal.rendering === undefined) return hash(accepted) === hash(proposal.arguments);
+    const shown = events.slice(0, intent.seq).filter(e => e.type === 'call_outcome' && e.shown)
+      .map(e => ({ tool: events[e.intent].tool, arguments: events[e.intent].arguments, text: e.result }));
+    const claims = resolveProposalClaims(accepted.claims, shown);
+    const made = renderProposal(accepted, claims);
+    return hash(claims) === hash(proposal.claims) && hash(made.rendering) === hash(proposal.rendering)
+      && hash(made.proposal) === hash(proposal.arguments);
+  };
   const sends = events.slice(intent.seq + 1, outcome.seq).filter(e => e.type === 'send_intent');
   if (!sends.length) return outcome.shortening === undefined && proposal.summary_shortened === undefined
-    && hash(args) === hash(proposal.arguments);
+    && matches(args);
 
   const original = args.summary;
   if (typeof original !== 'string' || chars(original) <= SHORTEN.limit) return false;
@@ -36,7 +49,7 @@ function matchesCall(events, intent, outcome, proposal) {
     dropped: last.dropped, tries: sends.length, sends: sends.map(s => s.seq) };
   return last.accepted && canonicalJson(outcome.shortening) === canonicalJson(record)
     && canonicalJson(proposal.summary_shortened) === canonicalJson(record)
-    && hash({ ...args, summary: last.text }) === hash(proposal.arguments);
+    && matches({ ...args, summary: last.text });
 }
 
 function reconstruct({ path, run_id, head }) {
@@ -72,7 +85,7 @@ function reconstruct({ path, run_id, head }) {
         && (e.deploy_id === null || integer(e.deploy_id)) && (e.template === null || TEMPLATES.includes(e.template)))
       || kindOfAction(p.effects.map(e => e.type)) !== priced.kind_of_action
       || new Set(p.effects.flatMap(e => e.order_ids)).size !== priced.orders
-      || (p.recheck_at !== null && !timestamp(p.recheck_at)) || proposeProblems(p, priced.now).length) return null;
+      || (p.recheck_at !== null && !timestamp(p.recheck_at))) return null;
   const policy = policyFlags(priced);
   if (canonicalJson(policy.flags) !== canonicalJson(priced.flags)
       || canonicalJson(policy.escalations) !== canonicalJson(priced.escalations)) return null;
