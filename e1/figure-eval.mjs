@@ -129,9 +129,13 @@ function proseOutcome(text, span, results, tool) {
   return { outcome: f.outcome, metric: f.metric, reason: f.reason, wrongSource };
 }
 
-const withDays = (text, spans) => {
+// The window's unit rewritten in days, with every slot after it moved by the change in length; null when no unit follows.
+const withDays = ({ text, spans }) => {
   const end = spans.hours[1], unit = text.slice(end).match(/^(\s*-?)(hours?|h)\b/);
-  return unit ? text.slice(0, end) + unit[1] + (unit[2].startsWith('hour') ? unit[2].replace('hour', 'day') : ' days') + text.slice(end + unit[0].length) : null;
+  if (!unit) return null;
+  const days = unit[1] + (unit[2].startsWith('hour') ? unit[2].replace('hour', 'day') : ' days'), shift = days.length - unit[0].length;
+  return { text: text.slice(0, end) + days + text.slice(end + unit[0].length),
+    spans: Object.fromEntries(Object.entries(spans).map(([k, [a, b]]) => [k, a >= end ? [a + shift, b + shift] : [a, b]])) };
 };
 
 export function proseItems(cases, facts, templates) {
@@ -144,11 +148,12 @@ export function proseItems(cases, facts, templates) {
         const other = SWAP[f.family] && facts.find(x => x.case === f.case && x.family === SWAP[f.family]);
         if (other) variants.push(['paid_captured', { ...base, amount: money(other.current), base: money(other.prior), pct: pct1(other.pct), dir: other.dir }]);
         for (const [kind, slots] of variants) {
-          if (!slots || (kind !== 'correct' && kind !== 'hours_days' && kind !== 'wrong_sign' && fill(template, slots).text === fill(template, base).text)) continue;
-          let { text, spans } = fill(template, slots);
-          if (slots.days) { text = withDays(text, spans); if (!text) continue; }
+          if (!slots || (kind !== 'correct' && kind !== 'hours_days' && fill(template, slots).text === fill(template, base).text)) continue;
+          const filled = slots.days ? withDays(fill(template, slots)) : fill(template, slots);
+          if (!filled) continue;
+          const { text, spans } = filled;
           const span = spans[changed(f, slots, base)];
-          items.push({ case: f.case, family: f.family, wording, template: t, kind, right: kind === 'correct', text,
+          items.push({ case: f.case, family: f.family, wording, template: t, sentence: template, kind, right: kind === 'correct', text,
             ...proseOutcome(text, span, c.results, f.tool) });
           // The same right sentence where the evidence is missing: the report never read, or only an older window read.
           if (kind === 'correct') {
@@ -175,7 +180,7 @@ function claimOutcome(claim, results, typed = null) {
   const resolved = resolveProposalClaims([claim], results), summary = typed ? `{c1} (${typed})` : '{c1}.';
   const { proposal, rendering } = renderProposal({ summary, cause_note: null, side_findings: [], claims: [claim] }, resolved);
   const r = resolved[0];
-  if (!typed) return { resolved: r.ok, reason: r.ok ? null : r.reason, r, text: proposal.summary };
+  if (!typed) return { resolved: r.ok, reason: r.ok ? null : r.reason, r, source: r.ok ? r.source : null, text: proposal.summary };
   const written = writtenOf([{ type: 'proposal', arguments: proposal, claims: resolved, rendering }]);
   const at = proposal.summary.lastIndexOf(typed);
   const f = unsupportedFigures({ proposal, priced: {}, results, written }).figures.find(x => x.at >= at && x.at < at + typed.length);
@@ -191,16 +196,16 @@ const agrees = (r, claim, rows) => {
   return r.current === mine && r.whole === sum(keep(rows, Object.fromEntries(claim.whole.map(p => [p.key, p.value]))), 'window', claim.measure);
 };
 
-export function claimItems(cases, facts) {
+export function claimItems(cases, facts, templates) {
   const items = [];
   for (const f of facts) {
     const c = cases.find(x => x.id === f.case), claim = claimOf(f, c), rows = f.rows;
     const ok = claimOutcome(claim, c.results);
-    items.push({ case: f.case, family: f.family, kind: 'correct', group: 'right', resolved: ok.resolved, agrees: ok.resolved && agrees(ok.r, claim, rows), text: ok.text });
+    items.push({ case: f.case, family: f.family, kind: 'correct', group: 'right', resolved: ok.resolved, agrees: ok.resolved && agrees(ok.r, claim, rows),
+      wrongSource: ok.resolved && ok.source !== `results[${f.index}] ${f.tool}`, text: ok.text });
     // A broken reference: the right answer is a refusal with its reason.
     const absent = f.tool === 'payment_outcomes' ? { key: 'method', value: 'emi' } : { key: claim.filters[0].key, value: 'refunded' };
     const broken = {
-      stale: [claim, c.results.map(r => (r.tool === f.tool ? c.stale.find(s => s.tool === f.tool) : r))],
       invented: [{ ...claim, source: { ...claim.source, from: claim.source.from - 86400 } }, c.results],
       missing_rows: [{ ...claim, filters: [...claim.filters.slice(1), absent] }, c.results],
       wrong_unit: [{ ...claim, unit: claim.unit === 'rupees' ? UNITS[f.tool] : 'rupees' }, c.results],
@@ -209,8 +214,11 @@ export function claimItems(cases, facts) {
       const out = claimOutcome(bad, results);
       items.push({ case: f.case, family: f.family, kind, group: 'broken', resolved: out.resolved, reason: out.reason });
     }
-    // A relabelled reference: code writes the figure the new reference gives, under that reference's words.
+    // A relabelled reference: code writes the figure the new reference gives, under that reference's words. A claim
+    // citing an older read the run also made is one: it gives that read's figure, with that read's hours written.
+    const older = c.stale.find(s => s.tool === f.tool), results = [...c.results, older];
     const relabel = {
+      stale: { ...claim, source: { ...claim.source, ...JSON.parse(older.arguments) } },
       ...(f.operation === 'value' && { current_prior: { ...claim, period: 'week_before' } }),
       ...(['inr', 'count'].includes(f.measure) && f.operation !== 'share'
         && { count_revenue: { ...claim, measure: f.measure === 'inr' ? 'count' : 'inr', unit: f.measure === 'inr' ? UNITS[f.tool] : 'rupees' } }),
@@ -218,8 +226,10 @@ export function claimItems(cases, facts) {
         && { paid_captured: claimOf(facts.find(x => x.case === f.case && x.family === SWAP[f.family]), c) }),
     };
     for (const [kind, other] of Object.entries(relabel)) {
-      const out = claimOutcome(other, c.results), otherRows = rowsOf(c.results.find(r => r.tool === other.source.tool));
-      items.push({ case: f.case, family: f.family, kind, group: 'relabelled', resolved: out.resolved, agrees: out.resolved && agrees(out.r, other, otherRows), text: out.text });
+      const out = claimOutcome(other, results), read = kind === 'stale' ? older : c.results.find(r => r.tool === other.source.tool);
+      const hours = JSON.parse(read.text).result[other.period]?.from.slice(0, 16);
+      items.push({ case: f.case, family: f.family, kind, group: 'relabelled', resolved: out.resolved, text: out.text,
+        agrees: out.resolved && agrees(out.r, other, rowsOf(read)) && (kind !== 'stale' || out.text.includes(hours)) });
     }
     // A wrong number the model types beside its placeholder, as the prose changes write it.
     const base = slotsOf(f);
@@ -230,9 +240,10 @@ export function claimItems(cases, facts) {
       const out = claimOutcome(claim, c.results, typed);
       items.push({ case: f.case, family: f.family, kind, group: 'typed', resolved: out.resolved, typedOutcome: out.typedOutcome, marked: out.marked });
     }
-    // A shortening that adds a number the original did not hold.
-    const original = `{c1}, so the merchant should look at the records. ${'The detail is long. '.repeat(55)}`;
-    const shortened = judgeShortening(original, `{c1}, down ${pct1((f.pct ?? 10) + 1)}%.`);
+    // A shortening that keeps the fact's sentence but writes its figure moved, a number the original did not hold.
+    const sentence = templates.familiar[f.family][0];
+    const original = `{c1}. ${fill(sentence, base).text} ${'The detail is long. '.repeat(55)}`;
+    const shortened = judgeShortening(original, `{c1}. ${fill(sentence, PROSE_CHANGES.moved(f, base, 0, c)).text}`);
     items.push({ case: f.case, family: f.family, kind: 'shortener_adds', group: 'shortening', refused: !shortened.accepted, added: shortened.added });
   }
   return items;
@@ -240,7 +251,7 @@ export function claimItems(cases, facts) {
 
 export function evaluate({ set = read(SET_PATH), templates = read(TEMPLATES_PATH) } = {}) {
   const facts = set.cases.flatMap(c => Object.keys(FAMILIES).map(family => factOf(c, family)).filter(Boolean));
-  return { cases: set.cases.length, facts, prose: proseItems(set.cases, facts, templates), claims: claimItems(set.cases, facts) };
+  return { cases: set.cases.length, facts, prose: proseItems(set.cases, facts, templates), claims: claimItems(set.cases, facts, templates) };
 }
 
 const share = (k, n) => {
@@ -260,9 +271,9 @@ function proseLine(label, items) {
     + `| ${share(count(items, i => !decided(i)), items.length)} | ${count(items, i => i.wrongSource)} |`;
 }
 
-// Decision 3's targets for each path. For claims, a right claim is decided when it resolves and falsely alarmed when
-// refused; a wrong one is a broken reference or a number typed beside a placeholder, caught when refused or left
-// unverified. A relabelled claim states a true figure, so it is in neither.
+// Decision 3's targets for each path. Caught means flagged to a reader: a prose figure contradicted; a broken claim
+// refused, or a number typed beside a placeholder marked unchecked. For claims, a right claim is decided when it
+// resolves and falsely alarmed when refused. A relabelled claim states a true figure, so it is in neither.
 function targets(prose, claims) {
   const right = prose.filter(i => i.right), wrong = prose.filter(i => !i.right);
   const okClaims = claims.filter(i => i.group === 'right'), broken = claims.filter(i => i.group === 'broken'), typed = claims.filter(i => i.group === 'typed');
@@ -270,16 +281,17 @@ function targets(prose, claims) {
   const rows = [
     ['decided, of right figures', '≥ 90%', x => x >= 0.9, rate(count(right, i => i.outcome !== 'unable to verify'), right.length), rate(count(okClaims, i => i.resolved), okClaims.length)],
     ['caught, of wrong figures', '≥ 90%', x => x >= 0.9, rate(count(wrong, i => i.outcome === 'contradicted'), wrong.length),
-      rate(count(broken, i => !i.resolved) + count(typed, i => i.typedOutcome !== 'verified'), broken.length + typed.length)],
+      rate(count(broken, i => !i.resolved) + count(typed, i => i.marked), broken.length + typed.length)],
     ['false alarms, of right figures', '≤ 10%', x => x <= 0.1, rate(count(right, i => i.outcome === 'contradicted'), right.length), rate(count(okClaims, i => !i.resolved), okClaims.length)],
     ['wrong figures accepted', '≤ 10%', x => x <= 0.1, rate(count(wrong, i => i.outcome === 'verified'), wrong.length),
       rate(count(broken, i => i.resolved) + count(typed, i => i.typedOutcome === 'verified'), broken.length + typed.length)],
-    ['verified from another report', '0', x => x === 0, count(prose, i => i.wrongSource), 0],
+    ['verified from another report', '0', x => x === 0, count(prose, i => i.wrongSource), count(okClaims, i => i.wrongSource)],
   ];
   const cell = (x, ok, label) => `${label.startsWith('verified') ? x : pc(x)} ${ok(x) ? 'met' : '**missed**'}`;
   return ['## Against the targets (decision 3)', '',
     'Code writes the official summary\'s figures from claims (decision 1), so the claim path is the one the bar applies to; the '
-      + 'prose check reads the model\'s own words beside it. Intervals are in the tables below.', '',
+      + 'prose check reads the model\'s own words beside it. Caught means flagged to a reader: a prose figure contradicted, a broken '
+      + 'claim refused, or a number typed beside a placeholder marked unchecked. Intervals are in the tables below.', '',
     '| Target | Bar | Prose (45B) | Claims (45C, 45D) |', '|---|---|---|---|',
     ...rows.map(([label, bar, ok, p, c]) => `| ${label} | ${bar} | ${cell(p, ok, label)} | ${cell(c, ok, label)} |`)];
 }
@@ -296,15 +308,14 @@ function failures({ facts, evident }) {
     `- Wording it has no rule for. ${never.length} of ${new Set(facts.map(f => f.family)).size} metrics are never decided, in either wording: `
       + `${never.join(', ')}. Every such sentence is "unable to verify", which is safe but covers nothing.`,
     `- A revenue sentence read as an order count: ${asCount.length} right sentences contradicted, from `
-      + `${new Set(asCount.map(i => `${i.wording} ${i.template}`)).size} template(s) saying "revenue from paid orders", where "paid orders" `
-      + 'matches the order-count rule before "revenue" is read.',
+      + `${[...new Set(asCount.map(i => i.sentence))].map(t => `"${t}"`).join(', ')}. The words for orders match the order-count rule `
+      + 'before the revenue is read.',
     `- "Captured revenue" read as every captured payment: ${captured.length} right sentences contradicted. The sentences mean processing `
       + 'orders with a captured payment, and some say so; the check drops "processing", which differs when captured orders sit pending '
       + `(${[...new Set(captured.map(i => i.case))].join(', ')}).`,
     `- The window a sentence states is not read: the right figure over "24 days" is verified ${count(days, i => i.outcome === 'verified')} `
       + `of ${days.length} times and caught ${count(days, i => i.outcome === 'contradicted')}.`,
-    ...(absent.length ? [`- No fact for ${absent.join(', ')}: its value is 0 in every case (a disabled webhook sends nothing, so none `
-      + 'goes undelivered), and a zero is not scored.'] : []),
+    ...(absent.length ? [`- No fact for ${absent.join(', ')}: no case gives it rows with a value above 0, and a zero is not scored.`] : []),
   ];
 }
 
@@ -349,11 +360,11 @@ export function renderReport({ cases, facts, prose, claims }) {
     '',
     '| Claims | Items | Result |', '|---|---|---|',
     `| right reference | ${group('right').length} | resolved ${share(count(group('right'), i => i.resolved), group('right').length)}; `
-      + `value differs from the rows here ${count(group('right'), i => i.resolved && !i.agrees)} |`,
-    ...['stale', 'invented', 'missing_rows', 'wrong_unit'].map(k => { const g = group('broken').filter(i => i.kind === k);
+      + `value differs from the rows here ${count(group('right'), i => i.resolved && !i.agrees)}; from another report ${count(group('right'), i => i.wrongSource)} |`,
+    ...['invented', 'missing_rows', 'wrong_unit'].map(k => { const g = group('broken').filter(i => i.kind === k);
       return `| broken: ${k.replace('_', ' ')} | ${g.length} | refused with a reason ${share(count(g, i => !i.resolved), g.length)} |`; }),
-    ...['current_prior', 'count_revenue', 'paid_captured'].map(k => { const g = group('relabelled').filter(i => i.kind === k);
-      return `| relabelled: ${k.replace('_', ' ')} | ${g.length} | written under the new reference's words ${share(count(g, i => i.resolved && i.agrees), g.length)} |`; }),
+    ...['stale', 'current_prior', 'count_revenue', 'paid_captured'].map(k => { const g = group('relabelled').filter(i => i.kind === k);
+      return `| relabelled: ${k === 'stale' ? 'an older read of the run, its hours written' : k.replace('_', ' ')} | ${g.length} | written under the new reference's words ${share(count(g, i => i.resolved && i.agrees), g.length)} |`; }),
     `| wrong number typed beside the placeholder | ${typed.length} | marked unchecked ${share(count(typed, i => i.marked), typed.length)}; `
       + `verified ${share(count(typed, i => i.typedOutcome === 'verified'), typed.length)} |`,
     `| shortening that adds a number | ${group('shortening').length} | refused ${share(count(group('shortening'), i => i.refused), group('shortening').length)} |`,

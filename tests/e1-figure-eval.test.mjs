@@ -50,6 +50,7 @@ test('the stress test: a moved value is retried through the same outcome rule, a
   assert.equal(fig.outcome, 'verified');
   assert.equal(verifiesMoved(fig, 20), true);
   assert.equal(verifiesMoved(fig, 22), false);
+  assert.throws(() => verifiesMoved({ ...fig }, 20), /not a copy/);
   const by = stress(input)['percent, exact'];
   assert.ok(by.tried > 0);
   assert.deepEqual([by.outcome, by.covered, by.coveredOutcome], [0, by.tried, 0]);

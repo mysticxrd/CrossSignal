@@ -455,7 +455,10 @@ function writtenSpans(text, written = []) {
 const BASES = new WeakMap();
 // Whether 45B still verifies `fig` (a figure unsupportedFigures returned) with its value moved to `value`: the same
 // recognised claim, read again. A figure with no recognised claim is never verified, moved or not.
-export const verifiesMoved = (fig, value) => outcomeOf({ ...fig, value }, BASES.get(fig) ?? null, []).outcome === 'verified';
+export function verifiesMoved(fig, value) {
+  if (!BASES.has(fig)) throw new Error('verifiesMoved takes a figure as unsupportedFigures returned it, not a copy');
+  return outcomeOf({ ...fig, value }, BASES.get(fig) ?? null, []).outcome === 'verified';
+}
 
 // The figures of one judge input, each traced: { figures: [{ text, where, kind, by, outcome, ... }], unsupported: [...] }.
 // `by` and `unsupported` are 45A's, unchanged; `outcome` and its fields are 45B's.

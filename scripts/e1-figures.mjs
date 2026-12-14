@@ -100,7 +100,7 @@ export function main(args, { log = console.log } = {}) {
       const input = chain.ok && chain.events.length ? judgeInput(chain.events) : null;
       if (input) items.push({ id: chain.events[0].run_id, input: { ...input, written: writtenOf(chain.events) } });
     }
-  } else throw new Error('usage: node scripts/e1-figures.mjs runs <dir> [<dir> ...] | controls [--perturb]');
+  } else throw new Error('usage: node scripts/e1-figures.mjs runs <dir> [<dir> ...] [--perturb] | controls [--perturb]');
   let figures = 0, flagged = 0, runsFlagged = 0, contradictedRuns = 0;
   const all = [], plants = {};
   const moved = {}, stressed = {};
