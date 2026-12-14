@@ -19,7 +19,7 @@ export const traceCss = `
 .explorer{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2fr) minmax(260px,1fr);gap:16px;align-items:start;
   width:min(1360px,calc(100vw - 32px));margin:24px calc(50% - min(680px,50vw - 16px))}
 .pane{min-width:0}.timeline,.notes{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
-.timeline{border:1px solid var(--rule);border-radius:13px;padding:14px}
+.timeline{display:block;font-size:inherit;border:1px solid var(--rule);border-radius:13px;padding:14px}
 .timeline ol{list-style:none;margin:0;padding:0}.timeline ol ol{padding-left:14px;border-left:1px solid var(--rule);margin:2px 0 6px 6px}
 .timeline li+li{margin-top:2px}.timeline .attempt{display:block;font-size:13px;font-weight:700;margin:10px 0 4px}
 .timeline a{display:block;padding:4px 8px;border-radius:6px;color:inherit;text-decoration:none;font-size:14px}
@@ -139,18 +139,25 @@ export function traceExplorer(history, notes) {
       const at = seq => `a${a.attempt}-e${seq}`;
       const ended = a.ended === 'priced_proposal' ? 'ended with a priced proposal'
         : `ended ${(a.ended ?? 'without a closing record').replaceAll('_', ' ')}`;
-      const turns = a.invocations.map(i => {
+      // A shortener is its own request, but it runs inside the propose call that started it. Nest it there, in log order.
+      const shorteners = new Map();
+      for (const i of a.invocations) if (i.purpose === 'shorten_summary')
+        shorteners.set(i.parent_call, [...shorteners.get(i.parent_call) ?? [], i]);
+      const requestStep = (i, nested) => step(at(i.seq), `Attempt ${a.attempt} · turn ${i.turn}`, invocationTitle(i), facts([
+        ['Tries', tries(i)], ['Reply', i.reply === null ? 'No reply recorded' : 'Recorded'],
+        ['Forced by', i.forced ? i.forced_by ?? 'unknown' : null], ['Request', REQUESTS[a.requests] ?? 'Unknown'],
+      ]) + (nested.length ? `<h3>Steps in this turn</h3><ol>${nested.map(n => `<li>${n.html}</li>`).join('')}</ol>` : ''));
+      const requestNote = i => `Turn ${i.turn}` + (i.attempts.length > 1 ? ` · ${i.attempts.length} tries` : '')
+        + (i.reply === null ? ' · no reply' : '');
+      const turns = a.invocations.filter(i => i.purpose !== 'shorten_summary').map(i => {
         const nested = [...i.calls.map(c => ({ seq: c.seq, html: link(at(c.seq), c.tool, CALL[c.status] ?? c.status),
           step: () => callStep(a, at, c) })), ...i.notes.map(n => ({ seq: n.seq, html: link(at(n.seq), NOTE[n.type]),
-          step: () => noteStep(a, at, n) }))].sort((x, y) => x.seq - y.seq);
-        steps.push(step(at(i.seq), `Attempt ${a.attempt} · turn ${i.turn}`, invocationTitle(i), facts([
-          ['Tries', tries(i)], ['Reply', i.reply === null ? 'No reply recorded' : 'Recorded'],
-          ['Forced by', i.forced ? i.forced_by ?? 'unknown' : null], ['Request', REQUESTS[a.requests] ?? 'Unknown'],
-        ]) + (nested.length ? `<h3>Steps in this turn</h3><ol>${nested.map(n => `<li>${n.html}</li>`).join('')}</ol>` : '')));
-        steps.push(...nested.map(n => n.step()));
-        const note = `Turn ${i.turn}` + (i.attempts.length > 1 ? ` · ${i.attempts.length} tries` : '')
-          + (i.reply === null ? ' · no reply' : '');
-        return `<li>${link(at(i.seq), invocationTitle(i), note)}${nested.length
+          step: () => noteStep(a, at, n) })),
+          ...i.calls.flatMap(c => shorteners.get(c.seq) ?? []).map(sh => ({ seq: sh.seq,
+            html: link(at(sh.seq), invocationTitle(sh), requestNote(sh)), step: () => requestStep(sh, []) })),
+        ].sort((x, y) => x.seq - y.seq);
+        steps.push(requestStep(i, nested), ...nested.map(n => n.step()));
+        return `<li>${link(at(i.seq), invocationTitle(i), requestNote(i))}${nested.length
           ? `<ol>${nested.map(n => `<li>${n.html}</li>`).join('')}</ol>` : ''}</li>`;
       });
       items.push(`<li><span class="attempt">Attempt ${a.attempt}${a.attempt > 1 ? ' · restart' : ''} · ${h(ended)}</span>

@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { canonicalJson } from '../e1/canonical.mjs';
 import { sha256, verifyChain, ZERO } from '../e1/run-log.mjs';
+import { traceCss, traceExplorer } from '../e1/discovery-trace.mjs';
 import { main } from '../scripts/e1-discovery.mjs';
 
 const fixtures = fileURLToPath(new URL('./fixtures/e1-runlogs/v1/', import.meta.url));
@@ -197,4 +198,22 @@ test('exhausted restarts show both attempts in order, including failed calls, wi
   const failed = await r.page('/2');
   assert.match(failed, /Trace unavailable[\s\S]*name="observation"/);
   assert.doesNotMatch(failed, /first_tool|second_tool|\{bad|timeout/);
+});
+
+test('shortening requests nest under their propose call in log order, and the timeline scrolls from its top', () => {
+  const request = (seq, extra) => ({ seq, turn: 1, attempts: [{ attempt: 1, http_status: 200 }], reply: seq + 1, calls: [], notes: [], ...extra });
+  const call = { seq: 4, tool: 'propose', status: 'ran', arguments: '{}', result: '{}', harness_error: null,
+    returned: true, added_to_history: false, delivery: null, included_in: [], replies: [] };
+  const history = { status: 'recorded', attempts: [{ attempt: 1, requests: 'unavailable', ended: 'priced_proposal', invocations: [
+    request(1, { purpose: 'investigation', forced: false, calls: [call], notes: [{ seq: 9, type: 'proposal', call: 4 }] }),
+    request(6, { purpose: 'shorten_summary', parent_call: 4, try: 1 }),
+    request(8, { purpose: 'shorten_summary', parent_call: 4, try: 2 })] }] };
+  const html = traceExplorer(history, '');
+  const order = html => [...html.matchAll(/(?:href|id)="#?(a1-e\d+)"/g)].map(m => m[1]);
+  const timeline = html.slice(html.indexOf('<nav'), html.indexOf('</nav>'));
+  assert.deepEqual(order(timeline), ['a1-e1', 'a1-e4', 'a1-e6', 'a1-e8', 'a1-e9']);
+  assert.match(timeline, /href="#a1-e6">Summary shortening · try 1[\s\S]*try 2/);
+  assert.deepEqual([...html.matchAll(/class="step" id="(a1-e\d+)"/g)].map(m => m[1]), ['a1-e1', 'a1-e4', 'a1-e6', 'a1-e8', 'a1-e9']);
+  // The shared header style makes every <nav> a centred flex row, which would hide the top of a long trace.
+  assert.match(traceCss, /\.timeline\{display:block/);
 });
