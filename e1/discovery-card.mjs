@@ -95,7 +95,9 @@ function reconstruct({ path, run_id, head }) {
   if (c.broken || c.cited.some(r => r.read === null)) return null;
   const display = { alert: first.clock, gap: priced.gap_paise, at: priced.now, expires: c.expiry, left: c.left_s, recheck: p.recheck_at,
     recoverable: c.end_state.recoverable_paise, orders: c.end_state.recoverable_orders.length, capture: c.end_state.captured_paise,
-    effects: c.end_state.effects, cause: c.cause, agent: c.agent, cited: c.cited, asks: c.asks,
+    effects: c.end_state.effects,
+    targets: p.effects.map(({ type, order_ids, template }) => ({ type, order_ids, template })),
+    cause: c.cause, agent: c.agent, cited: c.cited, asks: c.asks,
     flags: c.flags.map(f => f.text), confirmations: c.escalations.map(f => f.text) };
   return maskedFields(display, prefix);
 }

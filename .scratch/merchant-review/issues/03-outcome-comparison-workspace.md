@@ -1,0 +1,11 @@
+# 03: Outcome comparison workspace
+
+**What to build:** Once the batch is reviewed, let the owner compare the original judgment with what happened.
+
+**Blocked by:** 02
+
+**Status:** ready-for-agent
+
+- [ ] Keep the original judgment distinct from later observations and corrections.
+- [ ] Separate the action grade, simulated approval, execution and 48-hour watch. Preserve missing or inconclusive results.
+- [ ] Verify direct access is denied before completion and comparison remains usable on phones and by keyboard.
