@@ -48,7 +48,7 @@ test('a first impression opens only this trace, survives correction and restart,
   assert.match(initial, /<h1>Revenue fell[\s\S]*Proposed fix[\s\S]*<details class="impression"><summary>Record first impression<\/summary><section><form[\s\S]*Your first impression[\s\S]*<\/form>[\s\S]*Resume review/);
   assert.match(initial, /Your first impression/);
   assert.doesNotMatch(initial, /Could you safely decide what to do/);
-  assert.doesNotMatch(initial, /Tool history|name="observation"|name="problem"|First observable|<pre>/);
+  assert.doesNotMatch(initial, /class="explorer"|name="observation"|name="problem"|First observable|<pre>|store_revenue|call_1_0|trace\.js/);
   assert.doesNotMatch(initial, hidden);
   assert.equal((await r.get('/compare/1')).status, 403);
   assert.equal((await r.post('/1', input, 'https://example.org')).status, 403);
@@ -60,7 +60,7 @@ test('a first impression opens only this trace, survives correction and restart,
   assert.equal((await r.post('/1', input)).status, 200);
   assert.equal((await r.post('/1', { ...input, decision: 'yes' })).status, 409);
   const after = await r.page('/');
-  assert.match(after, /Tool history/);
+  assert.match(after, /class="explorer"/);
   assert.doesNotMatch(after, /Record first impression/);
   assert.match(after, /Keep &lt;this&gt; first/);
   assert.doesNotMatch(after, hidden);
@@ -83,7 +83,7 @@ test('no-proposal notes carry no decision, and only the complete batch can compa
   assert.equal((await r.get('/compare/1')).status, 403);
   const other = await r.page('/2');
   assert.match(other, /No proposal to decide/);
-  assert.match(other, /Tool history/);
+  assert.match(other, /class="explorer"/);
   assert.doesNotMatch(other, /name="decision"|name="impression"|Could you safely|<select/);
   assert.doesNotMatch(other, hidden);
   assert.equal((await r.save('/2', trace)).status, 409);
@@ -95,8 +95,9 @@ test('no-proposal notes carry no decision, and only the complete batch can compa
   assert.match(await r.page('/1'), /Compare outcomes/);
   const compared = await r.page('/compare/1');
   assert.equal(compared.match(/<h1>/g).length, 1);
-  assert.match(compared, /First impression[\s\S]*Tool history[\s\S]*Action grade[\s\S]*Simulated decision[\s\S]*Execution[\s\S]*Landed[\s\S]*48-hour watch[\s\S]*Day 2/);
-  assert.doesNotMatch(compared, /<form|<button|name="decision"/);
+  assert.match(compared, /class="explorer"[\s\S]*First impression[\s\S]*<\/aside>[\s\S]*Action grade[\s\S]*Simulated decision[\s\S]*Execution[\s\S]*Landed[\s\S]*48-hour watch[\s\S]*Day 2/);
+  assert.doesNotMatch(compared, /<form|name="decision"/);
+  assert.deepEqual(compared.match(/<button[^>]*>/g).map(b => /^<button type="button" role="tab"/.test(b)), [true, true, true]);
   assert.match(await r.page('/compare/2'), /First observation[\s\S]*No decision[\s\S]*No watch recorded/);
   assert.deepEqual(readFileSync(r.file), original);
   const changed = events(r.other);
@@ -122,7 +123,7 @@ test('a changed head blocks stale writes and cannot inherit an earlier judgment 
   await r.restart();
   const fresh = await r.page('/1');
   assert.equal(fields(fresh).revision, '0');
-  assert.doesNotMatch(fresh, /Tool history|Keep &lt;this/);
+  assert.doesNotMatch(fresh, /class="explorer"|Keep &lt;this/);
   assert.equal((await r.post('/1', input)).status, 409);
 });
 
@@ -133,18 +134,49 @@ test('an interrupted insert rolls back, leaves the trace closed and permits an e
     db.exec("CREATE TRIGGER interrupt AFTER INSERT ON notes_v1 BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
     assert.equal((await r.post('/1', input)).status, 409);
     assert.equal(db.prepare('SELECT count(*) AS n FROM notes_v1').get().n, 0);
-    assert.doesNotMatch(await r.page('/1'), /Tool history/);
+    assert.doesNotMatch(await r.page('/1'), /class="explorer"/);
     db.exec('DROP TRIGGER interrupt');
   } finally { db.close(); }
   await r.restart();
   assert.equal((await r.post('/1', input)).status, 200);
-  assert.match(await r.page('/1'), /Tool history/);
+  assert.match(await r.page('/1'), /class="explorer"/);
 });
 
-test('exhausted restarts show both attempts including failed calls, with no decision label', async t => {
+test('the trace is withheld on the server for every URL until the first impression is saved', async t => {
+  const r = await reader(t);
+  const payload = /class="explorer"|store_revenue|propose|call_1_0|1796369400|stub reasoning|<pre>/;
+  for (const path of ['/1', '/1?trace', '/1/trace', '/1/a1-e4', '/trace/1', '/1%23a1-e4', '/1.json']) {
+    const response = await r.get(path);
+    assert.doesNotMatch(await response.text(), payload, path);
+    if (path !== '/1') assert.equal(response.status, 404, path);
+  }
+  const script = await r.get('/trace.js');
+  assert.match(script.headers.get('content-type'), /javascript/);
+  assert.doesNotMatch(await script.text(), payload);
+  assert.equal((await r.post('/trace.js', {})).status, 404);
+  await r.save('/1', first);
+  const html = await r.page('/1');
+  // Chronological: attempt, then each request with its nested call, then the harness note, in log order.
+  assert.match(html, /<nav class="pane timeline"[\s\S]*Attempt 1 · ended with a priced proposal[\s\S]*href="#a1-e1"[\s\S]*Turn 1[\s\S]*href="#a1-e4">store_revenue<small>Ran[\s\S]*href="#a1-e6"[\s\S]*Turn 2[\s\S]*href="#a1-e9">propose[\s\S]*href="#a1-e11">Proposal recorded[\s\S]*<\/nav>/);
+  assert.match(html, /<div class="pane detail"[\s\S]*id="a1-e4" tabindex="-1"[\s\S]*Added to history · this harness’s requests cannot be verified[\s\S]*cannot show what the model understood[\s\S]*&quot;from&quot;: 1796369400[\s\S]*<aside class="pane notes"[\s\S]*Keep &lt;this&gt; first[\s\S]*name="observation"/);
+  assert.match(html, /role="tablist"[\s\S]*aria-controls="pane-timeline"[\s\S]*aria-controls="pane-detail"[\s\S]*aria-controls="pane-notes"/);
+  assert.match(html, /<script src="\/trace.js"><\/script>/);
+  // Every timeline link has exactly one step, and nothing past the priced proposal is in the trace.
+  const links = [...html.matchAll(/href="#(a\d-e\d+)"/g)].map(m => m[1]);
+  for (const id of new Set(links)) assert.equal(html.split(`id="${id}"`).length, 2, id);
+  assert.doesNotMatch(html, /stub reasoning|op_intent|tanvi\.reddy|Landed|a1-e1[2-9]\b|a1-e[2-9]\d/);
+  assert.doesNotMatch(html, hidden);
+});
+
+test('exhausted restarts show both attempts in order, including failed calls, with no decision label', async t => {
   const r = await reader(t), [header] = events(r.other);
-  const attempt = (header, tool) => [header, { type: 'call_intent', tool, arguments: '{bad' },
-    { type: 'call_outcome', intent: 1, ran: true, shown: false, harness_error: 'timeout' },
+  const attempt = (header, tool) => [header,
+    { type: 'send_intent', turn: 1, send: 1, forced: false, new_messages: [{ role: 'user', content: 'alert' }] },
+    { type: 'send_attempt', intent: 1, attempt: 1, http_status: 503, error: 'busy' },
+    { type: 'send_attempt', intent: 1, attempt: 2, http_status: 200 },
+    { type: 'send_outcome', intent: 1, response: { choices: [{ message: { role: 'assistant', content: null } }] } },
+    { type: 'call_intent', turn: 1, tool, call_id: 'c1', arguments: '{bad' },
+    { type: 'call_outcome', intent: 5, ran: true, shown: false, harness_error: 'timeout' },
     { type: 'stamp', status: 'crashed', fixed: 'not_run(crashed)', landed: 'not_run(crashed)', realised: 'not_run(crashed)' },
     { type: 'closed', status: 'crashed' }];
   const head = rewrite(r.other, attempt(header, 'first_tool'));
@@ -152,7 +184,17 @@ test('exhausted restarts show both attempts including failed calls, with no deci
     restart_of: { run_id: header.run_id, head } }, 'second_tool'));
   await r.restart();
   const html = await r.page('/2');
-  assert.match(html, /Both attempts[\s\S]*first_tool[\s\S]*timeout[\s\S]*second_tool[\s\S]*\{bad/);
+  assert.match(html, /Both attempts[\s\S]*Attempt 1 · ended crashed[\s\S]*Turn 1 · 2 tries[\s\S]*href="#a1-e5">first_tool<small>Harness error[\s\S]*Attempt 2 · restart · ended crashed[\s\S]*href="#a2-e5">second_tool/);
+  assert.match(html, /id="a1-e1"[\s\S]*Try 1 · HTTP 503 · busy\nTry 2 · HTTP 200[\s\S]*id="a1-e5"[\s\S]*\{bad[\s\S]*Error[\s\S]*timeout[\s\S]*id="a2-e5"/);
   assert.doesNotMatch(html, /name="decision"/);
   assert.equal((await r.save('/2', { observation: 'Both timed out' })).status, 200);
+  // A log that cannot be put in order shows no partial trace, and notes stay available.
+  const detached = attempt(header, 'first_tool');
+  detached[5].turn = 7;
+  rewrite(join(r.other, '../restart.jsonl'), attempt({ ...header, attempt: 2, run_id: header.run_id + '-a2',
+    restart_of: { run_id: header.run_id, head: rewrite(r.other, detached) } }, 'second_tool'));
+  await r.restart();
+  const failed = await r.page('/2');
+  assert.match(failed, /Trace unavailable[\s\S]*name="observation"/);
+  assert.doesNotMatch(failed, /first_tool|second_tool|\{bad|timeout/);
 });

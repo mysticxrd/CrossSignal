@@ -155,7 +155,9 @@ test('delivery uses exact unmasked message bytes and ID, never the shown flag al
     assert.deepEqual(c.replies, expected === 'included' && end === 'reply' ? [8] : []);
     if (second) assert.equal(second.forced_by, 'calls');
     if (end === 'missing') assert.equal(second.reply, null);
-    assert.doesNotMatch(JSON.stringify(history), /private reasoning|example.org|dev-01/);
+    // Results travel only in their masked form.
+    assert.match(c.result, /a•+@example\.org/);
+    assert.doesNotMatch(JSON.stringify(history), /private reasoning|alex@example\.org|dev-01/);
   }
 });
 
