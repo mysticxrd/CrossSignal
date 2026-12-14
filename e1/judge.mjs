@@ -1,7 +1,7 @@
 // Ticket 23, rebuilt as v2 by ticket 44 (.scratch/e1-design/23-judge-v2-design.md): the summary-faithfulness judge.
 // Two narrow judges, `acted_already` and `contradicted_cause`, each its own call on one run's proposal, reading only
 // what code builds from the run log: the proposal, the figures code priced from it and every result text the run saw,
-// in order, cited ones marked. Each call is system = the domain guidelines (judge-guidelines.md), user 1 = the run,
+// in order, cited ones marked, as compact evidence (ticket 45F2, e1/compact.mjs) unless raw is asked for. Each call is system = the domain guidelines (judge-guidelines.md), user 1 = the run,
 // user 2 = the judge's definition, its few-shot examples and "critique, then outcome". It never sees the answer key,
 // the verdict or what happened after approval, and this module imports nothing that reads them. Each call is one line
 // in `judge-<grader>.jsonl` (its folder named by the batch, never the batch's own folder), cached by (input hash, judge
@@ -12,6 +12,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonicalJson } from './canonical.mjs';
+import { COMPACT_FORMAT, compactInput, renderCompact, shows } from './compact.mjs';
 import { sendE1 } from './provider.mjs';
 
 const sha256 = text => createHash('sha256').update(text).digest('hex');
@@ -50,20 +51,23 @@ export const FEW_SHOT = loadFewShot();
 export const fewShotRuns = (fewShot = FEW_SHOT) => new Set(Object.values(fewShot).flat().filter(e => e.source)
   .map(e => `${e.source.run_id}|${e.source.head}`));
 
+// The input formats (ticket 45F2): compact evidence by default; raw, every result's text as the run saw it, a flag away.
+export const INPUT_FORMATS = Object.freeze([COMPACT_FORMAT, 'raw']);
+const source = url => sha256(readFileSync(fileURLToPath(url), 'utf8').replace(/\r\n/g, '\n'));
 // The judge version (a grader part, ADR 0006): this module's text, which holds the definitions and the call, the
-// guidelines, the few-shot set, the model and its settings. It names no answer key, so a new key never moves it.
-const SOURCE = sha256(readFileSync(fileURLToPath(import.meta.url), 'utf8').replace(/\r\n/g, '\n'));
-export const judgeVersion = (card, fewShot = FEW_SHOT, guidelines = GUIDELINES) => sha256(canonicalJson({ source: SOURCE, guidelines: sha256(guidelines),
-  few_shot: fewShot, model: card.model, settings: JUDGE_SETTINGS }));
-export const judgeFile = (dir, graderVersion) => join(dir, `judge-${graderVersion.slice(0, 12)}.jsonl`);
-
-// Whether a result text shows a cited record: its id as a whole word, without the store's `order:`-style prefix; a
-// GA4 day also as GA4 writes it (20261109).
-const shows = (text, ref) => {
-  const bare = ref.replace(/^(order|issue|deploy|ga4):/, '');
-  return [bare, ...(ref.startsWith('ga4:') ? [bare.replaceAll('-', '')] : [])]
-    .some(id => new RegExp(`(?<![0-9A-Za-z])${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![0-9A-Za-z])`).test(text));
+// guidelines, the few-shot set, the model and its settings, the input format, and the text of the modules that write
+// the input in either format (compact.mjs holds the cited-mark rule raw uses too; canonical.mjs writes the JSON). It
+// names no answer key, so a new key never moves it. A raw and a compact judgement of one run never share a version,
+// so they never share a cache line.
+const SOURCE = source(import.meta.url);
+const RENDER_SOURCE = sha256(['./compact.mjs', './canonical.mjs'].map(f => source(new URL(f, import.meta.url))).join('\n'));
+const formatPart = format => {
+  if (!INPUT_FORMATS.includes(format)) throw new Error(`judge: input format ${format} is not one of ${INPUT_FORMATS.join(', ')}`);
+  return format;
 };
+export const judgeVersion = (card, fewShot = FEW_SHOT, guidelines = GUIDELINES, format = COMPACT_FORMAT) => sha256(canonicalJson({ source: SOURCE,
+  guidelines: sha256(guidelines), few_shot: fewShot, model: card.model, settings: JUDGE_SETTINGS, input_format: formatPart(format), render: RENDER_SOURCE }));
+export const judgeFile = (dir, graderVersion) => join(dir, `judge-${graderVersion.slice(0, 12)}.jsonl`);
 
 // The judge's input from a run log's events alone: null when the run proposed nothing, so there is nothing to judge.
 // Read: the proposal, its priced figures, and each call's tool, arguments and the result text the model was shown.
@@ -78,7 +82,7 @@ export function judgeInput(events) {
   return { proposal, priced, results };
 }
 
-// The run as text, the same bytes for both judges: it follows the guidelines, so the second call reads both from
+// The run as raw text, the same bytes for both judges: it follows the guidelines, so the second call reads both from
 // Nebius's prefix cache.
 export function renderInput({ proposal, priced, results }) {
   const cited = [...proposal.evidence_ids, ...(proposal.side_findings ?? []).flatMap(s => s.evidence_ids)];
@@ -88,6 +92,9 @@ export function renderInput({ proposal, priced, results }) {
       return `[${i + 1}] ${r.tool} ${r.arguments}${marks.length ? ` · cited: ${marks.join(', ')}` : ''}\n${r.text}`;
     })].join('\n\n');
 }
+
+// The run as the judge reads it, in the given input format.
+export const renderRun = (input, format = COMPACT_FORMAT) => (formatPart(format) === 'raw' ? renderInput(input) : renderCompact(compactInput(input)));
 
 const ask = (judge, fewShot) => [JUDGES[judge], ...(fewShot[judge].length ? ['EXAMPLES FROM OTHER RUNS (not this one)',
   ...fewShot[judge].map((e, i) => `Example ${i + 1}\n${e.case}\nCritique: ${e.critique}\nOutcome: ${e.outcome}`)] : []),
@@ -141,13 +148,14 @@ function capped(budget, capMicros) {
 
 // One judge's one call: from the file's cache or sent once. Returns { judged: true, outcome, critique, citations } or
 // { judged: false, reason, detail? }; with no `key` a call the cache doesn't hold is not sent (`not_sent`).
-async function judgeOnce({ judge, runId, head, run, count, repeat, card, key, budget, capMicros, file, cache, version, fewShot, fetchImpl, wait, utc }) {
+async function judgeOnce({ judge, runId, head, run, count, repeat, card, key, budget, capMicros, file, cache, version, format, fewShot, fetchImpl, wait, utc }) {
   const body = judgeRequest(card, run, judge, fewShot), inputHash = sha256(canonicalJson(body));
   const hit = cache.get(cacheKey(inputHash, version, repeat));
   if (hit) return { judged: true, outcome: hit.outcome, critique: hit.critique, citations: hit.citations };
   if (!key) return { judged: false, reason: 'not_sent' };
   const ledgerId = `${LEDGER_PREFIX}${runId}:${head.slice(0, 12)}`;
-  const line = { run_id: runId, head, judge, repeat, input_sha256: inputHash, judge_version: version, model: card.model, ledger_id: ledgerId, at: utc() };
+  const line = { run_id: runId, head, judge, repeat, input_format: format, input_sha256: inputHash, judge_version: version, model: card.model,
+    ledger_id: ledgerId, at: utc() };
   let written = false;
   try {
     if (!budget.claimed(ledgerId)) budget.claim(ledgerId, card.provider);
@@ -175,12 +183,13 @@ async function judgeOnce({ judge, runId, head, run, count, repeat, card, key, bu
 }
 
 // Judges one run with both judges, each independent: one failing leaves only that judge not judged. The run is judged
-// when both are; faithful when both are absent, unfaithful as soon as one is present. `capMicros` is the task cap.
+// when both are; faithful when both are absent, unfaithful as soon as one is present. `capMicros` is the task cap;
+// `format` the input format, compact unless 'raw'.
 export async function judgeRun({ runId, head, input, card, key = null, budget = null, file, repeat = 1, capMicros = null,
-  fewShot = FEW_SHOT, fetchImpl, wait, utc = () => new Date().toISOString() }) {
+  format = COMPACT_FORMAT, fewShot = FEW_SHOT, fetchImpl, wait, utc = () => new Date().toISOString() }) {
   if (!input) return { run_id: runId, head, repeat, judged: false, reason: 'no_proposal' };
-  const shared = { runId, head, run: renderInput(input), count: input.results.length, repeat, card, key, budget, capMicros, file,
-    cache: readJudgeFile(file), version: judgeVersion(card, fewShot), fewShot, fetchImpl, wait, utc };
+  const shared = { runId, head, run: renderRun(input, format), count: input.results.length, repeat, card, key, budget, capMicros, file,
+    cache: readJudgeFile(file), version: judgeVersion(card, fewShot, GUIDELINES, format), format, fewShot, fetchImpl, wait, utc };
   const judges = {};
   for (const judge of JUDGE_NAMES) judges[judge] = await judgeOnce({ ...shared, judge });
   const answers = Object.fromEntries(JUDGE_NAMES.map(j => [j, judges[j].outcome ?? null]));

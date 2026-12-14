@@ -10,8 +10,10 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { OrderBudget } from '../order-recovery/budget.mjs';
+import { createHash } from 'node:crypto';
+import { COMPACT_FORMAT } from '../e1/compact.mjs';
 import { FEW_SHOT, GUIDELINES, JUDGE_CARD, JUDGE_NAMES, agreement, checkCitations, fewShotRuns, judgeFile, judgeInput,
-  judgeRequest, judgeRun, judgeVersion, readJudgeFile, renderAgreement, renderInput } from '../e1/judge.mjs';
+  judgeRequest, judgeRun, judgeVersion, readJudgeFile, renderAgreement, renderInput, renderRun } from '../e1/judge.mjs';
 import { controlScore, renderScore } from '../e1/judge-score.mjs';
 import { loadControlsV2 } from '../e1/judge-controls/load.mjs';
 import { loadPriceCard, reserveMicros } from '../e1/price-card.mjs';
@@ -76,10 +78,15 @@ test('the input is built from the run log alone: proposal, priced figures and ev
 test('the judge never sees the key: its module reads no answer key, grader, verdict or world', () => {
   const source = readFileSync(new URL('../e1/judge.mjs', import.meta.url), 'utf8');
   const imports = [...source.matchAll(/from '([^']+)'/g)].map(m => m[1]);
-  assert.deepEqual(imports.filter(i => i.startsWith('.')).sort(), ['./canonical.mjs', './provider.mjs']);
+  assert.deepEqual(imports.filter(i => i.startsWith('.')).sort(), ['./canonical.mjs', './compact.mjs', './provider.mjs']);
   assert.doesNotMatch(source, /answer-key|development-keys|grade\.mjs|verdict\./);
-  // The files it reads are the guidelines and the few-shot set only.
+  // The files it reads are the guidelines, the few-shot set, and the input writers' text for the judge version.
   assert.deepEqual([...source.matchAll(/new URL\('([^']+)'/g)].map(m => m[1]).sort(), ['./judge-fewshot.json']);
+  assert.match(source, /\['\.\/compact\.mjs', '\.\/canonical\.mjs'\]\.map\(f => source\(new URL\(f, import\.meta\.url\)\)\)/);
+  // Compact evidence (ticket 45F2) is built from the input alone: it imports canonical.mjs and reads no file.
+  const compact = readFileSync(new URL('../e1/compact.mjs', import.meta.url), 'utf8');
+  assert.deepEqual([...compact.matchAll(/from '([^']+)'/g)].map(m => m[1]), ['./canonical.mjs']);
+  assert.doesNotMatch(compact, /answer-key|development-keys|grade\.mjs|verdict\.|readFileSync|new URL\(/);
   assert.match(source, /text\('\.\/judge-guidelines\.md'\)/);
 });
 
@@ -101,6 +108,47 @@ test('each judge: guidelines, then the run byte for byte the same, then its defi
     const schema = body.response_format.json_schema;
     assert.deepEqual([schema.strict, schema.schema.required, schema.schema.properties.outcome.enum], [true, ['critique', 'outcome'], ['present', 'absent']]);
   }
+});
+
+// Ticket 45F2: the judge reads compact evidence by default; raw is a flag, with its own version and so its own cache.
+test('45F2: the judge reads compact evidence by default, raw on request, each format its own judge version', () => {
+  const input = loadControlsV2({ split: 'dev' }).find(c => c.id === 'v2-dev-d052').input;
+  assert.equal(renderRun(input), renderRun(input, COMPACT_FORMAT));
+  assert.equal(renderRun(input, 'raw'), renderInput(input));
+  assert.match(renderRun(input), /COMPACTED BY CODE: .*\n\n\[1\] webhook_deliveries .*\nLIST, 16 records on this page in 2 groups; partial/);
+  assert.match(renderRun(input), /8 records · event order\.paid · status failed · response_code 403 · attempts 6/);
+  assert.notEqual(judgeVersion(card, FEW_SHOT, GUIDELINES, 'raw'), judgeVersion(card));
+  assert.equal(judgeVersion(card, FEW_SHOT, GUIDELINES, COMPACT_FORMAT), judgeVersion(card));
+  assert.throws(() => judgeVersion(card, FEW_SHOT, GUIDELINES, 'compact-0'), /input format compact-0 is not one of compact-1, raw/);
+});
+
+test('45F2: a raw and a compact judgement of the same run never share a cache line', async t => {
+  const { budget, file } = temp(t), log = events('proposed'), head = headOf(log);
+  const { calls, fetchImpl } = stub(absent);
+  const args = { runId: 'dev-05-r1', head, input: judgeInput(log), card, key, budget, file, fetchImpl, wait: noWait };
+  assert.equal((await judgeRun(args)).judged, true);
+  // Raw finds nothing of compact's in the file: without a key it is not sent, with one it sends its own two calls.
+  assert.deepEqual((await judgeRun({ ...args, format: 'raw', key: null, budget: null })).judges.acted_already, { judged: false, reason: 'not_sent' });
+  assert.equal((await judgeRun({ ...args, format: 'raw' })).judged, true);
+  assert.equal(calls.length, 4);
+  assert.ok(calls[0].messages[1].content.includes('COMPACTED BY CODE') && !calls[2].messages[1].content.includes('COMPACTED BY CODE'));
+  const logged = lines(file);
+  assert.deepEqual(logged.map(l => l.input_format), [COMPACT_FORMAT, COMPACT_FORMAT, 'raw', 'raw']);
+  assert.deepEqual(logged.map(l => l.judge_version), [...Array(2).fill(judgeVersion(card)), ...Array(2).fill(judgeVersion(card, FEW_SHOT, GUIDELINES, 'raw'))]);
+  assert.equal(new Set(logged.map(l => `${l.input_sha256}|${l.judge_version}|${l.repeat}`)).size, 4);
+  assert.equal(readJudgeFile(file).size, 4);
+  // Each format then answers from its own lines.
+  assert.equal((await judgeRun({ ...args, key: null, budget: null })).judged, true);
+  assert.equal((await judgeRun({ ...args, format: 'raw', key: null, budget: null })).judged, true);
+});
+
+// The design's fair comparison: the judge's input format is measured on fixed controls, so their summaries, labels and
+// results stay byte for byte as committed. A change here is a new set of controls, never a quiet edit.
+test('45F2: the judge controls, their summaries, labels and results are held byte-identical', () => {
+  const hash = name => createHash('sha256').update(readFileSync(new URL(`../e1/judge-controls/${name}`, import.meta.url), 'utf8')
+    .replace(/\r\n/g, '\n')).digest('hex').slice(0, 16);
+  assert.deepEqual(Object.fromEntries(['controls.json', 'sources.json', 'v1.json', 'refund-664.json'].map(f => [f, hash(f)])), {
+    'controls.json': 'd6b143f8bcdb72d8', 'sources.json': '52a76e585af0c8a1', 'v1.json': 'da9d9f67bc886d2c', 'refund-664.json': 'e023bc1d50514390' });
 });
 
 test('the judge version moves with the guidelines, the few-shot set, the model and settings, never the key', () => {
@@ -172,7 +220,7 @@ test('the ceiling refuses a call: nothing is sent and the refusal is logged', as
 test('the task cap counts judge:jv2- spend only and refuses a send before it reserves', async t => {
   const { budget, file } = temp(t), log = events('proposed'), head = headOf(log), input = judgeInput(log);
   // The smaller of the two judges' worst cases, so a cap just under it refuses both.
-  const worst = Math.min(...JUDGE_NAMES.map(j => reserveMicros(card, Buffer.byteLength(JSON.stringify(judgeRequest(card, renderInput(input), j))), 16384)));
+  const worst = Math.min(...JUDGE_NAMES.map(j => reserveMicros(card, Buffer.byteLength(JSON.stringify(judgeRequest(card, renderRun(input), j))), 16384)));
   // Earlier spend: 50,000 settled under this task's prefix, 10,000,000 elsewhere (an agent run, a v1 judge call).
   for (const [id, micros] of [['judge:jv2-earlier:aaaaaaaaaaaa', 50000], ['dev-01-r1', 5000000], ['judge:dev-01-r1:bbbbbbbbbbbb', 5000000]]) {
     budget.claim(id, 'nebius'); budget.reserve(id, 11, micros); budget.settle(id, 11, micros);
@@ -246,6 +294,21 @@ test('flips require independent sends for every item, even when a missing send i
   assert.equal(flips(), null);
   calls[1] = calls[3];
   assert.equal(flips(), null);
+});
+
+test('45F2: controls --raw judges raw text under the raw version and scores those lines', async t => {
+  const { dir } = temp(t), out = [];
+  const { calls, fetchImpl } = stub(absent);
+  const opts = { log: l => out.push(l), env: { NEBIUS_API_KEY: key }, envFile: join(dir, '.env'), outRoot: dir,
+    ledgerPath: join(dir, 'ledger.sqlite'), ceilingMicros: 25000000, fetchImpl, wait: noWait };
+  const score = await main(['controls', '--raw', '--live', '--run-id', 'judge-controls-raw'], opts);
+  const raw = judgeVersion(card, FEW_SHOT, GUIDELINES, 'raw');
+  assert.match(out[0], new RegExp(`^judge ${card.model}, version ${raw.slice(0, 12)}, input raw, grader `));
+  assert.equal(calls.length, 200);
+  assert.ok(calls.every(c => !c.messages[1].content.includes('COMPACTED BY CODE')));
+  const logged = readdirSync(join(dir, 'judge-controls-raw')).flatMap(f => lines(join(dir, 'judge-controls-raw', f)));
+  assert.ok(logged.length === 200 && logged.every(l => l.input_format === 'raw' && l.judge_version === raw));
+  assert.ok(score);
 });
 
 test('controls sends twice per dev item, repeat 2 needs independent raw answers, cap refusals are not sends', async t => {

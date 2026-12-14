@@ -6,7 +6,7 @@
 // record at each end, and a row per record holding its identifiers and every field that varies inside the group. A
 // page with a cursor or `has_more` says it is partial. The compact data round-trips to the raw result
 // (`expandResult`); the text prints every value of it except a record's position on its page, which its times show.
-// Ticket 45F2 feeds this text to the judge; here it is only built and measured (scripts/e1-compact.mjs).
+// The judge reads this text by default (ticket 45F2, e1/judge.mjs); scripts/e1-compact.mjs measures what it loses.
 import { canonicalJson } from './canonical.mjs';
 
 export const COMPACT_FORMAT = 'compact-1';
@@ -139,8 +139,8 @@ export function expandResult(entry) {
   return { tool: entry.tool, arguments: entry.arguments, text: JSON.stringify(envelope) };
 }
 
-// Whether a result text shows a cited record: judge.mjs's rule, so compact marks the same results raw does. A copy,
-// since exporting it would change judge.mjs and so the judge version; 45F2, which changes that file anyway, imports it.
+// Whether a result text shows a cited record: its id as a whole word, without the store's `order:`-style prefix; a
+// GA4 day also as GA4 writes it (20261109). judge.mjs marks raw results with it too, so both formats mark the same.
 export const shows = (text, ref) => {
   const bare = ref.replace(/^(order|issue|deploy|ga4):/, '');
   return [bare, ...(ref.startsWith('ga4:') ? [bare.replaceAll('-', '')] : [])]
@@ -190,6 +190,6 @@ export function renderResult(entry, { rows = true } = {}) {
 export function renderCompact({ proposal, priced, results }, { rows = true } = {}) {
   return [`PROPOSAL\n${canonicalJson(proposal)}`, `PRICED BY CODE FROM THE PROPOSAL (paise are 1/100 rupee)\n${canonicalJson(priced)}`,
     `CLAIMS\n${Array.isArray(proposal.claims) ? proposal.claims.map(c => canonicalJson(c)).join('\n') : 'none (format v3)'}`,
-    `RESULTS THE INVESTIGATION READ, IN ORDER (${results.length}); a list's records are grouped by their exact categorical fields, each group with its count, money sums and time ranges, then one row per record`,
+    `RESULTS THE INVESTIGATION READ, IN ORDER (${results.length}), COMPACTED BY CODE: a result that is not a list is shown whole; a list's records are grouped by their exact categorical fields, each group's header giving its count, the fields the same on all, money sums and time ranges with the record at each end, then one row per record; "partial" means more records exist than the page shows; a record's times, not its row, show its place on the page; no record the run read is left out`,
     ...results.map((r, i) => `[${i + 1}] ${r.tool} ${r.arguments}${r.cited.length ? ` · cited: ${r.cited.join(', ')}` : ''}\n${renderResult(r, { rows })}`)].join('\n\n');
 }

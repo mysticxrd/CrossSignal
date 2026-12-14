@@ -383,7 +383,7 @@ The share of actual errors the judge flags (true positive rate, TPR). An unjudge
 A flag on a control clean for that judge. The false-alarm rate divides false alarms by all such controls, charging an unjudged clean control as a false alarm.
 
 **Compact evidence**:
-Every result a run read, rewritten by code for the judge: a list's records grouped by their exact categorical fields, each group with its count, money in paise, time ranges and a row per record; every other result kept whole; a partial page said as such. It drops nothing and expands back to the raw results.
+Every result a run read, rewritten by code for the judge: a list's records grouped by their exact categorical fields, each group with its count, money in paise, time ranges and a row per record; every other result kept whole; a partial page said as such. It drops nothing and expands back to the raw results; the judge reads it unless raw is asked for, and each has its own judge version.
 _Avoid_: summary, digest, retrieval
 
 **Contradiction witness**:
