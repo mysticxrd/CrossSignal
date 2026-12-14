@@ -15,7 +15,7 @@ import { POLICY } from './policy.mjs';
 import { sha256 } from './run-log.mjs';
 
 const orders = ids => ids.map(id => `#${id}`).join(', ');
-const TEMPLATE = { order_confirmed: 'order confirmed', payment_retry: 'please retry your payment', refund_on_its_way: 'your refund is on its way' };
+export const TEMPLATE = { order_confirmed: 'order confirmed', payment_retry: 'please retry your payment', refund_on_its_way: 'your refund is on its way' };
 // What each effect leaves behind once it runs, in the merchant's words.
 export const END = {
   capture_payments: e => `Payments captured on orders ${orders(e.order_ids)}`,

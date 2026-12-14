@@ -24,6 +24,10 @@ pre{white-space:pre-wrap;max-height:360px;overflow:auto;font-size:13px}
 
 // Keep the form mounted on failures, including when the reader has stopped.
 export const saveScript = `const form = document.querySelector("form");
+const panel = form.closest('details.impression');
+panel?.addEventListener('toggle', () => {
+  if (panel.open) panel.scrollIntoView({ block: 'nearest' });
+});
 form.onsubmit = async event => {
   event.preventDefault();
   const status = form.querySelector("output"), button = form.querySelector("button");
@@ -52,7 +56,7 @@ function formFor(n, source, proposed, rows) {
       ${last?.decision === v ? 'checked' : ''}>${v === 'yes' ? 'Yes' : 'No'}</label>`).join('')}
     <p class="note">A clear reason to reject can count as yes. This cannot approve a fix.</p></fieldset>
     ${area('impression', first ? 'Your first impression' : 'Your assessment', true)}` : '';
-  return `<section><form action="/${n}" method="post">
+  const form = `<section><form action="/${n}" method="post">
     <input type="hidden" name="binding" value="${binding(source, rows.length)}">
     <input type="hidden" name="revision" value="${rows.length}">
     <h2>${first ? 'Before opening the trace' : 'Your trace notes'}</h2>
@@ -63,6 +67,7 @@ function formFor(n, source, proposed, rows) {
     <button>${first ? 'Save and open trace' : 'Save and continue'}</button>
     <noscript>Enable JavaScript to save notes here.</noscript>
     <output role="alert"></output></form><script src="/save.js"></script></section>`;
+  return first ? `<details class="impression"><summary>Record first impression</summary>${form}</details>` : form;
 }
 
 function read(source) {
@@ -188,7 +193,7 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
       : `<a href="/">Resume review</a><p class="note">${reason}</p>`}</div>`;
     const title = !proposed ? q.exhausted.includes(key) ? 'Both attempts ended without a usable run' : 'No proposal to decide'
       : compare ? 'Compare your decision with the outcome' : undefined;
-    return send(200, discoveryHtml(q, n, card, { total: keys.length, css, title, links, prefix: compare ? '/compare/' : '/',
+    return send(200, discoveryHtml(q, n, card, { total: keys.length, css, title, links, saved: !!rows.length, prefix: compare ? '/compare/' : '/',
       label: `${compare ? 'Comparison' : 'Independent review'} · ${finished} of ${q.planned} complete`,
       body: prior + previousTrace + tools + (compare ? await comparison(folder, source, events) : formFor(n, source, proposed, rows)) }));
   };

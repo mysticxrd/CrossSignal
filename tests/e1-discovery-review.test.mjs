@@ -45,7 +45,9 @@ async function reader(t) {
 
 test('a first impression opens only this trace, survives correction and restart, and cannot be silently replaced', async t => {
   const r = await reader(t), initial = await r.page('/1'), input = { ...fields(initial), ...first };
+  assert.match(initial, /<h1>Revenue fell[\s\S]*Proposed fix[\s\S]*<details class="impression"><summary>Record first impression<\/summary><section><form[\s\S]*Your first impression[\s\S]*<\/form>[\s\S]*Resume review/);
   assert.match(initial, /Your first impression/);
+  assert.doesNotMatch(initial, /Could you safely decide what to do/);
   assert.doesNotMatch(initial, /Tool history|name="observation"|name="problem"|First observable|<pre>/);
   assert.doesNotMatch(initial, hidden);
   assert.equal((await r.get('/compare/1')).status, 403);
@@ -59,6 +61,7 @@ test('a first impression opens only this trace, survives correction and restart,
   assert.equal((await r.post('/1', { ...input, decision: 'yes' })).status, 409);
   const after = await r.page('/');
   assert.match(after, /Tool history/);
+  assert.doesNotMatch(after, /Record first impression/);
   assert.match(after, /Keep &lt;this&gt; first/);
   assert.doesNotMatch(after, hidden);
   assert.equal(fields(after).revision, '1');
@@ -91,6 +94,7 @@ test('no-proposal notes carry no decision, and only the complete batch can compa
   assert.equal(fields(await r.page('/2')).revision, '1');
   assert.match(await r.page('/1'), /Compare outcomes/);
   const compared = await r.page('/compare/1');
+  assert.equal(compared.match(/<h1>/g).length, 1);
   assert.match(compared, /First impression[\s\S]*Tool history[\s\S]*Action grade[\s\S]*Simulated decision[\s\S]*Execution[\s\S]*Landed[\s\S]*48-hour watch[\s\S]*Day 2/);
   assert.doesNotMatch(compared, /<form|<button|name="decision"/);
   assert.match(await r.page('/compare/2'), /First observation[\s\S]*No decision[\s\S]*No watch recorded/);
