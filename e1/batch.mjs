@@ -58,6 +58,14 @@ export const harnessVersion = ({ system, caps = LOOP_CAPS, settings = LOOP_SETTI
 export const batchPin = ({ batch, harness, system, worldVersion, card, cases, repeats }) => ({ batch, harness_version: harness,
   prompt_version: sha256(system), world_version: worldVersion, card, cases: cases.map(c => c.id), repeats });
 
+// A pin from before ticket 45C2 names no prompt version; its harness version already covers the prompt, so it still
+// matches a start that differs only by naming one.
+export function samePin(have, want) {
+  const older = { ...want };
+  if (have && typeof have === 'object' && !Object.hasOwn(have, 'prompt_version')) delete older.prompt_version;
+  return canonicalJson(have) === canonicalJson(older);
+}
+
 // A run's fixed id: readable in front, the hash of everything that makes it this run behind.
 export const batchRunId = ({ batch, caseId, repeat, harness }) => `${caseId}-r${repeat}-${sha256(`${batch}|${caseId}|${repeat}|${harness}`).slice(0, 12)}`;
 
@@ -88,7 +96,7 @@ function pin(folder, want) {
   }
   let have = null;
   try { have = JSON.parse(readFileSync(path, 'utf8')); } catch { /* refused below */ }
-  if (canonicalJson(have) !== canonicalJson(want)) throw refuse('batch_pin_changed', `${path} holds ${JSON.stringify(have)}, this start is ${JSON.stringify(want)}`);
+  if (!samePin(have, want)) throw refuse('batch_pin_changed', `${path} holds ${JSON.stringify(have)}, this start is ${JSON.stringify(want)}`);
 }
 
 // A first attempt that ended void or crashed is restarted once (ticket 16; decision `restart`); a restart that ends

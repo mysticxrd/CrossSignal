@@ -76,6 +76,9 @@ test('a claim the resolver will reject is no reason to refuse; a placeholder tha
   assert.deepEqual(both.error.fields, ['summary', 'summary']);
   assert.match(both.note, /^This proposal breaks 2 rules, each named below\..* summary is 1005 characters.* summary holds the placeholder \{c3\}/);
   assert.deepEqual(placeholderProblems('{c1} {c01} {x1} {c1}', []).map(p => p.note.split(',')[0]), ['summary holds the placeholder {c1}']);
+  // A claim id is the model's own name for a placeholder, so a wrong one is told the names, not to copy one.
+  const named = await TOOLSET_V4.call('propose', { ...base, claims: [claim('x1')] }, { backend });
+  assert.match(named.note, /^claims\[0\]\.id must be one of c1, c2, .*c10\./);
 });
 
 // The resolver's own rules are tested in e1-claims.test.mjs; this is the wire shape: filters as key and value pairs.

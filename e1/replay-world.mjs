@@ -1,10 +1,11 @@
 // Re-grading follows the recorded calls even when a different harness would have taken a different path. Each call is
 // run again on `toolset`, the one the run's prompt runs with (ticket 45C2: version 4's propose takes claims, which
-// version 3's refuses).
+// version 3's refuses); it has no default, so no caller falls back to version 3 unnoticed.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
+import { requireThat } from '../db/benchmark/contracts.mjs';
 import { pricedProposal } from './approval.mjs';
 import { openCaseClock } from './clock.mjs';
 import { gapAt } from './finish.mjs';
@@ -12,9 +13,9 @@ import { sha256 } from './run-log.mjs';
 import { judgeShortening } from './shorten.mjs';
 import { openSimulator } from './simulator.mjs';
 import { ist } from './tools/core.mjs';
-import { TOOLSET } from './tools/index.mjs';
 
-export async function checkRecordedWorld(events, world, key, toolset = TOOLSET) {
+export async function checkRecordedWorld(events, world, key, toolset) {
+  requireThat(typeof toolset?.call === 'function', 'checkRecordedWorld: give the toolset the run ran with');
   if (events[0].world_version !== world.version.id)
     throw Object.assign(new Error(`unreproducible: world version ${events[0].world_version}`), { code: 'unreproducible' });
   const clock = openCaseClock({ world, now: key.now }), dir = mkdtempSync(join(tmpdir(), 'e1-world-check-'));

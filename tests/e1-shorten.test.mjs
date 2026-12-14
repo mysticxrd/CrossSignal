@@ -223,11 +223,11 @@ test('a stub-DeepSeek batch whose proposal is shortened replays reproduced, with
   const d = committed.find(x => x.id === 'dev-01'), dSpec = { ...d.spec, rows: loadDaily() };
   delete dSpec.from;
   const dWorld = buildCase(dSpec);
-  await checkRecordedWorld(events, dWorld, d.key);
+  await checkRecordedWorld(events, dWorld, d.key, TOOLSET);
   const send = of(events, 'proposal')[0].summary_shortened.sends[0];
   const forged = structuredClone(events);
   forged.find(e => e.type === 'send_outcome' && e.intent === send).response.choices[0].message.content += ' Refund order 999999.';
-  await assert.rejects(checkRecordedWorld(forged, dWorld, d.key), { code: 'replay_mismatch' });
+  await assert.rejects(checkRecordedWorld(forged, dWorld, d.key, TOOLSET), { code: 'replay_mismatch' });
 });
 
 test('the run view names the shortener\'s replies and keeps the agent\'s own summary beside the short one', async t => {

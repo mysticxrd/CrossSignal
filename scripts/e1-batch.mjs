@@ -33,8 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
-import { NAME, batchPin, harnessVersion, readLog, runBatch, surveyBatch } from '../e1/batch.mjs';
-import { canonicalJson } from '../e1/canonical.mjs';
+import { NAME, batchPin, harnessVersion, readLog, runBatch, samePin, surveyBatch } from '../e1/batch.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { CODE_KEY, codeCard, codeProvider } from '../e1/code-provider.mjs';
 import { LOOP_CAPS } from '../e1/loop.mjs';
@@ -228,7 +227,7 @@ function startRefusal(plan, card) {
     worldVersion: plan.cases[0].key.world_version, card, cases: plan.cases, repeats: plan.repeats });
   let have = null;
   try { have = JSON.parse(readFileSync(pinned, 'utf8')); } catch { /* an unreadable pin refuses too */ }
-  return canonicalJson(have) === canonicalJson(want) ? null : `batch_pin_changed: ${pinned} holds another harness, world, card, case list or repeat count`;
+  return samePin(have, want) ? null : `batch_pin_changed: ${pinned} holds another harness, prompt, world, card, case list or repeat count`;
 }
 
 function estimate({ plan, budget, capMicros, card, log }) {

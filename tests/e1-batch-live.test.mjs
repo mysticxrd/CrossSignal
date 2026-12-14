@@ -7,17 +7,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { batchRunId, harnessVersion } from '../e1/batch.mjs';
 import { canonicalJson } from '../e1/canonical.mjs';
 import { codeProvider } from '../e1/code-provider.mjs';
 import { loadPriceCard } from '../e1/price-card.mjs';
 import { AGENT_PROMPT, PROMPTS } from '../e1/prompt.mjs';
 import { ledgerAttempt } from '../e1/provider.mjs';
+import { batchResults } from '../e1/results.mjs';
 import { restartId } from '../e1/run.mjs';
 import { ZERO, sha256, verifyChain } from '../e1/run-log.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { LIVE_CARD, batchCommand } from '../scripts/e1-batch.mjs';
 import { checkLog } from '../scripts/e1-replay.mjs';
+import { gradedLogs } from '../scripts/e1-watch-table.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
 import { methods } from '../scripts/verify-e1.mjs';
 
@@ -308,6 +311,11 @@ test('a prompt version 4 batch pins its prompt and harness, records its claims a
   assert.deepEqual(c2, { id: 'c2', ok: false, reason: 'no store_revenue call with from 946684800 and to 946688400 was read in this run' });
   assert.equal(events.filter(e => e.type === 'proposal_retry').length, 0, 'never refused as a malformed proposal');
   assert.equal((await checkLog(join(folder, file))).status, 'reproduced');
+  // e1:results and e1:watch run the recorded calls again on the pinned toolset too, so the v4 run is graded.
+  const manifest = { batch: 'L8', runs: [{ run_id: run.run_id, original: { head: verifyChain(readFileSync(join(folder, file), 'utf8')).head } }] };
+  const results = await batchResults(folder, { keys: JSON.parse(readFileSync(keysPath, 'utf8')), rows: loadDaily(), manifest });
+  assert.deepEqual(results.runs.map(r => r.run_id), [run.run_id]);
+  assert.deepEqual((await gradedLogs(folder)).map(l => l.excluded), [null]);
   // Once the harness no longer matches, the pin's prompt version still picks version 4 and its toolset, so the
   // recorded calls run again as they ran. Without it, version 3's toolset refuses the claims.
   rehashed(folder, file);
@@ -328,5 +336,13 @@ test('a prompt version 3 batch pins version 3, runs version 3\'s toolset, and re
   assert.deepEqual([pin.prompt_version, pin.harness_version], [v3.prompt_version, v3.harness_version]);
   const events = verifyChain(readFileSync(join(folder, `${run.run_id}.jsonl`), 'utf8')).events;
   assert.equal('claims' in events.find(e => e.type === 'proposal'), false);
+  assert.equal((await checkLog(join(folder, `${run.run_id}.jsonl`))).status, 'reproduced');
+  // A pin written before prompt versions were pinned still matches a start under the same harness: the run is
+  // skipped as closed, and the estimate is not refused.
+  const older = { ...pin };
+  delete older.prompt_version;
+  writeFileSync(join(folder, 'batch.json'), JSON.stringify(older));
+  assert.deepEqual((await batchCommand(live('L9', 'dev-01', '6'), { ...options, log: () => {} })).map(r => r.ran), [false]);
+  assert.equal((await batchCommand(live('L9', 'dev-01', '6', '--estimate'), { ...options, env: {}, log: () => {} })).refused, undefined);
   assert.equal((await checkLog(join(folder, `${run.run_id}.jsonl`))).status, 'reproduced');
 });

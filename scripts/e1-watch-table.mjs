@@ -2,7 +2,7 @@
 // Every run log there (outputs/e1-runlogs/<batch>/<run id>.jsonl; the simulator journals are skipped) is checked for
 // its hash chain, graded again against its case's development key, and set beside its stamp's fixed; void and
 // crashed logs are not scored and drop out, so a restarted run counts once. Prints the table as markdown.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { logFiles } from './e1-replay.mjs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +13,7 @@ import { NAME } from '../e1/batch.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { confusionTable, renderTable, runRow } from '../e1/confusion.mjs';
 import { grade } from '../e1/grader/grade.mjs';
+import { pinnedToolset } from '../e1/prompt.mjs';
 import { checkRecordedWorld } from '../e1/replay-world.mjs';
 import { VOID_STATUSES, cardinality, verifyChain } from '../e1/run-log.mjs';
 import { keysPath } from './run-e1-world-report.mjs';
@@ -27,6 +28,9 @@ const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 // then it is told the file and the reason and the log is left out, so one torn file does not hide the rest.
 export async function gradedLogs(folder, { keys = JSON.parse(readFileSync(keysPath, 'utf8')), rows = loadDaily(), onUnreadable = null, only = null } = {}) {
   const worlds = new Map(), out = [];
+  // Ticket 45C2: recorded calls run again on the toolset the batch's pin names; a folder with no pin is version 3's.
+  const pinPath = join(folder, 'batch.json');
+  const toolset = pinnedToolset(existsSync(pinPath) ? JSON.parse(readFileSync(pinPath, 'utf8')) : null);
   const worldOf = c => {
     if (!worlds.has(c.id)) {
       const spec = { ...c.spec, rows };
@@ -53,7 +57,7 @@ export async function gradedLogs(folder, { keys = JSON.parse(readFileSync(keysPa
     requireThat(c, `e1:watch: ${file} names no development case (${events[0]?.case_id})`);
     log.cause = c.key.cause;
     if (!broken) {
-      try { await checkRecordedWorld(events, worldOf(c), c.key); } catch (error) {
+      try { await checkRecordedWorld(events, worldOf(c), c.key, toolset); } catch (error) {
         if (!['replay_mismatch', 'unreproducible'].includes(error.code)) throw error;
         log.excluded = error.message;
         continue;

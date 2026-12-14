@@ -18,12 +18,14 @@ const pairs = description => ({ type: 'array', maxItems: 6, description,
   items: object({ key: { type: 'string', description: 'A key the report\'s rows hold.' }, value: { type: 'string', description: 'The one value it must have.' } }) });
 
 export const MAX_CLAIMS = 10;
-const CLAIM_ID = '^c[1-9][0-9]?$';
+// The ids as an enum, not a pattern: a pattern's refusal tells the model to copy an id from a result, and these are
+// its own names for its placeholders.
+const CLAIM_IDS = Array.from({ length: MAX_CLAIMS }, (_, i) => `c${i + 1}`);
 // Strict mode takes enums, so a claim's names come from fixed lists; whether its rows, period and sum exist is the
 // resolver's to say.
 const CLAIMS = { type: 'array', maxItems: MAX_CLAIMS, description: `Up to ${MAX_CLAIMS}: one for each placeholder in summary, saying where its figure comes from. No claim holds a number; code works it out.`,
   items: object({
-    id: { type: 'string', pattern: CLAIM_ID, description: 'c1 to c99; summary holds it as {c1}.' },
+    id: { type: 'string', enum: CLAIM_IDS, description: `c1 to c${MAX_CLAIMS}; summary holds it as {c1}.` },
     source: { ...object({ tool: { type: 'string', enum: Object.keys(UNITS) }, from: WINDOW.from, to: WINDOW.to }),
       description: 'The report the figure comes from: a check this run called, with from and to exactly as it was called.' },
     filters: pairs('The rows to keep, each a row key and its value; [] keeps every row. store_revenue counts each order twice, as placed and as paid, so a store_revenue claim keeps orders to one of them.'),

@@ -12,6 +12,7 @@ import { planBatch } from './batch.mjs';
 import { buildCase } from './case.mjs';
 import { grade } from './grader/grade.mjs';
 import { countCalls } from './loop.mjs';
+import { pinnedToolset } from './prompt.mjs';
 import { readRecording } from './replay.mjs';
 import { checkRecordedWorld } from './replay-world.mjs';
 import { restartId } from './run.mjs';
@@ -103,7 +104,7 @@ export async function batchResults(folder, { batch, keys, rows, manifest }) {
       delete spec.from; // the draw window, which only the counterfactual check reads
       worlds.set(c.id, buildCase(spec));
     }
-    try { await checkRecordedWorld(events, worlds.get(c.id), c.key); } catch (error) {
+    try { await checkRecordedWorld(events, worlds.get(c.id), c.key, pinnedToolset(pin)); } catch (error) {
       if (!['replay_mismatch', 'unreproducible'].includes(error.code)) throw error;
       refuse(`${name}: ${error.message}`);
     }

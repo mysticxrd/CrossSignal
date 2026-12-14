@@ -97,7 +97,7 @@ What a proposal holds (a limit counts characters, spaces included, and a text ov
 - cause: the one name that fits what changed, or other.
 - cause_note: what other means, or what the name leaves out, else null; ${length('cause_note')}.
 - summary: for the merchant, what changed, what the records show and what the effects do; write each figure as a claim's placeholder, such as {c1}, never as the number; ${length('summary')}.
-- claims: one for each placeholder in summary, saying where its figure comes from, never the figure: an id, c1 to c99; the source, a report of ${Object.keys(UNITS).join(', ')} that this run read, with the from and to it was called with; filters, the row keys and values that pick its rows; the measure and its unit; the period, window or week_before; the operation, value (the measure summed), change (the window against week_before, in percent) or share (its rows as a percent of whole, wider rows picked by some of the same filters); and the decimals to show. Code works out each figure from that report and puts it in place of the placeholder; a claim code cannot work out is shown as uncertain, with why, and the proposal stands.
+- claims: one for each placeholder in summary, saying where its figure comes from, never the figure: an id, c1 to c10; the source, a report of ${Object.keys(UNITS).join(', ')} that this run read, with the from and to it was called with; filters, the row keys and values that pick its rows; the measure and its unit; the period, window or week_before; the operation, value (the measure summed), change (the window against week_before, in percent) or share (its rows as a percent of whole, wider rows picked by some of the same filters); and the decimals to show. Code works out each figure from that report and puts it in place of the placeholder; a claim code cannot work out is shown as uncertain, with why, and the proposal stands.
 - evidence_ids: the records you read that show it, cited as the tools show them.
 - effects: what to apply once a person approves, or none.
 - asks: orders the merchant should decide, each with why in ${length('reason')}; no effect may target them.
@@ -124,3 +124,7 @@ export const PROMPTS = Object.freeze({ v4: AGENT_PROMPT, v3: v3.text });
 // The toolset a system prompt runs with: version 4 with prompt version 4, which describes claims; version 3 with any
 // other, the earlier prompts and the code policies.
 export const toolsetOf = system => (system === AGENT_PROMPT ? { toolset: TOOLSET_V4, hash: TOOLSET_V4_HASH } : { toolset: TOOLSET, hash: TOOLSET_HASH });
+// The toolset a pinned batch's runs ran with, for every check that runs their recorded calls again: the one its
+// pin's prompt version runs with; version 3 for a pin that names none (every batch before ticket 45C2) or names a
+// code policy's prompt.
+export const pinnedToolset = pin => toolsetOf(AGENT_PROMPTS.find(system => sha256(system) === pin?.prompt_version) ?? v3.text).toolset;
