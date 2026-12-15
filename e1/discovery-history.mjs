@@ -34,11 +34,17 @@ function toolCall(intent, outcome) {
   if (outcome && (typeof outcome.shown !== 'boolean' || typeof outcome.ran !== 'boolean'
       || (!returned && (outcome.shown || outcome.harness_error == null)))) throw Error('Incomplete outcome');
   if (returned && sha256(outcome.result) !== outcome.result_sha256) throw Error('Changed result');
-  const error = returned && JSON.parse(outcome.result).error != null;
+  // Preserve a hash-checked result even when we cannot interpret its envelope.
+  let result;
+  if (returned) {
+    try { result = JSON.parse(outcome.result); } catch { /* Display as plain text. */ }
+  }
   const status = !outcome ? 'missing_outcome' : outcome.harness_error != null ? 'harness_error'
-    : !outcome.ran ? 'refused' : error ? 'tool_error' : 'ran';
+    : !outcome.ran ? 'refused' : result?.error != null ? 'tool_error'
+    : !result || typeof result !== 'object' || Array.isArray(result) ? 'unknown_result' : 'ran';
   return {
-    seq: intent.seq, tool: intent.tool, outcome: outcome?.seq ?? null, status, ran: outcome?.ran ?? null,
+    seq: intent.seq, tool: intent.tool, callId: typeof intent.call_id === 'string' ? intent.call_id : null,
+    outcome: outcome?.seq ?? null, status, ran: outcome?.ran ?? null,
     arguments: intent.arguments, result: returned ? outcome.result : null, harness_error: outcome?.harness_error ?? null,
     returned, added_to_history: outcome?.shown ?? null,
     delivery: null, included_in: [], replies: [],
