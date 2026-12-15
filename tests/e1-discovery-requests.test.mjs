@@ -314,11 +314,12 @@ test('inspector highlights the delta, folds repeated history and shows verified 
   const history = turnHistory(source);
   const [a, b, c] = history.attempts[0].invocations;
   assert.deepEqual(a.request.body, first);
-  assert.equal(b.toolsChanged, true);
-  assert.equal(c.toolsChanged, false);
+  assert.equal(b.request.context.schemasRepeated, false);
+  assert.equal(c.request.context.schemasRepeated, true);
+  assert.equal(c.request.context.choiceRepeated, true);
   const html = traceExplorer(history, '');
   assert.match(html, /<summary>Inputs<\/summary>[\s\S]*Trigger and new messages[\s\S]*21 tool schemas/);
-  assert.match(html, /Tools changed · 1 tool schema[\s\S]*Tool choice[\s\S]*propose/);
+  assert.match(html, /1 tool schema in request order[\s\S]*Tool choice · Changed[\s\S]*propose/);
   assert.match(html, /<details><summary>System prompt[\s\S]*Full request JSON/);
   assert.match(html, /Only this addition[\s\S]*<details data-earlier="3"><summary>Earlier messages · 3/);
   const blocks = [{}, {}, {}], panel = { dataset: { earlier: '3' }, open: true, querySelectorAll: () => blocks,

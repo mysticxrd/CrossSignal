@@ -174,7 +174,6 @@ function attempt(source, events) {
     const request = requests.get(send.seq);
     if (!request) continue;
     send.request = request;
-    send.toolsChanged = request.context.toolsRepeated === false;
   }
   // The trace stops at the priced proposal. Anything later belongs to the outcome stage.
   const ended = boundary ? 'priced_proposal' : events.at(-1).status ?? null;
