@@ -2,6 +2,7 @@
 // Only the investigation loop appends to history. A shortener has its own independent request.
 import { readFileSync } from 'node:fs';
 import { maskedFields } from './discovery-card.mjs';
+import { recordedInput, recordedOutput } from './discovery-inspector.mjs';
 import { historicalRequests } from './discovery-requests.mjs';
 import { cardinality, sha256, verifyChain, VOID_STATUSES, ZERO } from './run-log.mjs';
 import { restartId } from './run.mjs';
@@ -87,7 +88,7 @@ function attempt(source, events) {
       const send = {
         seq: e.seq, turn: e.turn, send: e.send, purpose: e.purpose ?? 'investigation',
         ...(shortening ? { parent_call: parent.seq, try: e.try } : { forced: e.forced, forced_by: e.forced_by }),
-        attempts: [], reply: null, calls: [], notes: [],
+        input: recordedInput(e, verified), attempts: [], reply: null, calls: [], notes: [],
       };
       sends.set(e.seq, send);
       if (!shortening) {
@@ -96,9 +97,13 @@ function attempt(source, events) {
         current = send;
       }
     } else if (e.type === 'send_attempt') {
-      sends.get(e.intent).attempts.push({ seq: e.seq, attempt: e.attempt, http_status: e.http_status, error: e.error });
+      const { seq, attempt, http_status, error, started_at, reserved_micros, settled_micros, backoff_ms, retry_after } = e;
+      sends.get(e.intent).attempts.push({ seq, attempt, http_status, error, started_at, reserved_micros, settled_micros,
+        backoff_ms, retry_after });
     } else if (e.type === 'send_outcome') {
-      if (e.response?.choices?.[0]?.message) sends.get(e.intent).reply = e.seq;
+      const send = sends.get(e.intent);
+      send.output = recordedOutput(e);
+      if (send.output.message) send.reply = e.seq;
     } else if (e.type === 'call_intent') {
       if (!current || current.turn !== e.turn || current.reply === null) throw Error('Detached call');
       current.calls.push(toolCall(e, outcomes.get(e.seq)));
@@ -106,15 +111,32 @@ function attempt(source, events) {
       if (!current || current.turn !== e.turn || (e.type !== 'nudge' && !current.calls.some(c => c.seq === e.intent)))
         throw Error('Detached note');
       current.notes.push({ seq: e.seq, type: e.type, call: e.intent, attempt: e.attempt, text: e.text });
+      if (e.type === 'proposal') {
+        const call = prefix[e.intent];
+        if (call.tool !== 'propose') throw Error('Detached proposal');
+        current.proposal = { original: call.arguments, final: e.arguments, shortened: e.summary_shortened?.accepted === true };
+      }
     }
   }
   const invocations = [...sends.values()];
   deliveries(events, invocations, verified);
   const safe = maskedFields(invocations, prefix);
   if (!safe) throw Error('Unsafe history');
+  // 02a already masked these copies after verifying their bytes. Keep a withheld body unavailable.
+  const requests = new Map(reconstruction.requests?.map(r => [r.recorded.seq, r]));
+  let previous;
+  for (const send of safe) {
+    const request = requests.get(send.seq);
+    if (!request) continue;
+    send.request = request;
+    send.toolsChanged = previous != null && request.body != null
+      && JSON.stringify(previous.tools) !== JSON.stringify(request.body.tools);
+    previous = request.body;
+  }
   // The trace stops at the priced proposal. Anything later belongs to the outcome stage.
   const ended = boundary ? 'priced_proposal' : events.at(-1).status ?? null;
-  return { head: source.head, attempt: events[0].attempt, requests: reconstruction.status, ended, invocations: safe };
+  return { head: source.head, attempt: events[0].attempt, requests: reconstruction.status, ended, invocations: safe,
+    harness_version: events[0].harness_version, prompt_version: reconstruction.prompt_version };
 }
 
 export function turnHistory(source, previous) {

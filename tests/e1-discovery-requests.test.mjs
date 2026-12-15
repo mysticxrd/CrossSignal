@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import { batchRunId } from '../e1/batch.mjs';
 import { turnHistory } from '../e1/discovery-history.mjs';
+import { traceExplorer, traceScript } from '../e1/discovery-trace.mjs';
 import { historicalRequests } from '../e1/discovery-requests.mjs';
 import { closeNotRun, createRunLog, sha256 } from '../e1/run-log.mjs';
 
@@ -242,4 +244,91 @@ test('recorded-only chronology separates shortening tries, refusals, tool failur
   assert.equal(short2.parent_call, b.calls[0].seq);
   assert.deepEqual(last.calls.map(c => c.status), ['harness_error', 'missing_outcome']);
   assert.equal(last.calls[1].added_to_history, null);
+});
+
+test('inspector highlights the delta, folds repeated history and shows verified restrictions and provenance', t => {
+  const { source, first } = fixture(t, { record(log, intents, second) {
+    investigation(log, intents);
+    const appended = [{ role: 'user', content: 'Only this addition' }];
+    const payload = JSON.stringify({ ...second, messages: [...second.messages, ...appended] });
+    log.append('send_intent', { turn: 3, send: 3, forced: true, new_messages: appended,
+      request_sha256: sha256(payload), request_bytes: Buffer.byteLength(payload) });
+  } });
+  const history = turnHistory(source);
+  const [a, b, c] = history.attempts[0].invocations;
+  assert.deepEqual(a.request.body, first);
+  assert.equal(b.toolsChanged, true);
+  assert.equal(c.toolsChanged, false);
+  const html = traceExplorer(history, '');
+  assert.match(html, /<summary>Inputs<\/summary>[\s\S]*Trigger and new messages[\s\S]*21 tool schemas/);
+  assert.match(html, /Tools changed · 1 tool schema[\s\S]*Tool choice[\s\S]*propose/);
+  assert.match(html, /<details><summary>System prompt[\s\S]*Full request JSON/);
+  assert.match(html, /Only this addition[\s\S]*<details data-earlier="3"><summary>Earlier messages · 3/);
+  const pre = {}, panel = { dataset: { earlier: '3' }, open: true, querySelector: () => pre,
+    nextElementSibling: { querySelector: () => ({ textContent: JSON.stringify(c.request.body) }) } };
+  const explorer = { querySelectorAll: selector => selector === 'details[data-earlier]' ? [panel] : [],
+    classList: { toggle() {} } };
+  runInNewContext(traceScript, { document: { querySelector: () => explorer }, location: { hash: '' },
+    matchMedia: () => ({ addEventListener() {} }), addEventListener() {} });
+  panel.ontoggle();
+  assert.deepEqual(JSON.parse(pre.textContent), b.request.body.messages.slice(2));
+  assert.match(html, /<summary>Metadata[\s\S]*Request settings[\s\S]*max_completion_tokens/);
+  assert.ok(html.includes(a.request.recorded.request_sha256));
+  assert.match(html, /Verified before redaction/);
+  assert.doesNotMatch(html, /Reply truncated|person@example|private reasoning|dev-12/);
+});
+
+test('a withheld verified body cannot fall back to unfiltered recorded messages', t => {
+  const next = [{ role: 'user', content: 'Bearer fictional_token_for_testing' }];
+  const { source } = fixture(t, { next, record: investigation });
+  const html = traceExplorer(turnHistory(source), '');
+  assert.match(html, /Verified request withheld by the privacy check/);
+  assert.doesNotMatch(html, /fictional_token/);
+});
+
+test('reply fields are allowlisted, token caps do not prove truncation, and failed sends retain reservations', t => {
+  const { source } = fixture(t, { record(log, [first, second]) {
+    log.append('send_intent', { ...first, turn: 1, t_ms: 12 });
+    log.append('send_attempt', { intent: 1, attempt: 1, http_status: 200, reserved_micros: 1234, settled_micros: 0 });
+    log.append('send_outcome', { intent: 1, latency_ms: 80, backoff_ms: 0, t_ms: 92, response: {
+      prompt_text: 'private prompt', model: 'fixture-model',
+      usage: { prompt_tokens: 12, completion_tokens: 65, total_tokens: 77, prompt_tokens_details: { cached_tokens: 0 },
+        completion_tokens_details: { reasoning_tokens: 37, reasoning: 'private usage' } },
+      choices: [{ finish_reason: 'length', message: { content: '<script>alex@example.org</script>',
+        reasoning: 'private reasoning', reasoning_content: 'private scratchpad', tool_calls: [
+          { id: 'c', function: { name: 'propose', arguments: '{}', reasoning: 'private tool' } }] } }],
+    } });
+    const next = log.append('send_intent', { ...second, turn: 2 });
+    log.append('send_attempt', { intent: next.seq, attempt: 1, reserved_micros: 888, settled_micros: null });
+  } });
+  const html = traceExplorer(turnHistory(source), '');
+  assert.match(html, /&lt;script&gt;a•••••@example.org[\s\S]*Reply truncated/);
+  assert.match(html, /Reasoning tokens<\/dt><dd>37[\s\S]*Output limit \(tokens\)<\/dt><dd>8192/);
+  assert.match(html, /Latency \(ms\)<\/dt><dd>80[\s\S]*Reserved \(µUSD\)<\/dt><dd>1234[\s\S]*Settled \(µUSD\)<\/dt><dd>0/);
+  assert.match(html, /No reply recorded[\s\S]*Reserved \(µUSD\)<\/dt><dd>888[\s\S]*Settled \(µUSD\)<\/dt><dd>Unavailable/);
+  assert.equal(html.split('Reply truncated').length, 2);
+  assert.doesNotMatch(html, /private |reasoning_content|alex@example|<script>/);
+});
+
+test('shortening stays independent and shows original and recorded proposal without private or later fields', t => {
+  const { source } = fixture(t, {
+    change: ({ pin, header }) => { header.harness_version = pin.harness_version = 'a'.repeat(64); },
+    record(log) {
+      log.append('send_intent', { turn: 1, send: 1, new_messages: [{ role: 'user', content: 'trigger' }] });
+      reply(log, 1);
+      const parent = log.append('call_intent', { turn: 1, tool: 'propose', arguments: '{"summary":"long version"}' });
+      const s = log.append('send_intent', { purpose: 'shorten_summary', turn: 1, send: 2, try: 1,
+        new_messages: [{ role: 'user', content: 'Shorten this', reasoning: 'private input' }] });
+      log.append('send_outcome', { intent: s.seq, response: { choices: [{ message: { content: 'brief' } }] } });
+      log.append('call_outcome', { intent: parent.seq, ran: true, shown: false, result, result_sha256: sha256(result) });
+      log.append('proposal', { turn: 1, intent: parent.seq, arguments: { summary: 'brief' }, summary_shortened: { accepted: true } });
+      log.append('priced_proposal', { hidden: 'later price' });
+      log.append('decision', { hidden: 'later decision' });
+    },
+  });
+  const html = traceExplorer(turnHistory(source), '');
+  assert.match(html, /Proposal before shortening[\s\S]*long version[\s\S]*Recorded proposal after shortening[\s\S]*brief/);
+  assert.match(html, /Summary shortening · try 1[\s\S]*Recorded additions only[\s\S]*Shorten this[\s\S]*brief/);
+  assert.doesNotMatch(html, /private input|later price|later decision|Full request JSON/);
+  assert.match(html, /Output limit \(tokens\)<\/dt><dd>Unavailable/);
 });
