@@ -70,15 +70,35 @@ function shorteningBody(model, shorten, delta) {
   };
 }
 
-// Compare the wire representation, including schema order, before redaction can erase differences.
-// Only these comparisons reach the inspector. A withheld send breaks continuity.
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// The pinned toolsets have unique function names. Count a move only when two
+// surviving names switch relative order, even if a definition also changed.
+function schemaChanges(before, after) {
+  const index = tools => new Map(tools.map(tool => [tool.function.name, tool]));
+  const old = index(before), current = index(after);
+  const retained = [...current.keys()].filter(name => old.has(name));
+  const position = new Map([...old.keys()].map((name, i) => [name, i]));
+  return {
+    added: [...current.keys()].filter(name => !old.has(name)),
+    removed: [...old.keys()].filter(name => !current.has(name)),
+    changed: retained.filter(name => !same(old.get(name), current.get(name))),
+    reordered: retained.filter((name, i) => retained.some((other, j) =>
+      (i < j) !== (position.get(name) < position.get(other)))),
+  };
+}
+
+// Compare adjacent verified wire values before masking. A withheld send breaks continuity.
 export function compareContext(previous, body, added) {
-  if (!previous) return {};
-  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const inventory = { schemaHash: sha256(JSON.stringify(body.tools ?? [])) };
+  if (!previous) return inventory;
+  const schemasRepeated = same(previous.tools, body.tools);
+  const choiceRepeated = same(previous.tool_choice, body.tool_choice);
   const split = body.messages.length - added;
   return {
+    ...inventory, schemasRepeated, choiceRepeated,
+    changes: schemasRepeated ? undefined : schemaChanges(previous.tools ?? [], body.tools ?? []),
     systemRepeated: same(previous.messages[0], body.messages[0]),
-    toolsRepeated: same(previous.tools, body.tools) && same(previous.tool_choice, body.tool_choice),
     prefixRepeated: split > 1 && same(previous.messages, body.messages.slice(0, split)),
   };
 }
@@ -131,14 +151,15 @@ function reconstruct(source) {
     if (Buffer.byteLength(payload) !== intent.request_bytes || sha256(payload) !== intent.request_sha256) return failed();
 
     const context = compareContext(previous, body, delta.length);
-    const display = maskedFields(body, chain.events.slice(0, intent.seq + 1));
+    const safe = maskedFields({ body, context }, chain.events.slice(0, intent.seq + 1));
+    const display = safe?.body ?? null;
     // Investigation messages are appended in place. Snapshot the verified prefix before the next turn.
     previous = display ? { ...body, messages: body.messages.slice() } : null;
     requests.push({
       recorded: { seq: intent.seq, request_sha256: intent.request_sha256, request_bytes: intent.request_bytes,
         prompt_sha256: sha256(body.messages[0].content), new_messages: delta.length, forced: intent.forced },
       status: 'verified_reconstruction',
-      context: display ? context : {},
+      context: safe?.context ?? {},
       display: !display ? 'unavailable' : JSON.stringify(display) === payload ? 'exact' : 'redacted',
       body: display,
     });
