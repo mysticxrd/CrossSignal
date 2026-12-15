@@ -11,6 +11,8 @@ import { sha256, verifyChain, ZERO } from '../e1/run-log.mjs';
 import { traceCss, traceExplorer, traceScript } from '../e1/discovery-trace.mjs';
 import { saveScript } from '../e1/discovery-review.mjs';
 import { main } from '../scripts/e1-discovery.mjs';
+import { auditQueue } from './fixtures/e1-audit.mjs';
+import { escapeHtml } from '../e1/view-html.mjs';
 
 const fixtures = fileURLToPath(new URL('./fixtures/e1-runlogs/v1/', import.meta.url));
 const first = { decision: 'no', impression: 'Keep <this> first.' };
@@ -29,9 +31,10 @@ function rewrite(file, rows) {
   return prev;
 }
 
-async function reader(t, commitment) {
+async function reader(t, commitment, batch = 'fixture') {
   const dir = mkdtempSync(join(tmpdir(), 'discovery-')), folder = join(dir, 'batch'), commitmentsDir = join(dir, 'commitments');
-  cpSync(fixtures, folder, { recursive: true });
+  const audit = batch === 'fictional-audit' ? auditQueue(folder) : null;
+  if (!audit) cpSync(fixtures, folder, { recursive: true });
   const file = join(folder, 'proposed.jsonl'), other = join(folder, 'no-action.jsonl');
   if (commitment) {
     mkdirSync(commitmentsDir);
@@ -39,7 +42,7 @@ async function reader(t, commitment) {
     writeFileSync(join(commitmentsDir, 'fixture.json'), typeof body === 'string' ? body : JSON.stringify(body));
   }
   let as = [];
-  const open = () => main(['fixture', '--review', '--from', folder, ...as], { notesDir: dir, commitmentsDir });
+  const open = () => main([batch, '--review', '--from', folder, ...as], { notesDir: dir, commitmentsDir });
   let app = await open();
   const close = () => new Promise(resolve => { app.server.close(resolve); app.server.closeAllConnections(); });
   t.after(async () => { await close(); rmSync(dir, { recursive: true, force: true }); });
@@ -48,9 +51,122 @@ async function reader(t, commitment) {
   const post = (path, data, origin = app.url) => fetch(app.url + path,
     { method: 'POST', headers: { Origin: origin }, body: new URLSearchParams(data) });
   const save = async (path, data) => post(path, { ...fields(await page(path)), ...data });
-  return { dir, folder, commitmentsDir, file, other, db: join(dir, 'fixture.sqlite'), page, get, post, save,
+  return { dir, folder, commitmentsDir, file, other, db: join(dir, batch + '.sqlite'), page, get, post, save, audit,
     restart: async (reviewer = as[1]) => { await close(); as = reviewer ? ['--reviewer', reviewer] : []; app = await open(); } };
 }
+
+function checkAuditTrace(html, run) {
+  const { n, email, result, payment, first, second } = run;
+  assert.ok(html.includes(`wc_list_orders<small>Successful call · event 4 · ${n} ms · ${Buffer.byteLength(result)} bytes (UTF-8) · 1 record returned`));
+  assert.ok(html.includes('Requested elapsed · 1 h'));
+  assert.ok(html.includes('result[0].date_created</th><td>2026-12-04T13:15:00</td><td>2026-12-04 13:15:00</td><td>2026-12-04 07:45:00</td>'));
+  const masked = text => text.replaceAll(email, 'r•••••@example.org');
+  const copies = [...html.matchAll(/Full request JSON · display copy<\/summary><pre tabindex="0">([^<]*)<\/pre>/g)]
+    .map(m => m[1].replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&'));
+  assert.equal(copies.length, 2);
+  for (const [i, body] of [first, second].entries()) {
+    assert.ok(copies[i] === masked(JSON.stringify(body)), 'complete masked request ' + (i + 1));
+    assert.ok(html.includes('in request order · SHA-256 ' + sha256(JSON.stringify(body.tools))));
+  }
+  assert.ok(html.includes('<dt>Removed</dt><dd>' + first.tools.slice(0, -1).map(t => t.function.name).join(', ') + '</dd>'));
+  assert.ok(html.includes('Tool choice · Changed since previous request'));
+  assert.ok(html.includes('Full tool result · display copy</summary><pre tabindex="0">' + escapeHtml(masked(result)) + '</pre>'));
+  assert.ok(html.includes('Reasoning text was recorded and is excluded by review policy.'));
+  assert.ok(html.includes('Reasoning tokens</dt><dd>10</dd>'));
+  assert.ok(!html.includes(sha256('PRIVATE-SCRATCH-' + n)));
+  assert.ok(html.includes('data-pin="' + run.head + ':4"'));
+  if (n === 48) return;
+  const order = html.split('id="order-12136"')[1].split('class="step"')[0];
+  assert.ok(order.includes('href="#a1-e4">wc_list_orders · call 4 · result 5'));
+  assert.ok(order.includes('Returned · row 1 · order:12136 · mentions ' + payment));
+  assert.ok(order.includes('Included in verified requests · <a href="#a1-e6">event 6'));
+  assert.ok(order.includes('href="#a1-e11">Proposal · cited ' + payment));
+  assert.ok(order.includes('No matching return established in this attempt.'));
+}
+
+test('fictional 48-investigation audit keeps comparison closed until every independent review is saved', async t => {
+  const r = await reader(t, null, 'fictional-audit');
+  const seen = new Set();
+  const page = async (path, status = 200) => {
+    const response = await r.get(path), html = await response.text();
+    assert.equal(response.status, status, path);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.match(response.headers.get('content-security-policy'), /default-src 'none'.*script-src 'self'; connect-src 'self'$/);
+    assert.doesNotMatch(html, /PRIVATE-SCRATCH|stub reasoning|reasoning_content|reader\d+@example|<img\b|<iframe\b|(?:src|href|action)="(?:https?:)?\/\//i);
+    if (status !== 200 || !path.startsWith('/compare/')) {
+      assert.doesNotMatch(html, /Action grade|Simulated decision|Automatically approved|<h2>Execution|48-hour watch|fixed_rule|watch_window|oracle_answer|op_intent|verification_mismatch|dev-\d+/);
+    }
+    return html;
+  };
+  const unopened = /Browse by order|wc_list_orders|PRIVATE-SCRATCH|Full request JSON|trace\.js|class="explorer"|Not read\b|\bunread\b|\d+ read\b/;
+  for (const path of ['/1/trace', '/1?order=12136', '/1%23order-12136', '/batch.json', '/49']) await page(path, 404);
+  for (const path of ['/save.js', '/trace.js']) assert.doesNotMatch(await page(path), /pay_A+|send_outcome|sendBeacon|https?:\/\//);
+  const initial = await page('/1#order-12136');
+  assert.doesNotMatch(initial, unopened);
+  const mark = new URLSearchParams(/data-defer="([^"]+)"/.exec(initial)[1].replaceAll('&amp;', '&'));
+  assert.equal((await r.post('/1/defer', mark)).status, 200);
+  await r.restart();
+  assert.equal(new URL((await r.get('/')).url).pathname, '/2');
+  assert.doesNotMatch(await page('/1'), unopened);
+  for (const n of [...Array.from({ length: 47 }, (_, i) => i + 2), 1]) {
+    const path = '/' + n;
+    await page('/compare/' + n, 403);
+    let html = await page(path);
+    assert.ok(html.includes('Run ' + n + ' of 48'));
+    assert.ok(!html.includes('Compare outcomes'));
+    if (n === 1) assert.ok(html.includes('47 of 48 complete') && html.includes('1 deferred'));
+    const proposal = n === 48 ? null : html;
+    if (proposal) {
+      assert.doesNotMatch(html, unopened);
+      const data = { ...fields(html), ...first };
+      if (n === 1) assert.equal((await r.post(path, { ...data, impression: '' })).status, 409);
+      assert.equal((await r.post(path, data)).status, 200);
+      if (n === 1) {
+        await r.restart();
+        assert.equal((await r.post(path, data)).status, 200);
+        await page('/compare/2', 403);
+      }
+      html = await page(path);
+      assert.equal(fields(html).revision, '1');
+    } else assert.ok(html.includes('No proposal to decide') && !html.includes('name="decision"'));
+    const run = r.audit.find(item => html.includes('data-pin="' + item.head + ':4"'));
+    assert.ok(run && !seen.has(run.head));
+    if (proposal) {
+      assert.ok(proposal.includes('Fictional review ' + run.n + '</p>'));
+      assert.ok(proposal.includes('<code>' + run.payment + '</code>'));
+      assert.ok(!proposal.includes(run.head));
+    } else assert.equal(run.n, 48);
+    assert.deepEqual([...new Set(html.match(/pay_A+\d+/g))], [run.payment]);
+    seen.add(run.head);
+    checkAuditTrace(html, run);
+    const save = { ...fields(html), ...(n === 48 ? {} : first), observation: 'Read the returned row', pin: run.head + ':4' };
+    if (n === 1) {
+      assert.equal((await r.post(path, { ...save, pin: ZERO + ':4' })).status, 409);
+      await page('/compare/1', 403);
+    }
+    assert.equal((await r.post(path, save)).status, 200);
+    if (n === 1) {
+      assert.equal((await r.post(path, save)).status, 200);
+      const saved = await page(path);
+      assert.equal(fields(saved).revision, '2');
+      assert.equal((await r.post(path, { ...save, ...fields(saved), decision: 'yes', impression: 'Revised assessment' })).status, 200);
+    }
+  }
+  assert.equal(seen.size, 48);
+  await r.restart();
+  const final = await page('/1#order-12136');
+  assert.equal(fields(final).revision, '3');
+  assert.match(final, /48 of 48 complete[\s\S]*Compare outcomes/);
+  assert.match(final, /First impression[\s\S]*Keep &lt;this&gt; first[\s\S]*Revised assessment/);
+  assert.match(final, /id="a1-e4" tabindex="-1"><p class="pinned-by">[\s\S]*href="#note-1"[\s\S]*href="#note-2"/);
+  const compared = await page('/compare/1');
+  assert.match(compared, /Your original judgment[\s\S]*Keep &lt;this&gt; first[\s\S]*Later notes and corrections[\s\S]*Revised assessment[\s\S]*Action grade[\s\S]*Simulated decision[\s\S]*Execution[\s\S]*48-hour watch/);
+  assert.doesNotMatch(compared, /<form\b|tabindex="[1-9]/);
+  for (const { path, head } of r.audit) {
+    const chain = verifyChain(readFileSync(path, 'utf8'));
+    assert.ok(chain.ok && chain.head === head);
+  }
+});
 
 test('a first impression opens only this trace, survives correction and restart, and cannot be silently replaced', async t => {
   const r = await reader(t), initial = await r.page('/1'), input = { ...fields(initial), ...first };
