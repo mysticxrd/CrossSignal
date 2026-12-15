@@ -1,4 +1,4 @@
-// node scripts/e1-discovery.mjs dev-2 [--from <batch folder>] [--json | --serve | --review]
+// node scripts/e1-discovery.mjs dev-2 [--from <batch folder>] [--json | --serve | --review [--reviewer <name>]]
 // --serve is read-only. --review saves local notes and grades on demand after the batch is complete.
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
@@ -10,13 +10,14 @@ import { decisionCard } from '../e1/discovery-card.mjs';
 import { discoveryHtml } from '../e1/discovery-html.mjs';
 import { openNotes } from '../e1/discovery-notes.mjs';
 import { reviewReader } from '../e1/discovery-review.mjs';
+import { loadCommitment } from '../e1/review-commitment.mjs';
 
 const root = fileURLToPath(new URL('../outputs/e1-runlogs/', import.meta.url));
 
 // Pin once. Re-read only the requested log against its original head on every visit.
-async function serve(discovery, folder, batch, notes) {
+async function serve(discovery, folder, batch, notes, options) {
   const { queue, sources } = discovery;
-  const review = notes && reviewReader(discovery, folder, batch, notes);
+  const review = notes && reviewReader(discovery, folder, batch, notes, options);
   const server = createServer((req, res) => {
     const send = (status, body, type = 'text/html', location) => {
       res.writeHead(status, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store',
@@ -42,16 +43,26 @@ async function serve(discovery, folder, batch, notes) {
   return { server, url: `http://127.0.0.1:${server.address().port}` };
 }
 
-export function main(args, { notesDir = resolve(root, '../e1-discovery') } = {}) {
+export function main(args, { notesDir = resolve(root, '../e1-discovery'),
+  commitmentsDir = fileURLToPath(new URL('../e1/review-commitments/', import.meta.url)) } = {}) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true,
-    options: { from: { type: 'string' }, json: { type: 'boolean' }, serve: { type: 'boolean' }, review: { type: 'boolean' } } });
+    options: { from: { type: 'string' }, json: { type: 'boolean' }, serve: { type: 'boolean' }, review: { type: 'boolean' },
+      reviewer: { type: 'string' } } });
   const [batch] = positionals;
   if (positionals.length !== 1 || !NAME.test(batch) || [values.serve, values.json, values.review].filter(Boolean).length > 1)
-    throw new Error('usage: node scripts/e1-discovery.mjs <batch> [--from <batch folder>] [--json | --serve | --review]');
+    throw new Error('usage: node scripts/e1-discovery.mjs <batch> [--from <batch folder>] [--json | --serve | --review [--reviewer <name>]]');
+  // Read-only modes disclose nothing, so only review loads the commitment. The reader re-reads it at each disclosure.
+  const commitments = () => loadCommitment(commitmentsDir, batch), reviewer = values.reviewer ?? null;
+  const commitment = values.review ? commitments() : null;
+  // A second reviewer is only one the commitment names, and keeps a notes file of their own.
+  if (reviewer !== null && (!values.review || reviewer !== commitment?.overlap?.reviewer))
+    throw new Error(`No committed blind overlap for reviewer ${reviewer} in ${batch}`);
+  const notesFile = name => resolve(notesDir, `${batch}${name ? '.' + name : ''}.sqlite`);
   const folder = resolve(values.from ?? resolve(root, batch));
   const discovery = discoveryQueue(folder, batch);
   if (values.serve || values.review) return serve(discovery, folder, batch,
-    values.review ? openNotes(resolve(notesDir, batch + '.sqlite')) : null);
+    values.review ? openNotes(notesFile(reviewer)) : null,
+    { commitments, reviewer, overlap: reviewer ? commitment.overlap.runs : null, notesFile });
   const q = discovery.queue;
   if (values.json) return JSON.stringify(q, null, 2);
   return [

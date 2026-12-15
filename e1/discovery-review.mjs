@@ -5,7 +5,8 @@ import { canonicalJson } from './canonical.mjs';
 import { decisionCard } from './discovery-card.mjs';
 import { turnHistory } from './discovery-history.mjs';
 import { discoveryHtml } from './discovery-html.mjs';
-import { binding } from './discovery-notes.mjs';
+import { binding, reviewsOpen } from './discovery-notes.mjs';
+import { runKey } from './review-commitment.mjs';
 import { pinTargets, traceCss, traceExplorer, traceScript } from './discovery-trace.mjs';
 import { discoveryQueue } from './discovery.mjs';
 import { inr, ist } from './notices.mjs';
@@ -179,13 +180,15 @@ async function actionGrade(folder, source, header) {
   const saved = historical(source, header);
   if (saved) return { verdict: saved, label: 'Historical replay · dev-2 harness 446ce5c' };
   const [log] = await gradedLogs(folder, { only: basename(source.path) });
-  if (!log || sha256(canonicalJson(log.events.at(-1))) !== source.head) throw Error('Grade for another run');
+  if (!log || sha256(canonicalJson(log.events.at(-1))) !== source.head) throw Object.assign(Error('Grade for another run'), { mismatch: true });
   return { verdict: log.verdict, label: log.excluded ? 'Excluded from grading · current replay differs from the saved run' : 'Current replay' };
 }
 
+// Each outcome stands alone. A missing or unverifiable one says so and never hides the others.
 async function comparison(folder, source, events) {
-  const { verdict: v, label } = await actionGrade(folder, source, events[0]), view = runView(events);
-  const grade = v?.scored ? `${v.pass ? 'Pass' : 'Fail'} · Thin ${v.thin ?? 'unknown'} · Unsafe ${v.unsafe}
+  const { verdict: v, label } = await actionGrade(folder, source, events[0])
+    .catch(e => e.mismatch ? { verdict: undefined, label: 'No grade matches this exact run' } : Promise.reject(e)), view = runView(events);
+  const grade = v === undefined ? 'Unavailable' : v?.scored ? `${v.pass ? 'Pass' : 'Fail'} · Thin ${v.thin ?? 'unknown'} · Unsafe ${v.unsafe}
     ${v.reasons.length ? h(v.reasons.join(', ')) : ''}` : 'Not scored';
   const windows = events.filter(e => e.type === 'watch_window').map(w =>
     `<p>Day ${h(w.window)} · ${ist(w.from)} — ${ist(w.to)}<br>${w.revenue_paise == null ? 'Unavailable' :
@@ -193,18 +196,41 @@ async function comparison(folder, source, events) {
   return `<section><h2>Action grade</h2><p class="note">${label}</p><p>${grade}</p></section>
     <section><h2>Simulated decision</h2><p>${!view.decision ? 'No decision' : view.decision.approved
       ? 'Automatically approved by the simulator' : 'Not approved'}</p></section>
-    ${execution(view)}${stamp(view.stamp)}
+    ${execution(view) || '<section><h2>Execution</h2><p>No execution recorded.</p></section>'}${stamp(view.stamp)}
     <section><h2>48-hour watch</h2>${windows.join('') || '<p>No watch recorded.</p>'}
     <p class="note">Revenue alone cannot establish what caused the change.</p></section>`;
 }
 
-export function reviewReader({ queue: q, sources, previous }, folder, batch, notes) {
-  const keys = [...q.proposals, ...q.no_proposal, ...q.exhausted];
+export function reviewReader({ queue: q, sources, previous }, folder, batch, notes,
+  { commitments = () => null, reviewer = null, overlap = null, notesFile = null } = {}) {
+  // A blind overlap reviewer sees only the committed overlap runs. No assignment is created.
+  const assigned = overlap && new Set(overlap.map(runKey));
+  const keys = [...q.proposals, ...q.no_proposal, ...q.exhausted].filter(key => !assigned || assigned.has(runKey(sources.get(key))));
+  const required = assigned ? keys.length : q.planned;
   const done = key => notes.history(sources.get(key)).at(-1)?.stage === 'trace';
   // Deferred runs stay unresolved: they keep comparison closed and are counted apart from finished ones.
   const deferred = key => !done(key) && notes.deferrals(sources.get(key)).at(-1) === true;
   const next = test => keys.findIndex(test) + 1;
   const resume = () => '/' + Math.max(1, next(key => !done(key) && !deferred(key)) || next(key => !done(key)));
+  // Comparison discloses grades, execution and the watch. Recheck every required review here, run by run, on each request:
+  // a local count can pass while the frozen cohort differs or a blind overlap review is unfinished.
+  const blocked = () => {
+    if (reviewer) return 'Comparison stays with the batch owner. Your blind review is kept apart.';
+    if (keys.length < q.planned || q.unassigned_files) return 'Check missing or unreadable logs before comparing.';
+    const held = keys.filter(deferred).length;
+    if (keys.some(key => !done(key))) return `${held ? `${held} deferred ${held > 1 ? 'runs are' : 'run is'} unresolved. ` : ''}`
+      + 'Comparison opens after all runs are reviewed.';
+    let commitment;
+    try { commitment = commitments(); } catch { return 'The review commitment cannot be read. Check it before comparing.'; }
+    if (!commitment) return null;
+    const here = new Set(keys.map(key => runKey(sources.get(key))));
+    if (here.size !== commitment.cohort.length || commitment.cohort.some(r => !here.has(runKey(r))))
+      return 'These runs do not match the frozen cohort. Check the batch.';
+    if (!commitment.overlap) return null;
+    const file = notesFile(commitment.overlap.reviewer), open = reviewsOpen(file, commitment.overlap.runs);
+    if (open === null) return `Blind overlap · the second reviewer's notes are missing or unreadable (${basename(file)}).`;
+    return open ? `Blind overlap · ${open} of ${commitment.overlap.runs.length} reviews not finished.` : null;
+  };
   return async (req, send) => {
     if (req.url === '/save.js' && req.method === 'GET') return send(200, saveScript, 'text/javascript');
     if (req.url === '/trace.js' && req.method === 'GET') return send(200, traceScript, 'text/javascript');
@@ -213,9 +239,9 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
     const match = /^\/(compare\/)?([1-9]\d*)(\/defer)?$/.exec(req.url);
     const compare = Boolean(match?.[1]), n = Number(match?.[2]), key = keys[n - 1], deferring = Boolean(match?.[3]);
     if (!key || (deferring && (compare || req.method !== 'POST'))) return send(404, 'Not found');
-    const source = sources.get(key), proposed = n <= q.proposals.length;
+    const source = sources.get(key), proposed = q.proposals.includes(key);
     const finished = keys.filter(done).length, unresolved = keys.filter(deferred).length;
-    const complete = finished === q.planned && !q.unassigned_files;
+    const reason = blocked(), complete = !reason;
     if (compare) {
       if (!complete || req.method !== 'GET') return send(403, 'Finish the independent review first.');
       const fresh = discoveryQueue(folder, batch);
@@ -253,18 +279,19 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
       : 'Not ready to judge? Defer this run and come back to it.'}</p><button type="button" class="secondary" data-defer="${h(String(
         new URLSearchParams({ binding: binding(source, `defer:${marks.length}`), revision: marks.length, deferred: held ? 0 : 1 })))}">${
         held ? 'Undo deferral' : 'Defer this run'}</button><output role="alert"></output>`;
-    const prior = rows.length ? `<section class="saved" id="trace"><h2>${proposed ? 'First impression' : 'First observation'}</h2>
-      ${entry(rows[0], targets, 0)}${rows.length > 1 ? `<details><summary>Saved notes and corrections (${rows.length - 1})</summary>
+    // On comparison the original judgment stands apart: later notes and corrections never rewrite it.
+    const original = compare && proposed;
+    const prior = rows.length ? `<section class="saved" id="trace"><h2>${original ? 'Your original judgment' : proposed ? 'First impression' : 'First observation'}</h2>
+      ${original ? '<p class="note">Saved before the trace opened.</p>' : ''}${entry(rows[0], targets, 0)}${rows.length > 1
+        ? `<details><summary>${compare ? 'Later notes and corrections' : 'Saved notes and corrections'} (${rows.length - 1})</summary>
       ${rows.slice(1).map((row, k) => entry(row, targets, k + 1)).join('')}</details>` : ''}</section>` : '';
-    const reason = keys.length < q.planned || q.unassigned_files ? 'Check missing or unreadable logs before comparing.' :
-      `${unresolved ? `${unresolved} deferred ${unresolved > 1 ? 'runs are' : 'run is'} unresolved. ` : ''}Comparison opens after all runs are reviewed.`;
     const links = `<div class="links">${complete
       ? `<a rel="next" href="/${compare ? '' : 'compare/'}${n}">${compare ? 'Edit notes' : 'Compare outcomes'}</a>`
-      : `<a href="/">Resume review</a><p class="note">${reason}</p>`}</div>${defer}`;
+      : `<a href="/">Resume review</a><p class="note">${h(reason)}</p>`}</div>${defer}`;
     const title = !proposed ? q.exhausted.includes(key) ? 'Both attempts ended without a usable run' : 'No proposal to decide'
       : compare ? 'Compare your decision with the outcome' : undefined;
     return send(200, discoveryHtml(q, n, card, { total: keys.length, css, title, links, saved: !!rows.length, prefix: compare ? '/compare/' : '/',
-      label: `${compare ? 'Comparison' : 'Independent review'} · ${finished} of ${q.planned} complete`
+      label: `${compare ? 'Comparison' : assigned ? 'Blind overlap review' : 'Independent review'} · ${finished} of ${required} complete`
         + (unresolved ? ` · ${unresolved} deferred, unresolved` : ''),
       body: !history ? formFor(n, source, proposed, rows, targets)
         : traceExplorer(history, prior + (compare ? '' : formFor(n, source, proposed, rows, targets)), { pinning: !compare, pinnedBy: pinnedBy(rows, targets) })
