@@ -268,7 +268,7 @@ test('inspector highlights the delta, folds repeated history and shows verified 
     nextElementSibling: { querySelector: () => ({ textContent: JSON.stringify(c.request.body) }) } };
   const explorer = { querySelectorAll: selector => selector === 'details[data-earlier]' ? [panel] : [],
     classList: { toggle() {} } };
-  runInNewContext(traceScript, { document: { querySelector: () => explorer }, location: { hash: '' },
+  runInNewContext(traceScript, { document: { querySelector: selector => selector === '.explorer' ? explorer : null }, location: { hash: '' },
     matchMedia: () => ({ addEventListener() {} }), addEventListener() {} });
   panel.ontoggle();
   assert.deepEqual(JSON.parse(pre.textContent), b.request.body.messages.slice(2));

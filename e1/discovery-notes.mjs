@@ -16,7 +16,8 @@ export function openNotes(file) {
   const select = db.prepare('SELECT data FROM notes_v1 WHERE run_id=? AND head=? ORDER BY revision');
   const insert = db.prepare('INSERT INTO notes_v1(run_id,head,revision,data) VALUES(?,?,?,?)');
   const history = s => select.all(s.run_id, s.head).map(row => JSON.parse(row.data));
-  function save(source, proposed, form) {
+  // pins: the exact events the verified trace offers. A pin outside it is refused, never guessed.
+  function save(source, proposed, form, pins = new Set()) {
     const rows = history(source), revision = Number(form.get('revision'));
     if (form.get('revision') !== String(revision) || !Number.isSafeInteger(revision) || revision < 0 || revision > rows.length
         || form.get('binding') !== binding(source, revision)) throw Error('Stale form');
@@ -33,7 +34,13 @@ export function openNotes(file) {
       row.problem = field('problem');
       row.impact = field('impact');
       if (!row.observation) throw Error('Missing observation');
-    }
+      const pin = field('pin');
+      if (pin) {
+        if (!pins.has(pin)) throw Error('Unknown pin');
+        const [head, seq] = pin.split(':');
+        row.pin = { head, seq: Number(seq) };
+      }
+    } else if (field('pin')) throw Error('No pin before the trace');
     const data = JSON.stringify(row);
     if (revision < rows.length) {
       if (JSON.stringify(rows[revision]) !== data) throw Error('Conflicting revision');

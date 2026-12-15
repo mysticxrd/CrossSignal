@@ -6,7 +6,7 @@ import { decisionCard } from './discovery-card.mjs';
 import { turnHistory } from './discovery-history.mjs';
 import { discoveryHtml } from './discovery-html.mjs';
 import { binding } from './discovery-notes.mjs';
-import { traceCss, traceExplorer, traceScript } from './discovery-trace.mjs';
+import { pinTargets, traceCss, traceExplorer, traceScript } from './discovery-trace.mjs';
 import { discoveryQueue } from './discovery.mjs';
 import { inr, ist } from './notices.mjs';
 import { sha256, verifyChain } from './run-log.mjs';
@@ -25,7 +25,28 @@ pre{white-space:pre-wrap;max-height:360px;overflow:auto;font-size:13px}
 [role=alert]{color:#96341a;font-weight:600}button:disabled{opacity:.6}${traceCss}`;
 
 // Keep the form mounted on failures, including when the reader has stopped.
+// The draft, pin included, stays in this browser until a save succeeds, so leaving the page loses nothing.
 export const saveScript = `const form = document.querySelector("form");
+const prefix = "draft:" + location.pathname + ":", key = prefix + form.elements.binding.value;
+try {
+  // A draft written against an older revision can never be restored safely. Drop it.
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const k = localStorage.key(i);
+    if (k?.startsWith(prefix) && k !== key) localStorage.removeItem(k);
+  }
+  const draft = JSON.parse(localStorage.getItem(key) ?? "null");
+  for (const [name, value] of Object.entries(draft ?? {})) {
+    const field = form.elements[name];
+    if (["binding", "revision"].includes(name) || !field || field.value === value) continue;
+    field.value = value;
+    // Never let a restored value sit hidden in a closed section.
+    form.querySelector("[name=" + name + "]")?.closest("details")?.setAttribute("open", "");
+    form.querySelector("output").textContent = "Restored your unsaved draft.";
+  }
+} catch { /* No storage: the form still works, only the draft is not kept. */ }
+const keep = () => { try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(new FormData(form)))); } catch {} };
+form.addEventListener("input", keep);
+form.addEventListener("change", keep);
 const panel = form.closest('details.impression');
 panel?.addEventListener('toggle', () => {
   if (panel.open) panel.scrollIntoView({ block: 'nearest' });
@@ -39,18 +60,28 @@ form.onsubmit = async event => {
     const response = await fetch(form.action, {method:"POST", body:new URLSearchParams(new FormData(form))});
     if (!response.ok) throw Error();
     const next = new URL(await response.text(), location.href);
+    try { localStorage.removeItem(key); } catch {}
     if (next.pathname === location.pathname) {
       history.replaceState(null, "", next);
       location.reload();
     } else location.assign(next);
   } catch {
-    status.textContent = "Unsaved draft. Check the reader and try again. If the run or notes changed, copy this draft before reloading.";
+    status.textContent = "Not saved. The draft is kept in this browser. Check the reader and try again. If the run or notes changed, copy this draft first.";
     button.disabled = false;
   }
 };`;
 
-function formFor(n, source, proposed, rows) {
+const pinValue = pin => pin ? `${pin.head}:${pin.seq}` : '';
+
+function formFor(n, source, proposed, rows, targets) {
   const first = proposed && !rows.length, last = rows.at(-1);
+  // A saved pin the trace no longer offers stays selectable, so a correction never drops it silently.
+  const kept = last?.pin && !targets.some(t => t.value === pinValue(last.pin))
+    ? [{ value: pinValue(last.pin), label: `Kept from your last entry · event ${last.pin.seq}, not in the verified trace` }] : [];
+  const pin = `<label for="pin">First observable failure, if you can point to it</label>
+    <select id="pin" name="pin"><option value="">Not pinned</option>${[...targets, ...kept].map(t => `<option value="${t.value}"
+      ${t.value === pinValue(last?.pin) ? 'selected' : ''}>${h(t.label)}</option>`).join('')}</select>
+    <p class="note">Optional. Choose a turn or tool call here, or press Pin on a step in the trace.</p>`;
   const area = (name, label, required = false) => `<label for="${name}">${label}</label>
     <textarea id="${name}" name="${name}" rows="3" ${required ? 'required' : ''}>${h(last?.[name] ?? '')}</textarea>`;
   const choice = proposed ? `<fieldset><legend>Enough evidence to decide safely?</legend>
@@ -65,7 +96,7 @@ function formFor(n, source, proposed, rows) {
     ${first ? choice : `<p class="note">Saving a correction keeps the original entry.</p>
       ${proposed ? `<details><summary>Correct your assessment</summary>${choice}</details>` : ''}
       ${area('observation', 'What did you observe?', true)}
-      ${area('problem', 'First observable problem, if known')}${area('impact', 'Why did it matter?')}`}
+      ${area('problem', 'First observable problem, if known')}${pin}${area('impact', 'Why did it matter?')}`}
     <button>${first ? 'Save and open trace' : 'Save and continue'}</button>
     <noscript>Enable JavaScript to save notes here.</noscript>
     <output role="alert"></output></form><script src="/save.js"></script></section>`;
@@ -78,9 +109,15 @@ function read(source) {
   return log.events;
 }
 
-const entry = row => [['Safe to decide', row.decision], ['Assessment', row.impression], ['Observation', row.observation],
-  ['First problem', row.problem], ['Impact', row.impact]].filter(([, value]) => value)
-  .map(([label, value]) => `<p class="words"><strong>${label}</strong> · ${h(value)}</p>`).join('');
+function entry(row, targets) {
+  const target = row.pin && targets.find(t => t.value === pinValue(row.pin));
+  return [['Safe to decide', row.decision], ['Assessment', row.impression], ['Observation', row.observation],
+    ['First problem', row.problem]].filter(([, value]) => value)
+    .map(([label, value]) => `<p class="words"><strong>${label}</strong> · ${h(value)}</p>`).join('')
+    + (!row.pin ? '' : `<p><strong>Pinned step</strong> · ${target ? `<a href="#${target.id}">${h(target.label)}</a>`
+      : `event ${row.pin.seq} of attempt ${h(row.pin.head.slice(0, 12))}, not in the verified trace`}</p>`)
+    + (row.impact ? `<p class="words"><strong>Impact</strong> · ${h(row.impact)}</p>` : '');
+}
 
 // Ticket 39 changed tool refusal text. The original dev-2 harness (446ce5c) reproduced 42 scored runs.
 // Pin its local results, never substitute an older grade for a different recording.
@@ -150,14 +187,17 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
     }
     const events = read(source), card = proposed ? decisionCard(source) : null;
     if (proposed && !card) throw Error('Invalid proposal');
-    const rows = notes.history(source);
+    const rows = notes.history(source), trace = () => turnHistory(source, previous.get(key));
     if (form) {
-      const first = notes.save(source, proposed, form);
+      const pins = form.get('pin') ? new Set([...pinTargets(trace()).map(t => t.value), pinValue(rows.at(-1)?.pin)]) : undefined;
+      const first = notes.save(source, proposed, form, pins);
       return send(200, first ? `/${n}#trace` : resume(), 'text/plain');
     }
+    // Build no trace payload until the first impression is saved. A run without a proposal has nothing to judge first.
+    const history = proposed && !rows.length ? null : trace(), targets = history ? pinTargets(history) : [];
     const prior = rows.length ? `<section class="saved" id="trace"><h2>${proposed ? 'First impression' : 'First observation'}</h2>
-      ${entry(rows[0])}${rows.length > 1 ? `<details><summary>Saved notes and corrections (${rows.length - 1})</summary>
-      ${rows.slice(1).map(entry).join('')}</details>` : ''}</section>` : '';
+      ${entry(rows[0], targets)}${rows.length > 1 ? `<details><summary>Saved notes and corrections (${rows.length - 1})</summary>
+      ${rows.slice(1).map(row => entry(row, targets)).join('')}</details>` : ''}</section>` : '';
     const reason = keys.length < q.planned || q.unassigned_files ? 'Check missing or unreadable logs before comparing.' :
       'Comparison opens after all runs are reviewed.';
     const links = `<div class="links">${complete
@@ -167,9 +207,8 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
       : compare ? 'Compare your decision with the outcome' : undefined;
     return send(200, discoveryHtml(q, n, card, { total: keys.length, css, title, links, saved: !!rows.length, prefix: compare ? '/compare/' : '/',
       label: `${compare ? 'Comparison' : 'Independent review'} · ${finished} of ${q.planned} complete`,
-      body: proposed && !rows.length ? formFor(n, source, proposed, rows)
-        // Build no trace payload until the first impression is saved. A run without a proposal has nothing to judge first.
-        : traceExplorer(turnHistory(source, previous.get(key)), prior + (compare ? '' : formFor(n, source, proposed, rows)))
+      body: !history ? formFor(n, source, proposed, rows, targets)
+        : traceExplorer(history, prior + (compare ? '' : formFor(n, source, proposed, rows, targets)), { pinning: !compare })
           + (compare ? await comparison(folder, source, events) : '') }));
   };
 }

@@ -5,9 +5,11 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { canonicalJson } from '../e1/canonical.mjs';
 import { sha256, verifyChain, ZERO } from '../e1/run-log.mjs';
 import { traceCss, traceExplorer } from '../e1/discovery-trace.mjs';
+import { saveScript } from '../e1/discovery-review.mjs';
 import { main } from '../scripts/e1-discovery.mjs';
 
 const fixtures = fileURLToPath(new URL('./fixtures/e1-runlogs/v1/', import.meta.url));
@@ -85,7 +87,7 @@ test('no-proposal notes carry no decision, and only the complete batch can compa
   const other = await r.page('/2');
   assert.match(other, /No proposal to decide/);
   assert.match(other, /class="explorer"/);
-  assert.doesNotMatch(other, /name="decision"|name="impression"|Could you safely|<select/);
+  assert.doesNotMatch(other, /name="decision"|name="impression"|Could you safely|<select(?! id="pin")/);
   assert.doesNotMatch(other, hidden);
   assert.equal((await r.save('/2', trace)).status, 409);
   const note = { ...fields(other), observation: 'Run ended here' };
@@ -217,4 +219,88 @@ test('shortening requests nest under their propose call in log order, and the ti
   assert.deepEqual([...html.matchAll(/class="step" id="(a1-e\d+)"/g)].map(m => m[1]), ['a1-e1', 'a1-e4', 'a1-e6', 'a1-e8', 'a1-e9']);
   // The shared header style makes every <nav> a centred flex row, which would hide the top of a long trace.
   assert.match(traceCss, /\.timeline\{display:block/);
+});
+
+test('one review per run can pin an exact turn or tool call, restart-safe, idempotent and never guessed', async t => {
+  const r = await reader(t), db = () => new DatabaseSync(r.db);
+  await r.save('/1', first);
+  const page = await r.page('/1');
+  const options = [...page.matchAll(/<option value="([a-f0-9]{64}:\d+)"/g)].map(m => m[1]);
+  const [head] = options[0].split(':');
+  // Requests and tool calls only, in log order. Harness notes and later outcome events are not pin targets.
+  assert.deepEqual(options.map(o => o.split(':')[1]), ['1', '4', '6', '9']);
+  assert.deepEqual([...page.matchAll(/data-pin="([^"]+)"/g)].map(m => m[1]), options);
+  assert.doesNotMatch(page, /<option value="[^"]*" selected/);
+  const pinned = { ...fields(page), ...trace, pin: `${head}:4` };
+  for (const pin of [`${head}:11`, `${head}:999`, `${'0'.repeat(64)}:4`, '4', `${head}:4:1`])
+    assert.equal((await r.post('/1', { ...pinned, pin })).status, 409, pin);
+  assert.equal((await r.post('/1', { ...fields(await r.page('/1')), ...first, pin: `${head}:4` })).status, 409);
+  const count = () => { const d = db(); try { return d.prepare('SELECT count(*) AS n FROM notes_v1').get().n; } finally { d.close(); } };
+  assert.equal(count(), 1);
+  assert.equal((await r.post('/1', pinned)).status, 200);
+  assert.equal((await r.post('/1', pinned)).status, 200); // The same retry adds nothing.
+  assert.equal((await r.post('/1', { ...pinned, pin: `${head}:9` })).status, 409);
+  assert.equal(count(), 2);
+  await r.restart();
+  const saved = await r.page('/1');
+  assert.match(saved, /<strong>Pinned step<\/strong> · <a href="#a1-e4">Attempt 1 · turn 1 · store_revenue<\/a>/);
+  assert.match(saved, new RegExp(`<option value="${head}:4"\\s+selected>`));
+  assert.match(saved, /data-pin="[a-f0-9]{64}:4" aria-pressed="false">Pin as first observable failure/);
+  // A correction can move or clear the pin. Every earlier entry stays.
+  assert.equal((await r.save('/1', { ...trace, pin: '' })).status, 200);
+  const rows = (() => { const d = db(); try { return d.prepare('SELECT data FROM notes_v1 ORDER BY revision').all().map(x => JSON.parse(x.data)); } finally { d.close(); } })();
+  assert.deepEqual(rows.map(x => x.pin ?? null), [null, { head, seq: 4 }, null]);
+  assert.doesNotMatch(saved, /diagnos|categor/i);
+  // A pin the trace no longer offers stays selected and savable, so a later correction cannot drop it silently.
+  const d = db();
+  try {
+    const run = d.prepare('SELECT run_id, head FROM notes_v1 LIMIT 1').get();
+    d.prepare('INSERT INTO notes_v1(run_id,head,revision,data) VALUES(?,?,3,?)').run(run.run_id, run.head,
+      JSON.stringify({ stage: 'trace', decision: 'no', impression: first.impression, observation: 'old', problem: '', impact: '',
+        pin: { head: 'f'.repeat(64), seq: 4 } }));
+  } finally { d.close(); }
+  const kept = await r.page('/1');
+  assert.match(kept, new RegExp(`<option value="${'f'.repeat(64)}:4"\\s+selected>Kept from your last entry`));
+  assert.match(kept, /Pinned step<\/strong> · event 4 of attempt ffffffffffff, not in the verified trace/);
+  assert.equal((await r.save('/1', { ...trace, pin: `${'f'.repeat(64)}:4` })).status, 200);
+  assert.equal((await r.post('/1', { ...fields(await r.page('/1')), ...trace, pin: `${'e'.repeat(64)}:4` })).status, 409);
+});
+
+test('the draft and pin survive leaving the page and a failed save, and clear only after a save succeeds', async () => {
+  const store = new Map(), listeners = {};
+  const values = { binding: 'b1', revision: '1', observation: '', pin: '' };
+  const elements = Object.fromEntries(Object.keys(values).map(k => [k, { get value() { return values[k]; }, set value(v) { values[k] = v; } }]));
+  const button = {}, status = {}, details = { setAttribute(name) { this[name] = true; } };
+  const form = { elements, action: '/1', closest: () => null,
+    querySelector: q => q === 'output' ? status : q.startsWith('[name=') ? { closest: () => details } : button,
+    addEventListener: (type, f) => { listeners[type] = f; } };
+  let response = { ok: false };
+  const context = { document: { querySelector: () => form }, location: { pathname: '/1', href: 'http://x/1' },
+    localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k),
+      get length() { return store.size; }, key: i => [...store.keys()][i] ?? null },
+    FormData: class { constructor() { return Object.entries(values); } }, URLSearchParams, URL,
+    fetch: async () => response, history: { replaceState() {} } };
+  const load = () => runInNewContext(saveScript, { ...context });
+  store.set('draft:/1:old-revision', '{"observation":"stale"}');
+  store.set('draft:/2:b9', '{"observation":"another run"}');
+  load();
+  assert.deepEqual([...store.keys()], ['draft:/2:b9']); // Only this run's stale revision is dropped.
+  store.clear();
+  values.observation = 'Halfway through';
+  values.pin = 'h:4';
+  listeners.change();
+  values.observation = values.pin = '';
+  load(); // Navigating away and back reloads the page and its script.
+  assert.deepEqual([values.observation, values.pin], ['Halfway through', 'h:4']);
+  assert.equal(status.textContent, 'Restored your unsaved draft.');
+  assert.equal(details.open, true); // A restored value never stays hidden in a closed section.
+  await form.onsubmit({ preventDefault() {} });
+  assert.match(status.textContent, /Not saved\. The draft is kept/);
+  assert.equal(JSON.parse(store.get('draft:/1:b1')).pin, 'h:4');
+  response = { ok: true, text: async () => '/2' };
+  context.location.assign = () => {};
+  await form.onsubmit({ preventDefault() {} });
+  assert.equal(store.size, 0);
+  context.localStorage.getItem = () => { throw Error('blocked'); };
+  assert.doesNotThrow(load);
 });
