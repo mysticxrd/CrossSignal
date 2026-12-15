@@ -90,6 +90,7 @@ if (explorer) {
     const at = links.find(a => a.hash === location.hash) ?? links[0];
     links.forEach(a => a === at ? a.setAttribute("aria-current", "step") : a.removeAttribute("aria-current"));
     const target = location.hash && document.getElementById(location.hash.slice(1));
+    target?.closest?.("details")?.setAttribute("open", ""); // An earlier saved entry sits in a collapsed list.
     show(Math.max(0, panes.findIndex(p => target && p.contains(target))));
   };
   tabs.forEach((t, i) => {
@@ -101,6 +102,7 @@ if (explorer) {
     a.onkeydown = e => keys(links, i, e, k => links[k].focus(), ["ArrowUp", "ArrowDown"]);
   });
   // The pin lives in the notes form, so it saves, retries and keeps a draft with the rest of the review.
+  // Selecting, linking or reading another step never touches it: only a pin button or the select changes it.
   const select = document.querySelector("select[name=pin]");
   const pins = [...explorer.querySelectorAll("[data-pin]")];
   const pinned = () => pins.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.pin === select?.value)));
@@ -179,7 +181,8 @@ function noteStep(a, at, n) {
     n.text ? `<p class="words">${h(n.text)}</p>` : '<p class="note">Recorded from the propose call in this turn.</p>');
 }
 
-export function traceExplorer(history, notes, { pinning = false } = {}) {
+// pinnedBy maps a step id to links back to the saved notes that pinned it; the notes link forward to the step.
+export function traceExplorer(history, notes, { pinning = false, pinnedBy = new Map() } = {}) {
   const tabs = ['Trace', 'Detail', 'Notes'].map((name, i) => `<button type="button" role="tab" id="tab-${i}"
     aria-controls="${['pane-timeline', 'pane-detail', 'pane-notes'][i]}" aria-selected="${!i}">${name}</button>`).join('');
   let timeline, detail;
@@ -219,7 +222,8 @@ export function traceExplorer(history, notes, { pinning = false } = {}) {
         <ol>${turns.join('') || '<li class="note">No model requests recorded.</li>'}</ol></li>`);
     }
     timeline = `<ol>${items.join('')}</ol>`;
-    detail = steps.join('') || '<p>No steps recorded.</p>';
+    detail = steps.map(s => s.replace(/^(<div class="step" id="([^"]+)" tabindex="-1">)/, (open, _, id) => open + (pinnedBy.get(id) ?? '')))
+      .join('') || '<p>No steps recorded.</p>';
   }
   return `<div class="explorer"><div class="tabs" role="tablist" aria-label="Trace panes">${tabs}</div>
     <nav class="pane timeline" id="pane-timeline" aria-label="Trace steps"><h2>Trace</h2>${timeline}</nav>

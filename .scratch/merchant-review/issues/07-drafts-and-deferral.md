@@ -4,8 +4,8 @@
 
 **Blocked by:** 02e
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Indicate unsaved drafts. Only explicit first-impression submission can unlock the trace. Draft saves never finalize judgments.
-- [ ] Support optional deferral with a separate unresolved count. Keep typing safe from shortcuts.
-- [ ] Link annotations and events accessibly in both directions. Test that selecting another event never moves a saved pin.
+- [x] Indicate unsaved drafts. Only explicit first-impression submission can unlock the trace. Draft saves never finalize judgments.
+- [x] Support optional deferral with a separate unresolved count. Keep typing safe from shortcuts.
+- [x] Link annotations and events accessibly in both directions. Test that selecting another event never moves a saved pin.
