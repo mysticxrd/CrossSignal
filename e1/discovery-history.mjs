@@ -29,22 +29,63 @@ function checkRestart(events, prior, previous) {
     throw Error('Unrelated attempt');
 }
 
+const collections = new Set(['fetch_all_payments', 'fetch_order_payments', 'fetch_all_refunds',
+  'webhook_deliveries', 'list_messages', 'search_plugin_issues']);
+const checks = new Set(['store_revenue', 'payment_outcomes', 'compare_records', 'late_authorizations', 'webhook_delivery_stats']);
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// Count the returned page only. A total, a cursor or a nested array of line items
+// cannot establish how many records the call returned.
+function resultFacts(tool, result) {
+  let page;
+  if (collections.has(tool)) page = result.items;
+  else if (tool === 'wc_list_orders' || tool === 'list_deploys') page = result;
+  else if (checks.has(tool)) page = result.rows;
+  else if (tool === 'ga4_run_report') {
+    // E1 omits both rows and rowCount on an empty GA4 report.
+    if (result.kind === 'analyticsData#runReport' && !('rows' in result) && !('rowCount' in result)
+      && Array.isArray(result.dimensionHeaders) && Array.isArray(result.metricHeaders)) return { records: 0 };
+    page = result.rows;
+  } else if (tool === 'wc_get_order' && Number.isSafeInteger(result.order?.id)) return { records: 1 };
+  else if (tool === 'fetch_payment' && typeof result.id === 'string' && result.id) return { records: 1 };
+  // These replies have no page of records. Never count orders in a proposal as returned evidence.
+  else if ((tool === 'wc_system_status' && record(result.environment))
+    || (tool === 'capture_settings' && typeof result.capture === 'string')
+    || (tool === 'price_orders' && record(result.recoverable))
+    || (tool === 'wait' && Number.isSafeInteger(result.now))
+    || (tool === 'propose' && typeof result.kind_of_action === 'string')) return {};
+  if (Array.isArray(page) && page.every(record)) return { records: page.length };
+}
+
+function resultStatus(tool, outcome) {
+  if (!outcome) return { status: 'missing_outcome' };
+  if (outcome.harness_error != null) return { status: 'harness_error' };
+  if (!outcome.ran) return { status: 'refused' };
+  const unknown = { status: 'unknown_result' };
+  let envelope;
+  try { envelope = JSON.parse(outcome.result); } catch { return unknown; }
+  // E1 writes compact JSON. Keep ambiguous or unrecognized bytes available as text.
+  if (!record(envelope) || JSON.stringify(envelope) !== outcome.result) return unknown;
+  if ('error' in envelope)
+    return record(envelope.error) && Object.keys(envelope.error).length && !('result' in envelope)
+      ? { status: 'tool_error' } : unknown;
+  const { result } = envelope;
+  if (!record(result) && !Array.isArray(result)) return unknown;
+  const facts = resultFacts(tool, result);
+  return facts ? { status: 'ran', ...facts } : unknown;
+}
+
 function toolCall(intent, outcome) {
   const returned = typeof outcome?.result === 'string';
   if (outcome && (typeof outcome.shown !== 'boolean' || typeof outcome.ran !== 'boolean'
       || (!returned && (outcome.shown || outcome.harness_error == null)))) throw Error('Incomplete outcome');
   if (returned && sha256(outcome.result) !== outcome.result_sha256) throw Error('Changed result');
-  // Preserve a hash-checked result even when we cannot interpret its envelope.
-  let result;
-  if (returned) {
-    try { result = JSON.parse(outcome.result); } catch { /* Display as plain text. */ }
-  }
-  const status = !outcome ? 'missing_outcome' : outcome.harness_error != null ? 'harness_error'
-    : !outcome.ran ? 'refused' : result?.error != null ? 'tool_error'
-    : !result || typeof result !== 'object' || Array.isArray(result) ? 'unknown_result' : 'ran';
+  const latency = outcome?.latency_ms;
   return {
     seq: intent.seq, tool: intent.tool, callId: typeof intent.call_id === 'string' ? intent.call_id : null,
-    outcome: outcome?.seq ?? null, status, ran: outcome?.ran ?? null,
+    outcome: outcome?.seq ?? null, ...resultStatus(intent.tool, outcome), ran: outcome?.ran ?? null,
+    latency_ms: Number.isSafeInteger(latency) && latency >= 0 ? latency : null,
+    result_bytes: returned ? Buffer.byteLength(outcome.result, 'utf8') : null,
     arguments: intent.arguments, result: returned ? outcome.result : null, harness_error: outcome?.harness_error ?? null,
     returned, added_to_history: outcome?.shown ?? null,
     delivery: null, included_in: [], replies: [],
