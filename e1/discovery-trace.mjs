@@ -2,6 +2,7 @@
 // The reader builds it only after the review stage allows the trace, so withholding happens on the server.
 // Steps are selected by fragment links: moving through the trace never reloads the page or drops a draft.
 import { escapeHtml as h } from './view-html.mjs';
+import { inspector } from './discovery-inspector.mjs';
 
 const CALL = { ran: 'Ran', tool_error: 'Tool error', refused: 'Refused', harness_error: 'Harness error',
   missing_outcome: 'No outcome recorded' };
@@ -25,6 +26,12 @@ export const traceCss = `
 .timeline a{display:block;padding:4px 8px;border-radius:6px;color:inherit;text-decoration:none;font-size:14px}
 .timeline a:hover{background:#edf6f4}.timeline a[aria-current]{background:#dcefeb;font-weight:650}
 .timeline small,.step .eyebrow{display:block}
+.inspector{margin-top:16px;overflow-wrap:anywhere}.inspector details{border-top:1px solid var(--rule)}
+.inspector summary{padding:10px 0;font-weight:600}.inspector>details>summary{color:var(--accent);font-size:18px}
+.inspector pre{padding:12px;background:#f6f8f8;border-radius:6px;line-height:1.55}
+.additions{border-left:3px solid var(--accent);padding-left:10px}
+.inspect-values{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px 12px}
+.inspect-values dd,.inspect-values dt{margin:0;font-size:14px;letter-spacing:0;font-weight:500}
 @supports selector(:has(*)){.detail .step{display:none}
   .detail .step:target,.detail:not(:has(.step:target)) .step:first-child{display:block}}
 .facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;padding:10px 0}
@@ -36,6 +43,15 @@ export const traceCss = `
 // Progressive: without script the panes stack. Narrow screens get an ARIA tab list.
 export const traceScript = `const explorer = document.querySelector(".explorer");
 if (explorer) {
+  // Reuse the masked request instead of sending a second copy of every previous turn.
+  explorer.querySelectorAll("details[data-earlier]").forEach(panel => {
+    panel.ontoggle = () => {
+      if (!panel.open) return;
+      const request = JSON.parse(panel.nextElementSibling.querySelector("pre").textContent);
+      panel.querySelector("pre").textContent = JSON.stringify(request.messages.slice(2, 2 + Number(panel.dataset.earlier)), null, 2);
+      panel.ontoggle = null;
+    };
+  });
   const tabs = [...explorer.querySelectorAll("[role=tab]")];
   const panes = tabs.map(t => document.getElementById(t.getAttribute("aria-controls")));
   const links = [...explorer.querySelectorAll(".timeline a")];
@@ -146,7 +162,8 @@ export function traceExplorer(history, notes) {
       const requestStep = (i, nested) => step(at(i.seq), `Attempt ${a.attempt} · turn ${i.turn}`, invocationTitle(i), facts([
         ['Tries', tries(i)], ['Reply', i.reply === null ? 'No reply recorded' : 'Recorded'],
         ['Forced by', i.forced ? i.forced_by ?? 'unknown' : null], ['Request', REQUESTS[a.requests] ?? 'Unknown'],
-      ]) + (nested.length ? `<h3>Steps in this turn</h3><ol>${nested.map(n => `<li>${n.html}</li>`).join('')}</ol>` : ''));
+      ]) + (nested.length ? `<h3>Steps in this turn</h3><ol>${nested.map(n => `<li>${n.html}</li>`).join('')}</ol>` : '')
+        + inspector(a, i));
       const requestNote = i => `Turn ${i.turn}` + (i.attempts.length > 1 ? ` · ${i.attempts.length} tries` : '')
         + (i.reply === null ? ' · no reply' : '');
       const turns = a.invocations.filter(i => i.purpose !== 'shorten_summary').map(i => {

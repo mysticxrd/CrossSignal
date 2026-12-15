@@ -145,7 +145,7 @@ test('an interrupted insert rolls back, leaves the trace closed and permits an e
 
 test('the trace is withheld on the server for every URL until the first impression is saved', async t => {
   const r = await reader(t);
-  const payload = /class="explorer"|store_revenue|propose|call_1_0|1796369400|stub reasoning|<pre>/;
+  const payload = /class="explorer"|class="inspector"|Request SHA-256|store_revenue|propose|call_1_0|1796369400|stub reasoning|<pre\b/;
   for (const path of ['/1', '/1?trace', '/1/trace', '/1/a1-e4', '/trace/1', '/1%23a1-e4', '/1.json']) {
     const response = await r.get(path);
     assert.doesNotMatch(await response.text(), payload, path);
@@ -158,6 +158,7 @@ test('the trace is withheld on the server for every URL until the first impressi
   await r.save('/1', first);
   const html = await r.page('/1');
   // Chronological: attempt, then each request with its nested call, then the harness note, in log order.
+  assert.match(html, /class="inspector"[\s\S]*<summary>Inputs[\s\S]*<summary>Outputs[\s\S]*<summary>Metadata/);
   assert.match(html, /<nav class="pane timeline"[\s\S]*Attempt 1 · ended with a priced proposal[\s\S]*href="#a1-e1"[\s\S]*Turn 1[\s\S]*href="#a1-e4">store_revenue<small>Ran[\s\S]*href="#a1-e6"[\s\S]*Turn 2[\s\S]*href="#a1-e9">propose[\s\S]*href="#a1-e11">Proposal recorded[\s\S]*<\/nav>/);
   assert.match(html, /<div class="pane detail"[\s\S]*id="a1-e4" tabindex="-1"[\s\S]*Added to history · this harness’s requests cannot be verified[\s\S]*cannot show what the model understood[\s\S]*&quot;from&quot;: 1796369400[\s\S]*<aside class="pane notes"[\s\S]*Keep &lt;this&gt; first[\s\S]*name="observation"/);
   assert.match(html, /role="tablist"[\s\S]*aria-controls="pane-timeline"[\s\S]*aria-controls="pane-detail"[\s\S]*aria-controls="pane-notes"/);
