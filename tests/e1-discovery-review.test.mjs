@@ -35,7 +35,8 @@ async function reader(t, commitment) {
   const file = join(folder, 'proposed.jsonl'), other = join(folder, 'no-action.jsonl');
   if (commitment) {
     mkdirSync(commitmentsDir);
-    writeFileSync(join(commitmentsDir, 'fixture.json'), JSON.stringify(commitment({ file, other })));
+    const body = commitment({ file, other });
+    writeFileSync(join(commitmentsDir, 'fixture.json'), typeof body === 'string' ? body : JSON.stringify(body));
   }
   let as = [];
   const open = () => main(['fixture', '--review', '--from', folder, ...as], { notesDir: dir, commitmentsDir });
@@ -47,7 +48,7 @@ async function reader(t, commitment) {
   const post = (path, data, origin = app.url) => fetch(app.url + path,
     { method: 'POST', headers: { Origin: origin }, body: new URLSearchParams(data) });
   const save = async (path, data) => post(path, { ...fields(await page(path)), ...data });
-  return { dir, file, other, db: join(dir, 'fixture.sqlite'), page, get, post, save,
+  return { dir, folder, commitmentsDir, file, other, db: join(dir, 'fixture.sqlite'), page, get, post, save,
     restart: async (reviewer = as[1]) => { await close(); as = reviewer ? ['--reviewer', reviewer] : []; app = await open(); } };
 }
 
@@ -104,7 +105,8 @@ test('no-proposal notes carry no decision, and only the complete batch can compa
   const compared = await r.page('/compare/1');
   assert.equal(compared.match(/<h1>/g).length, 1);
   assert.match(compared, /<meta name="viewport"[\s\S]*class="explorer"[\s\S]*Your original judgment<\/h2>\s*<p class="note">Saved before the trace opened\.<\/p>[\s\S]*Later notes and corrections \(1\)[\s\S]*<\/aside>[\s\S]*Action grade[\s\S]*Simulated decision[\s\S]*Execution[\s\S]*Landed[\s\S]*48-hour watch[\s\S]*Day 2/);
-  assert.doesNotMatch(compared, /<form|name="decision"/);
+  assert.doesNotMatch(compared, /<form|name="decision"|tabindex="[1-9]/); // Keyboard order follows the page.
+  assert.match(compared, /role="tablist"[\s\S]*<script src="\/trace\.js">/); // Narrow screens get the tabbed panes.
   assert.deepEqual(compared.match(/<button[^>]*>/g).map(b => /^<button type="button" role="tab"/.test(b)), [true, true, true]);
   assert.match(await r.page('/compare/2'), /First observation[\s\S]*No decision[\s\S]*No execution recorded[\s\S]*No watch recorded/);
   assert.deepEqual(readFileSync(r.file), original);
@@ -471,21 +473,35 @@ test('the server checks the frozen cohort per run, even when the local count say
   await r.save('/1', trace);
   await r.save('/2', { observation: 'Run ended here' });
   assert.equal((await r.get('/compare/1')).status, 200); // A single reviewer with a matching cohort can compare.
+  // The commitment is read again at each disclosure: one that changes while the reader runs still applies.
+  writeFileSync(join(r.commitmentsDir, 'fixture.json'), JSON.stringify({ batch: 'fixture', cohort: [run(r.file)] }));
+  assert.equal((await r.get('/compare/1')).status, 403);
+  writeFileSync(join(r.commitmentsDir, 'fixture.json'), '{ broken');
+  assert.match(await r.page('/1'), /The review commitment cannot be read/);
+  assert.equal((await r.get('/compare/1')).status, 403);
+  // Read-only modes disclose nothing, so a broken commitment never stops them.
+  assert.match(await main(['fixture', '--json', '--from', r.folder], { commitmentsDir: r.commitmentsDir }), /"planned": 2/);
 });
 
 test('blind overlap keeps comparison closed until the second reviewer finishes, without showing either side the other notes', async t => {
   const r = await reader(t, ({ file, other }) => ({ batch: 'fixture', cohort: [run(file), run(other)],
     overlap: { reviewer: 'second', runs: [run(file)] } }));
   await reviewBoth(r);
-  assert.match(await r.page('/1'), /2 of 2 complete[\s\S]*Blind overlap · 1 of 1 reviews not finished\./);
+  assert.match(await r.page('/1'), /2 of 2 complete[\s\S]*the second reviewer&#39;s notes are missing or unreadable \(fixture\.second\.sqlite\)/);
   assert.equal((await r.get('/compare/1')).status, 403);
 
   await r.restart('second');
+  assert.equal((await r.get('/2')).status, 404); // Only the committed overlap run, and no assignment is made.
+  assert.equal(new URL((await r.get('/')).url).pathname, '/1');
   const blind = await r.page('/1');
+  assert.match(blind, /Blind overlap review · 0 of 1 complete/);
   assert.match(blind, /Record first impression/);
   assert.doesNotMatch(blind, /Keep &lt;this&gt;|class="explorer"|I checked the calls/); // None of the owner's notes.
   assert.equal(fields(blind).revision, '0');
   await r.save('/1', { decision: 'yes', impression: 'SECOND-REVIEWER-WORDS' });
+  await r.restart(null);
+  assert.match(await r.page('/1'), /Blind overlap · 1 of 1 reviews not finished\./);
+  await r.restart('second');
   await r.save('/1', { decision: 'yes', impression: 'SECOND-REVIEWER-WORDS', observation: 'SECOND-REVIEWER-WORDS' });
   assert.equal((await r.get('/compare/1')).status, 403); // Comparison stays with the batch owner.
   assert.match(await r.page('/1'), /Comparison stays with the batch owner/);
@@ -505,7 +521,8 @@ test('a reviewer the commitment does not name, or a broken commitment, cannot st
     overlap: { reviewer: 'second', runs: [run(file)] } }));
   await assert.rejects(r.restart('third'), /No committed blind overlap for reviewer third/);
   for (const broken of [({ file }) => ({ batch: 'fixture', cohort: [run(file)], overlap: { reviewer: 'second', runs: [{ ...run(file), head: 'c'.repeat(64) }] } }),
-    ({ file }) => ({ batch: 'other', cohort: [run(file)] }), ({ file }) => ({ batch: 'fixture', cohort: [run(file), run(file)] })])
+    ({ file }) => ({ batch: 'other', cohort: [run(file)] }), ({ file }) => ({ batch: 'fixture', cohort: [run(file), run(file)] }),
+    () => '{ "batch": "fixture", }'])
     await assert.rejects(reader(t, broken), /Invalid review commitment/);
   await assert.rejects(reader(t, null).then(x => x.restart('second')), /No committed blind overlap/);
 });

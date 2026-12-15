@@ -51,7 +51,9 @@ export function main(args, { notesDir = resolve(root, '../e1-discovery'),
   const [batch] = positionals;
   if (positionals.length !== 1 || !NAME.test(batch) || [values.serve, values.json, values.review].filter(Boolean).length > 1)
     throw new Error('usage: node scripts/e1-discovery.mjs <batch> [--from <batch folder>] [--json | --serve | --review [--reviewer <name>]]');
-  const commitment = loadCommitment(commitmentsDir, batch), reviewer = values.reviewer ?? null;
+  // Read-only modes disclose nothing, so only review loads the commitment. The reader re-reads it at each disclosure.
+  const commitments = () => loadCommitment(commitmentsDir, batch), reviewer = values.reviewer ?? null;
+  const commitment = values.review ? commitments() : null;
   // A second reviewer is only one the commitment names, and keeps a notes file of their own.
   if (reviewer !== null && (!values.review || reviewer !== commitment?.overlap?.reviewer))
     throw new Error(`No committed blind overlap for reviewer ${reviewer} in ${batch}`);
@@ -60,7 +62,7 @@ export function main(args, { notesDir = resolve(root, '../e1-discovery'),
   const discovery = discoveryQueue(folder, batch);
   if (values.serve || values.review) return serve(discovery, folder, batch,
     values.review ? openNotes(notesFile(reviewer)) : null,
-    { commitment, reviewer, partner: commitment?.overlap ? notesFile(commitment.overlap.reviewer) : null });
+    { commitments, reviewer, overlap: reviewer ? commitment.overlap.runs : null, notesFile });
   const q = discovery.queue;
   if (values.json) return JSON.stringify(q, null, 2);
   return [

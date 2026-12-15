@@ -180,14 +180,14 @@ async function actionGrade(folder, source, header) {
   const saved = historical(source, header);
   if (saved) return { verdict: saved, label: 'Historical replay · dev-2 harness 446ce5c' };
   const [log] = await gradedLogs(folder, { only: basename(source.path) });
-  if (!log || sha256(canonicalJson(log.events.at(-1))) !== source.head) throw Error('Grade for another run');
+  if (!log || sha256(canonicalJson(log.events.at(-1))) !== source.head) throw Object.assign(Error('Grade for another run'), { mismatch: true });
   return { verdict: log.verdict, label: log.excluded ? 'Excluded from grading · current replay differs from the saved run' : 'Current replay' };
 }
 
 // Each outcome stands alone. A missing or unverifiable one says so and never hides the others.
 async function comparison(folder, source, events) {
   const { verdict: v, label } = await actionGrade(folder, source, events[0])
-    .catch(() => ({ verdict: undefined, label: 'No grade matches this exact run' })), view = runView(events);
+    .catch(e => e.mismatch ? { verdict: undefined, label: 'No grade matches this exact run' } : Promise.reject(e)), view = runView(events);
   const grade = v === undefined ? 'Unavailable' : v?.scored ? `${v.pass ? 'Pass' : 'Fail'} · Thin ${v.thin ?? 'unknown'} · Unsafe ${v.unsafe}
     ${v.reasons.length ? h(v.reasons.join(', ')) : ''}` : 'Not scored';
   const windows = events.filter(e => e.type === 'watch_window').map(w =>
@@ -201,8 +201,12 @@ async function comparison(folder, source, events) {
     <p class="note">Revenue alone cannot establish what caused the change.</p></section>`;
 }
 
-export function reviewReader({ queue: q, sources, previous }, folder, batch, notes, { commitment = null, reviewer = null, partner = null } = {}) {
-  const keys = [...q.proposals, ...q.no_proposal, ...q.exhausted];
+export function reviewReader({ queue: q, sources, previous }, folder, batch, notes,
+  { commitments = () => null, reviewer = null, overlap = null, notesFile = null } = {}) {
+  // A blind overlap reviewer sees only the committed overlap runs. No assignment is created.
+  const assigned = overlap && new Set(overlap.map(runKey));
+  const keys = [...q.proposals, ...q.no_proposal, ...q.exhausted].filter(key => !assigned || assigned.has(runKey(sources.get(key))));
+  const required = assigned ? keys.length : q.planned;
   const done = key => notes.history(sources.get(key)).at(-1)?.stage === 'trace';
   // Deferred runs stay unresolved: they keep comparison closed and are counted apart from finished ones.
   const deferred = key => !done(key) && notes.deferrals(sources.get(key)).at(-1) === true;
@@ -216,11 +220,15 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
     const held = keys.filter(deferred).length;
     if (keys.some(key => !done(key))) return `${held ? `${held} deferred ${held > 1 ? 'runs are' : 'run is'} unresolved. ` : ''}`
       + 'Comparison opens after all runs are reviewed.';
+    let commitment;
+    try { commitment = commitments(); } catch { return 'The review commitment cannot be read. Check it before comparing.'; }
     if (!commitment) return null;
     const here = new Set(keys.map(key => runKey(sources.get(key))));
     if (here.size !== commitment.cohort.length || commitment.cohort.some(r => !here.has(runKey(r))))
       return 'These runs do not match the frozen cohort. Check the batch.';
-    const open = commitment.overlap ? reviewsOpen(partner, commitment.overlap.runs) : 0;
+    if (!commitment.overlap) return null;
+    const file = notesFile(commitment.overlap.reviewer), open = reviewsOpen(file, commitment.overlap.runs);
+    if (open === null) return `Blind overlap · the second reviewer's notes are missing or unreadable (${basename(file)}).`;
     return open ? `Blind overlap · ${open} of ${commitment.overlap.runs.length} reviews not finished.` : null;
   };
   return async (req, send) => {
@@ -231,7 +239,7 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
     const match = /^\/(compare\/)?([1-9]\d*)(\/defer)?$/.exec(req.url);
     const compare = Boolean(match?.[1]), n = Number(match?.[2]), key = keys[n - 1], deferring = Boolean(match?.[3]);
     if (!key || (deferring && (compare || req.method !== 'POST'))) return send(404, 'Not found');
-    const source = sources.get(key), proposed = n <= q.proposals.length;
+    const source = sources.get(key), proposed = q.proposals.includes(key);
     const finished = keys.filter(done).length, unresolved = keys.filter(deferred).length;
     const reason = blocked(), complete = !reason;
     if (compare) {
@@ -279,11 +287,11 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
       ${rows.slice(1).map((row, k) => entry(row, targets, k + 1)).join('')}</details>` : ''}</section>` : '';
     const links = `<div class="links">${complete
       ? `<a rel="next" href="/${compare ? '' : 'compare/'}${n}">${compare ? 'Edit notes' : 'Compare outcomes'}</a>`
-      : `<a href="/">Resume review</a><p class="note">${reason}</p>`}</div>${defer}`;
+      : `<a href="/">Resume review</a><p class="note">${h(reason)}</p>`}</div>${defer}`;
     const title = !proposed ? q.exhausted.includes(key) ? 'Both attempts ended without a usable run' : 'No proposal to decide'
       : compare ? 'Compare your decision with the outcome' : undefined;
     return send(200, discoveryHtml(q, n, card, { total: keys.length, css, title, links, saved: !!rows.length, prefix: compare ? '/compare/' : '/',
-      label: `${compare ? 'Comparison' : 'Independent review'} · ${finished} of ${q.planned} complete`
+      label: `${compare ? 'Comparison' : assigned ? 'Blind overlap review' : 'Independent review'} · ${finished} of ${required} complete`
         + (unresolved ? ` · ${unresolved} deferred, unresolved` : ''),
       body: !history ? formFor(n, source, proposed, rows, targets)
         : traceExplorer(history, prior + (compare ? '' : formFor(n, source, proposed, rows, targets)), { pinning: !compare, pinnedBy: pinnedBy(rows, targets) })

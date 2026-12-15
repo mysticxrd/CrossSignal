@@ -10,7 +10,8 @@ export const runKey = r => `${r.run_id}:${r.head}`;
 export function loadCommitment(dir, batch) {
   const file = join(dir, `${batch}.json`);
   if (!existsSync(file)) return null;
-  const c = JSON.parse(readFileSync(file, 'utf8'));
+  let c;
+  try { c = JSON.parse(readFileSync(file, 'utf8')); } catch { c = null; }
   const runs = list => Array.isArray(list) && list.length > 0
     && list.every(r => typeof r?.run_id === 'string' && r.run_id && /^[0-9a-f]{64}$/.test(r.head ?? ''))
     && new Set(list.map(runKey)).size === list.length;
