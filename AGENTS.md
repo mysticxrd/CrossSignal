@@ -32,8 +32,9 @@ Design and Teach.
    and Codex sessions alike. Watch events work Codex's one review and fix CI.
    Each wake ends its turn. There is no polling.
 5. Teach: on a task's last slice, run `/walkthrough` over the whole task
-   before I merge it; earlier slices merge without one. It ends with four
-   questions on the principle the build applies.
+   before I merge it; earlier slices merge without one. It publishes the
+   lesson as one artifact page; its four principle questions wait until I
+   say "questions".
 6. Merge: I squash-merge; you never do. The merge wakes `/pr` (after a CLI
    merge, I type `/pr`), which removes the worktree and brings the home
    checkout up to main. The next slice starts from the updated `origin/main`,

@@ -1,10 +1,10 @@
 ---
 name: walkthrough
-description: Teach a CrossSignal build, recap first, then plain words, then how it works and the engineering principle it applies; check understanding with four principle questions prepared before the lesson (two rounds at most). Use on the last slice of a product task, after /pr and before merging, or when the owner types /walkthrough.
+description: "Teach a CrossSignal build on one artifact page: recap, plain words, how it works, and the engineering principle it applies. Four principle questions, prepared before the lesson, wait until the owner asks (two rounds at most). Use on the last slice of a product task, after /pr and before merging, or when the owner types /walkthrough."
 argument-hint: "[base ref]"
 ---
 
-# Teach the build, then check understanding
+# Teach the build on a page, check understanding on request
 
 Base: $ARGUMENTS (default: `origin/main`).
 
@@ -12,8 +12,9 @@ The goal is for the owner to reason about the system they are building and to
 carry its engineering principles to the next one, in as little of their time
 as possible. The owner keeps principles, not file paths, so the questions test
 the principle a build applies, never its code path. Write the questions first,
-teach exactly what they need, check once, retry once, then stop. Use the
-fewest simple words that preserve the meaning; let visuals carry the lesson.
+teach exactly what they need on one page, and hold the questions until the
+owner asks; then check once, retry once, and stop. Use the fewest simple
+words that preserve the meaning; let visuals carry the lesson.
 
 ## 1. Prepare from the actual build
 
@@ -68,9 +69,15 @@ For each question, write:
 
 Drop a slot only when the build has nothing for it, and say why.
 
-## 3. Teach exactly what the questions need
+## 3. Teach on one page
 
-Teach in one message, in four short parts, each with at most one labelled
+The lesson is a page, not a chat message. Build it as one artifact: call the
+artifacts `guide` (intent `other`, then the `pages` and `design` topics)
+before writing, and publish it private to the owner. Where no artifacts tool
+exists, write the same page as one self-contained file,
+`work/tasks/<slug>/walkthrough.html`.
+
+The page has four sections, each a short heading, at most one labelled
 visual and about five sentences. Use the same example throughout. Define a
 term in everyday words before using it.
 
@@ -83,7 +90,7 @@ term in everyday words before using it.
 3. **How it works.** Trace the example from trigger to stored result: data
    crossing each boundary with small example values, state changes and write
    order, side effects (model calls, network requests, database or file
-   writes), with clickable `file:line` links. Changed files in request order,
+   writes), with `file:line` references. Changed files in request order,
    tests last, one sentence each. Show before/after UI screenshots here.
 4. **The principle.** State it as a reusable rule, show where this build
    applies it and where an earlier build did, and what goes wrong without
@@ -91,19 +98,25 @@ term in everyday words before using it.
    wrong, the failure, repeat-request and approval paths that apply (mark
    absent ones as absent), and what the tests do not establish.
 
-Use a flow diagram for movement, a sequence for calls, a state diagram for
-changes, and small before/after examples for data. Render visuals with the
-available tools; fall back to Mermaid or plain text. Mark illustrative values.
+Draw each visual as inline SVG or HTML: a flow diagram for movement, a
+sequence for calls, a state diagram for changes, small before/after examples
+for data. Mark illustrative values. Make the page calm and scannable: generous
+whitespace, one accent colour, the built/simulated/planned labels as badges,
+code references in a quiet monospace footnote style.
 
 Cut anything no question depends on, except the recap. If a question needs
-something the lesson lacks, add it to the lesson, not as a hint in the
-question.
+something the lesson lacks, add it to the page.
 
-End the same message with the four questions, numbered, and ask the owner to
-answer all four in one reply, a sentence or two each; "not sure" is a valid
-answer.
+The page holds the lesson only; the questions stay in `walkthrough.md`. Your
+chat reply is the page link (or file path), one sentence on what the task
+built, and one line: "Say **questions** when you want the check."
 
-## 4. Check understanding: two rounds at most
+## 4. Check understanding, when the owner asks
+
+Wait for the owner's word ("questions", "quiz me" or similar). Until then the
+walkthrough stays at the page; answer side questions about it in a few lines.
+On their word, send the four questions, numbered, in one message, and ask for
+all four in one reply, a sentence or two each; "not sure" is a valid answer.
 
 **Round 1.** Grade every answer against its key and pass bar. For each, give
 pass or gap, one line on what is right and one on the gap. Accept correct
@@ -125,8 +138,10 @@ questionnaire. A side question that opens a new topic goes to `notes.md` as a
 follow-up rather than into the walkthrough. If the owner stops early, say
 which questions remain unverified; do not claim understanding.
 
-The walkthrough is complete after round 1 if every question passed, otherwise
-after round 2. Report passed and open questions; never hide a gap.
+The walkthrough is delivered once the page is published. The check is
+complete after round 1 if every question passed, otherwise after round 2.
+Report passed and open questions; questions never asked are reported as
+"not asked", never as understood.
 
 The owner's explain-back goes in `docs/owner/` in their own words. Never write
 it for them, and don't paste a ready-made summary they could copy.

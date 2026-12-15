@@ -1,4 +1,4 @@
 interface:
   display_name: "Walkthrough"
-  short_description: "Teach the build and check understanding"
+  short_description: "Teach the build on a page; quiz on request"
   default_prompt: "Use $walkthrough for the current CrossSignal task."
