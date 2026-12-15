@@ -22,11 +22,23 @@ button{background:var(--accent);color:white;border:none;font-weight:650;cursor:p
 summary{cursor:pointer;padding:8px 0}details+details{border-top:1px solid var(--rule)}
 pre{white-space:pre-wrap;max-height:360px;overflow:auto;font-size:13px}
 .saved{background:#e7f5ef}.links{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
-[role=alert]{color:#96341a;font-weight:600}button:disabled{opacity:.6}${traceCss}`;
+[role=alert]{color:#96341a;font-weight:600}button:disabled{opacity:.6}
+.secondary{background:none;color:var(--accent);border:1px solid var(--accent);padding:6px 12px}
+.draft{color:#96341a;font-size:14px;margin-left:8px}.pinned-by{font-size:14px}${traceCss}`;
 
 // Keep the form mounted on failures, including when the reader has stopped.
 // The draft, pin included, stays in this browser until a save succeeds, so leaving the page loses nothing.
-export const saveScript = `const form = document.querySelector("form");
+// A draft is never sent: only pressing Save records a judgment, and only a saved first impression opens the trace.
+export const saveScript = `const form = document.querySelector("form.notes"), out = form.querySelector("output[role=alert]");
+const note = form.querySelector(".draft-note");
+const flag = document.querySelector("[data-draft]"), snapshot = () => JSON.stringify(Object.fromEntries(new FormData(form)));
+const saved = snapshot();
+const UNSAVED = "Unsaved draft, kept in this browser only. Nothing is recorded until you press Save.";
+// The draft notice is a polite status of its own, written only when it changes, so it never hides a save error.
+const mark = (unsaved, text) => {
+  if (flag) flag.hidden = !unsaved;
+  if (note.textContent !== text) note.textContent = text;
+};
 const prefix = "draft:" + location.pathname + ":", key = prefix + form.elements.binding.value;
 try {
   // A draft written against an older revision can never be restored safely. Drop it.
@@ -41,10 +53,14 @@ try {
     field.value = value;
     // Never let a restored value sit hidden in a closed section.
     form.querySelector("[name=" + name + "]")?.closest("details")?.setAttribute("open", "");
-    form.querySelector("output").textContent = "Restored your unsaved draft.";
+    mark(true, "Restored your unsaved draft. " + UNSAVED);
   }
 } catch { /* No storage: the form still works, only the draft is not kept. */ }
-const keep = () => { try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(new FormData(form)))); } catch {} };
+const keep = () => {
+  const now = snapshot(), unsaved = now !== saved;
+  try { unsaved ? localStorage.setItem(key, now) : localStorage.removeItem(key); } catch {}
+  mark(unsaved, unsaved ? UNSAVED : "");
+};
 form.addEventListener("input", keep);
 form.addEventListener("change", keep);
 const panel = form.closest('details.impression');
@@ -53,9 +69,9 @@ panel?.addEventListener('toggle', () => {
 });
 form.onsubmit = async event => {
   event.preventDefault();
-  const status = form.querySelector("output"), button = form.querySelector("button");
+  const button = form.querySelector("button");
   button.disabled = true;
-  status.textContent = "Saving…";
+  out.textContent = "Saving…";
   try {
     const response = await fetch(form.action, {method:"POST", body:new URLSearchParams(new FormData(form))});
     if (!response.ok) throw Error();
@@ -66,12 +82,29 @@ form.onsubmit = async event => {
       location.reload();
     } else location.assign(next);
   } catch {
-    status.textContent = "Not saved. The draft is kept in this browser. Check the reader and try again. If the run or notes changed, copy this draft first.";
+    out.textContent = "Not saved. The draft is kept in this browser. Check the reader and try again. If the run or notes changed, copy this draft first.";
     button.disabled = false;
   }
-};`;
+};
+// Deferring is a button, never a key, so typing in a note can never trigger it. The draft stays where it is.
+// The button may sit below this script, so listen on the document.
+document.addEventListener("click", async event => {
+  const defer = event.target.closest?.("[data-defer]");
+  if (!defer) return;
+  const said = defer.nextElementSibling; // Beside the button: the notes form may be in a closed section.
+  defer.disabled = true;
+  try {
+    const response = await fetch(location.pathname + "/defer", {method:"POST", body:new URLSearchParams(defer.dataset.defer)});
+    if (!response.ok) throw Error();
+    location.assign(new URL(await response.text(), location.href));
+  } catch {
+    said.textContent = "Not deferred. Check the reader and try again.";
+    defer.disabled = false;
+  }
+});`;
 
 const pinValue = pin => pin ? `${pin.head}:${pin.seq}` : '';
+const flag = '<span class="draft" data-draft hidden>Unsaved draft</span>';
 
 function formFor(n, source, proposed, rows, targets) {
   const first = proposed && !rows.length, last = rows.at(-1);
@@ -89,18 +122,18 @@ function formFor(n, source, proposed, rows, targets) {
       ${last?.decision === v ? 'checked' : ''}>${v === 'yes' ? 'Yes' : 'No'}</label>`).join('')}
     <p class="note">A clear reason to reject can count as yes. This cannot approve a fix.</p></fieldset>
     ${area('impression', first ? 'Your first impression' : 'Your assessment', true)}` : '';
-  const form = `<section><form action="/${n}" method="post">
+  const form = `<section><form class="notes" action="/${n}" method="post">
     <input type="hidden" name="binding" value="${binding(source, rows.length)}">
     <input type="hidden" name="revision" value="${rows.length}">
-    <h2>${first ? 'Before opening the trace' : 'Your trace notes'}</h2>
+    <h2>${first ? 'Before opening the trace' : 'Your trace notes' + flag}</h2>
     ${first ? choice : `<p class="note">Saving a correction keeps the original entry.</p>
       ${proposed ? `<details><summary>Correct your assessment</summary>${choice}</details>` : ''}
       ${area('observation', 'What did you observe?', true)}
       ${area('problem', 'First observable problem, if known')}${pin}${area('impact', 'Why did it matter?')}`}
     <button>${first ? 'Save and open trace' : 'Save and continue'}</button>
     <noscript>Enable JavaScript to save notes here.</noscript>
-    <output role="alert"></output></form><script src="/save.js"></script></section>`;
-  return first ? `<details class="impression"><summary>Record first impression</summary>${form}</details>` : form;
+    <output class="draft-note" role="status"></output><output role="alert"></output></form><script src="/save.js"></script></section>`;
+  return first ? `<details class="impression"><summary>Record first impression${flag}</summary>${form}</details>` : form;
 }
 
 function read(source) {
@@ -109,14 +142,25 @@ function read(source) {
   return log.events;
 }
 
-function entry(row, targets) {
+function entry(row, targets, k) {
   const target = row.pin && targets.find(t => t.value === pinValue(row.pin));
-  return [['Safe to decide', row.decision], ['Assessment', row.impression], ['Observation', row.observation],
+  return `<div class="entry" id="note-${k}">` + [['Safe to decide', row.decision], ['Assessment', row.impression], ['Observation', row.observation],
     ['First problem', row.problem]].filter(([, value]) => value)
     .map(([label, value]) => `<p class="words"><strong>${label}</strong> · ${h(value)}</p>`).join('')
     + (!row.pin ? '' : `<p><strong>Pinned step</strong> · ${target ? `<a href="#${target.id}">${h(target.label)}</a>`
       : `event ${row.pin.seq} of attempt ${h(row.pin.head.slice(0, 12))}, not in the verified trace`}</p>`)
-    + (row.impact ? `<p class="words"><strong>Impact</strong> · ${h(row.impact)}</p>` : '');
+    + (row.impact ? `<p class="words"><strong>Impact</strong> · ${h(row.impact)}</p>` : '') + '</div>';
+}
+
+// The other direction: each pinned step links back to every saved entry that pinned it.
+function pinnedBy(rows, targets) {
+  const by = new Map();
+  rows.forEach((row, k) => {
+    const target = row.pin && targets.find(t => t.value === pinValue(row.pin));
+    if (target) by.set(target.id, [...by.get(target.id) ?? [], k]);
+  });
+  return new Map([...by].map(([id, ks]) => [id, `<p class="pinned-by"><strong>Saved pin</strong> · ${ks.map(k =>
+    `<a href="#note-${k}">your notes, entry ${k + 1}${k === rows.length - 1 ? ' (latest)' : ''}</a>`).join(', ')}</p>`]));
 }
 
 // Ticket 39 changed tool refusal text. The original dev-2 harness (446ce5c) reproduced 42 scored runs.
@@ -157,17 +201,20 @@ async function comparison(folder, source, events) {
 export function reviewReader({ queue: q, sources, previous }, folder, batch, notes) {
   const keys = [...q.proposals, ...q.no_proposal, ...q.exhausted];
   const done = key => notes.history(sources.get(key)).at(-1)?.stage === 'trace';
-  const resume = () => '/' + Math.max(1, keys.findIndex(key => !done(key)) + 1);
+  // Deferred runs stay unresolved: they keep comparison closed and are counted apart from finished ones.
+  const deferred = key => !done(key) && notes.deferrals(sources.get(key)).at(-1) === true;
+  const next = test => keys.findIndex(test) + 1;
+  const resume = () => '/' + Math.max(1, next(key => !done(key) && !deferred(key)) || next(key => !done(key)));
   return async (req, send) => {
     if (req.url === '/save.js' && req.method === 'GET') return send(200, saveScript, 'text/javascript');
     if (req.url === '/trace.js' && req.method === 'GET') return send(200, traceScript, 'text/javascript');
     if (!keys.length) return send(409, 'No reviewable logs. Check the batch.');
     if (req.url === '/' && req.method === 'GET') return send(303, '', 'text/html', resume());
-    const match = /^\/(compare\/)?([1-9]\d*)$/.exec(req.url);
-    const compare = Boolean(match?.[1]), n = Number(match?.[2]), key = keys[n - 1];
-    if (!key) return send(404, 'Not found');
+    const match = /^\/(compare\/)?([1-9]\d*)(\/defer)?$/.exec(req.url);
+    const compare = Boolean(match?.[1]), n = Number(match?.[2]), key = keys[n - 1], deferring = Boolean(match?.[3]);
+    if (!key || (deferring && (compare || req.method !== 'POST'))) return send(404, 'Not found');
     const source = sources.get(key), proposed = n <= q.proposals.length;
-    const finished = keys.filter(done).length;
+    const finished = keys.filter(done).length, unresolved = keys.filter(deferred).length;
     const complete = finished === q.planned && !q.unassigned_files;
     if (compare) {
       if (!complete || req.method !== 'GET') return send(403, 'Finish the independent review first.');
@@ -187,6 +234,12 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
     }
     const events = read(source), card = proposed ? decisionCard(source) : null;
     if (proposed && !card) throw Error('Invalid proposal');
+    if (deferring) {
+      if (done(key)) throw Error('Already reviewed');
+      notes.defer(source, form);
+      // Deferring moves on. Taking a run back keeps the reader on it.
+      return send(200, form.get('deferred') === '1' ? resume() : `/${n}`, 'text/plain');
+    }
     const rows = notes.history(source), trace = () => turnHistory(source, previous.get(key));
     if (form) {
       const pins = form.get('pin') ? new Set([...pinTargets(trace()).map(t => t.value), pinValue(rows.at(-1)?.pin)]) : undefined;
@@ -195,20 +248,26 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
     }
     // Build no trace payload until the first impression is saved. A run without a proposal has nothing to judge first.
     const history = proposed && !rows.length ? null : trace(), targets = history ? pinTargets(history) : [];
+    const marks = notes.deferrals(source), held = deferred(key);
+    const defer = compare || done(key) ? '' : `<p class="note">${held ? 'Deferred · unresolved. Resume skips this run until you finish it.'
+      : 'Not ready to judge? Defer this run and come back to it.'}</p><button type="button" class="secondary" data-defer="${h(String(
+        new URLSearchParams({ binding: binding(source, `defer:${marks.length}`), revision: marks.length, deferred: held ? 0 : 1 })))}">${
+        held ? 'Undo deferral' : 'Defer this run'}</button><output role="alert"></output>`;
     const prior = rows.length ? `<section class="saved" id="trace"><h2>${proposed ? 'First impression' : 'First observation'}</h2>
-      ${entry(rows[0], targets)}${rows.length > 1 ? `<details><summary>Saved notes and corrections (${rows.length - 1})</summary>
-      ${rows.slice(1).map(row => entry(row, targets)).join('')}</details>` : ''}</section>` : '';
+      ${entry(rows[0], targets, 0)}${rows.length > 1 ? `<details><summary>Saved notes and corrections (${rows.length - 1})</summary>
+      ${rows.slice(1).map((row, k) => entry(row, targets, k + 1)).join('')}</details>` : ''}</section>` : '';
     const reason = keys.length < q.planned || q.unassigned_files ? 'Check missing or unreadable logs before comparing.' :
-      'Comparison opens after all runs are reviewed.';
+      `${unresolved ? `${unresolved} deferred ${unresolved > 1 ? 'runs are' : 'run is'} unresolved. ` : ''}Comparison opens after all runs are reviewed.`;
     const links = `<div class="links">${complete
       ? `<a rel="next" href="/${compare ? '' : 'compare/'}${n}">${compare ? 'Edit notes' : 'Compare outcomes'}</a>`
-      : `<a href="/">Resume review</a><p class="note">${reason}</p>`}</div>`;
+      : `<a href="/">Resume review</a><p class="note">${reason}</p>`}</div>${defer}`;
     const title = !proposed ? q.exhausted.includes(key) ? 'Both attempts ended without a usable run' : 'No proposal to decide'
       : compare ? 'Compare your decision with the outcome' : undefined;
     return send(200, discoveryHtml(q, n, card, { total: keys.length, css, title, links, saved: !!rows.length, prefix: compare ? '/compare/' : '/',
-      label: `${compare ? 'Comparison' : 'Independent review'} · ${finished} of ${q.planned} complete`,
+      label: `${compare ? 'Comparison' : 'Independent review'} · ${finished} of ${q.planned} complete`
+        + (unresolved ? ` · ${unresolved} deferred, unresolved` : ''),
       body: !history ? formFor(n, source, proposed, rows, targets)
-        : traceExplorer(history, prior + (compare ? '' : formFor(n, source, proposed, rows, targets)), { pinning: !compare })
+        : traceExplorer(history, prior + (compare ? '' : formFor(n, source, proposed, rows, targets)), { pinning: !compare, pinnedBy: pinnedBy(rows, targets) })
           + (compare ? await comparison(folder, source, events) : '') }));
   };
 }

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { canonicalJson } from '../e1/canonical.mjs';
 import { sha256, verifyChain, ZERO } from '../e1/run-log.mjs';
-import { traceCss, traceExplorer } from '../e1/discovery-trace.mjs';
+import { traceCss, traceExplorer, traceScript } from '../e1/discovery-trace.mjs';
 import { saveScript } from '../e1/discovery-review.mjs';
 import { main } from '../scripts/e1-discovery.mjs';
 
@@ -48,7 +48,7 @@ async function reader(t) {
 
 test('a first impression opens only this trace, survives correction and restart, and cannot be silently replaced', async t => {
   const r = await reader(t), initial = await r.page('/1'), input = { ...fields(initial), ...first };
-  assert.match(initial, /<h1>Revenue fell[\s\S]*Proposed fix[\s\S]*<details class="impression"><summary>Record first impression<\/summary><section><form[\s\S]*Your first impression[\s\S]*<\/form>[\s\S]*Resume review/);
+  assert.match(initial, /<h1>Revenue fell[\s\S]*Proposed fix[\s\S]*<details class="impression"><summary>Record first impression<span class="draft" data-draft hidden>Unsaved draft<\/span><\/summary><section><form class="notes"[\s\S]*Your first impression[\s\S]*<\/form>[\s\S]*Resume review/);
   assert.match(initial, /Your first impression/);
   assert.doesNotMatch(initial, /Could you safely decide what to do/);
   assert.doesNotMatch(initial, /class="explorer"|name="observation"|name="problem"|First observable|<pre>|store_revenue|call_1_0|trace\.js/);
@@ -308,16 +308,16 @@ test('the draft and pin survive leaving the page and a failed save, and clear on
   const store = new Map(), listeners = {};
   const values = { binding: 'b1', revision: '1', observation: '', pin: '' };
   const elements = Object.fromEntries(Object.keys(values).map(k => [k, { get value() { return values[k]; }, set value(v) { values[k] = v; } }]));
-  const button = {}, status = {}, details = { setAttribute(name) { this[name] = true; } };
+  const button = {}, status = {}, draft = {}, flag = { hidden: true }, details = { setAttribute(name) { this[name] = true; } };
   const form = { elements, action: '/1', closest: () => null,
-    querySelector: q => q === 'output' ? status : q.startsWith('[name=') ? { closest: () => details } : button,
+    querySelector: q => q === 'output[role=alert]' ? status : q === '.draft-note' ? draft : q.startsWith('[name=') ? { closest: () => details } : button,
     addEventListener: (type, f) => { listeners[type] = f; } };
-  let response = { ok: false };
-  const context = { document: { querySelector: () => form }, location: { pathname: '/1', href: 'http://x/1' },
+  let response = { ok: false }, sent = 0;
+  const context = { document: { querySelector: q => ({ 'form.notes': form, '[data-draft]': flag })[q], addEventListener() {} }, location: { pathname: '/1', href: 'http://x/1' },
     localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k),
       get length() { return store.size; }, key: i => [...store.keys()][i] ?? null },
     FormData: class { constructor() { return Object.entries(values); } }, URLSearchParams, URL,
-    fetch: async () => response, history: { replaceState() {} } };
+    fetch: async () => (sent++, response), history: { replaceState() {} } };
   const load = () => runInNewContext(saveScript, { ...context });
   store.set('draft:/1:old-revision', '{"observation":"stale"}');
   store.set('draft:/2:b9', '{"observation":"another run"}');
@@ -327,13 +327,27 @@ test('the draft and pin survive leaving the page and a failed save, and clear on
   values.observation = 'Halfway through';
   values.pin = 'h:4';
   listeners.change();
+  // Typing only keeps a local draft and says so. Nothing reaches the reader until Save is pressed.
+  assert.equal(sent, 0);
+  assert.match(draft.textContent, /^Unsaved draft, kept in this browser only\. Nothing is recorded until you press Save\.$/);
+  assert.equal(flag.hidden, false);
+  values.observation = values.pin = '';
+  listeners.input(); // Back to the saved values: no draft is left behind.
+  assert.deepEqual([store.size, flag.hidden, draft.textContent], [0, true, '']);
+  values.observation = 'Halfway through';
+  values.pin = 'h:4';
+  listeners.change();
   values.observation = values.pin = '';
   load(); // Navigating away and back reloads the page and its script.
   assert.deepEqual([values.observation, values.pin], ['Halfway through', 'h:4']);
-  assert.equal(status.textContent, 'Restored your unsaved draft.');
+  assert.match(draft.textContent, /^Restored your unsaved draft\. Unsaved draft, kept/);
+  assert.equal(flag.hidden, false);
   assert.equal(details.open, true); // A restored value never stays hidden in a closed section.
   await form.onsubmit({ preventDefault() {} });
   assert.match(status.textContent, /Not saved\. The draft is kept/);
+  values.observation = 'Halfway through, edited';
+  listeners.input(); // Typing after a failure keeps the warning in view.
+  assert.match(status.textContent, /copy this draft first/);
   assert.equal(JSON.parse(store.get('draft:/1:b1')).pin, 'h:4');
   response = { ok: true, text: async () => '/2' };
   context.location.assign = () => {};
@@ -341,4 +355,90 @@ test('the draft and pin survive leaving the page and a failed save, and clear on
   assert.equal(store.size, 0);
   context.localStorage.getItem = () => { throw Error('blocked'); };
   assert.doesNotThrow(load);
+});
+
+test('deferral is optional, counted apart as unresolved, never opens the trace and keeps comparison closed', async t => {
+  const r = await reader(t), count = () => { const d = new DatabaseSync(r.db); try { return d.prepare('SELECT count(*) AS n FROM deferrals_v1').get().n; } finally { d.close(); } };
+  const control = html => Object.fromEntries(new URLSearchParams(/data-defer="([^"]+)"/.exec(html)[1].replaceAll('&amp;', '&')));
+  assert.equal(await (await r.post('/2/defer', control(await r.page('/2')))).text(), '/1');
+  assert.equal(await (await r.post('/2/defer', control(await r.page('/2')))).text(), '/2'); // Taking a run back stays on it.
+  const defer = await r.page('/1');
+  assert.match(defer, /Not ready to judge\? Defer this run[\s\S]*<button type="button" class="secondary" data-defer="[^"]+">Defer this run<\/button>/);
+  const mark = control(defer);
+  assert.equal(mark.deferred, '1');
+  for (const bad of [{ ...mark, deferred: 'yes' }, { ...mark, revision: '1' }, { ...mark, binding: fields(defer).binding }])
+    assert.equal((await r.post('/1/defer', bad)).status, 409);
+  assert.equal((await r.get('/1/defer')).status, 404);
+  assert.equal(await (await r.post('/1/defer', mark)).text(), '/2'); // Resume moves past a deferred run.
+  assert.equal((await r.post('/1/defer', mark)).status, 200); // A retry adds nothing.
+  assert.equal((await r.post('/1/defer', { ...mark, deferred: '0' })).status, 409);
+  assert.equal(count(), 3);
+  await r.restart();
+  const held = await r.page('/1');
+  assert.match(held, />Undo deferral<\/button><output role="alert"><\/output>/); // Its own error line, outside the closed form.
+  assert.match(held, /Independent review · 0 of 2 complete · 1 deferred, unresolved/);
+  assert.match(held, /Deferred · unresolved[\s\S]*>Undo deferral<\/button>/);
+  assert.doesNotMatch(held, /class="explorer"|trace\.js|name="observation"/); // Deferring is not a first impression.
+  assert.equal(new URL((await r.get('/')).url).pathname, '/2');
+  assert.equal(await (await r.save('/2', { observation: 'Run ended here' })).text(), '/1'); // Only the deferred run is left.
+  assert.match(await r.page('/2'), /1 of 2 complete · 1 deferred, unresolved[\s\S]*1 deferred run is unresolved\. Comparison opens after all runs are reviewed\./);
+  assert.equal((await r.get('/compare/1')).status, 403);
+  assert.equal(await (await r.post('/1/defer', control(held))).text(), '/1'); // Taking a run back stays on it.
+  assert.equal(await (await r.post('/1/defer', control(await r.page('/1')))).text(), '/1'); // Deferred again: only run left.
+  const last = control(await r.page('/1')); // Valid until the run is finished.
+  await r.save('/1', first);
+  await r.save('/1', trace);
+  const done = await r.page('/1');
+  assert.match(done, /2 of 2 complete<\/div>/);
+  assert.doesNotMatch(done, /data-defer|deferred, unresolved/);
+  assert.equal((await r.post('/1/defer', last)).status, 409);
+  assert.equal(count(), 5);
+  assert.equal((await r.get('/compare/1')).status, 200);
+  assert.equal((await r.post('/compare/1/defer', control(held))).status, 404);
+});
+
+test('a saved pin and its notes link to each other, and selecting another step never moves the pin', async t => {
+  const r = await reader(t);
+  await r.save('/1', first);
+  const head = /<option value="([a-f0-9]{64}):4"/.exec(await r.page('/1'))[1];
+  await r.save('/1', { ...trace, pin: `${head}:4` });
+  const page = await r.page('/1');
+  assert.match(page, /<div class="entry" id="note-1">[\s\S]*Pinned step<\/strong> · <a href="#a1-e4">/);
+  assert.match(page, /<div class="step" id="a1-e4" tabindex="-1"><p class="pinned-by"><strong>Saved pin<\/strong> · <a href="#note-1">your notes, entry 2 \(latest\)<\/a><\/p>/);
+  assert.equal(page.match(/class="pinned-by"/g).length, 1);
+  await r.save('/1', { ...trace, pin: `${head}:4` }); // Identical: no new entry, so the link still names entry 2.
+  await r.save('/1', { ...trace, observation: 'Moved on', pin: `${head}:6` });
+  const moved = await r.page('/1');
+  assert.match(moved, /id="a1-e4" tabindex="-1"><p class="pinned-by">[^\n]*href="#note-1">your notes, entry 2<\/a>/);
+  assert.match(moved, /id="a1-e6" tabindex="-1"><p class="pinned-by">[^\n]*href="#note-2">your notes, entry 3 \(latest\)<\/a>/);
+
+  // In the browser, reading another step changes the fragment only. The pin moves only by its own button.
+  const attrs = () => ({ setAttribute(k, v) { this[k] = v; }, removeAttribute(k) { delete this[k]; }, focus() {} });
+  const links = ['#a1-e4', '#a1-e6'].map(hash => ({ ...attrs(), hash }));
+  const pins = ['h:4', 'h:6'].map(pin => ({ ...attrs(), dataset: { pin } }));
+  const tabs = [0, 1, 2].map(i => ({ ...attrs(), id: `tab-${i}`, getAttribute: () => `pane-${i}` }));
+  const select = { value: 'h:4', addEventListener(type, f) { this.changed = f; }, dispatchEvent() { this.changed(); } };
+  const all = { '[role=tab]': tabs, '.timeline a': links, '[data-pin]': pins };
+  const explorer = { querySelectorAll: q => all[q] ?? [], classList: { toggle() {} } };
+  const location = { hash: '' }, on = {};
+  runInNewContext(traceScript, { location, Event: class {},
+    document: { querySelector: q => ({ '.explorer': explorer, 'select[name=pin]': select })[q] ?? null,
+      getElementById: id => ({ ...attrs(), classList: { toggle() {} }, contains: () => false, id }) },
+    matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener: (type, f) => { on[type] = f; } });
+  location.hash = '#a1-e6';
+  on.hashchange();
+  links[1].onclick();
+  location.hash = '#note-1'; // A link back to the notes keeps the current step marked.
+  on.hashchange();
+  links[1].onkeydown({ key: 'ArrowUp', preventDefault() {} });
+  tabs[2].onclick();
+  assert.equal(links[1]['aria-current'], 'step');
+  assert.deepEqual([select.value, pins.map(p => p['aria-pressed'])], ['h:4', ['true', 'false']]);
+  pins[1].onclick();
+  assert.deepEqual([select.value, pins.map(p => p['aria-pressed'])], ['h:6', ['false', 'true']]);
+});
+
+test('no key shortcut can act while typing: only tabs and timeline links handle keys', () => {
+  assert.doesNotMatch(saveScript, /key(down|up|press)/i);
+  assert.deepEqual(traceScript.match(/\w+\.onkeydown|key(down|up|press)/gi), ['t.onkeydown', 'a.onkeydown']);
 });
