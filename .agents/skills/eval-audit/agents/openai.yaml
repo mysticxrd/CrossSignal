@@ -1,0 +1,6 @@
+interface:
+  display_name: "Eval Audit"
+  short_description: "Audit six areas of an evaluation process read-only."
+  default_prompt: "Use $eval-audit for CrossSignal."
+policy:
+  allow_implicit_invocation: false

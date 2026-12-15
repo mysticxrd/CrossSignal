@@ -1,0 +1,24 @@
+{
+  "repository": "https://github.com/ai-evals-course/evals-skills",
+  "version": "0.3.1",
+  "commit": "80d5f7b0127c7572ed9e9339937adbfd7240ffeb",
+  "adaptations": {
+    "evals-start": 1,
+    "eval-audit": 1,
+    "error-discovery": 1,
+    "build-review-interface": 1,
+    "generate-synthetic-data": 1,
+    "write-code-eval": 1
+  },
+  "sha256": {
+    "skills/evals-start/SKILL.md": "d035307708a8feded6eb52a03048146a34b506049a242f6fcc7eb3e2a4511097",
+    "skills/eval-audit/SKILL.md": "9f4b23dfe06f4c42a28d4bb054d75b5da1bff39ea57e0450689a4f699604bc63",
+    "skills/error-discovery/SKILL.md": "e125c9b764b7aa658ea8c9104fb2856b67b40c0604e73d5bfe142e0dd5d10149",
+    "skills/build-review-interface/SKILL.md": "8cd4f794f590619a220162e366faf6bd35cb620050db324b69a7af0d36f52c4b",
+    "skills/generate-synthetic-data/SKILL.md": "37b8e12ceb020f0fdf7c9c8bf7f3d3fce3dd506f1dfecdc64c25f80c10130da2",
+    "skills/write-code-eval/SKILL.md": "6acf7d26f1b64d2dd7792675e3afefa0fc7accd6e0efd73184c6dd356c64338b",
+    "skills/error-discovery/review-loop.md": "4c500d0fc6fbeba9bbd8d4858e7e14c848b8ea8cd2a6bdef5c854b668943286a",
+    ".claude-plugin/plugin.json": "78f95c36cce4b0e6cb9e77f5998c33b3d91355d60eba754591f36ff9b38a2fdb",
+    "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+  }
+}

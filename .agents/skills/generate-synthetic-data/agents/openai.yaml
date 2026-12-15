@@ -1,0 +1,6 @@
+interface:
+  display_name: "Generate Synthetic Data"
+  short_description: "Plan feasible simulator cases and counterexamples."
+  default_prompt: "Use $generate-synthetic-data for CrossSignal."
+policy:
+  allow_implicit_invocation: false

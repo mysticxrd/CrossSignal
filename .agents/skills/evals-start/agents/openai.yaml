@@ -1,0 +1,6 @@
+interface:
+  display_name: "Evals Start"
+  short_description: "Choose the next evaluation step and identify blockers."
+  default_prompt: "Use $evals-start for CrossSignal."
+policy:
+  allow_implicit_invocation: false

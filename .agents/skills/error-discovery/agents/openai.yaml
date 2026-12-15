@@ -1,0 +1,6 @@
+interface:
+  display_name: "Error Discovery"
+  short_description: "Guide blind review and later code sanitized observations."
+  default_prompt: "Use $error-discovery for CrossSignal."
+policy:
+  allow_implicit_invocation: false
