@@ -4,8 +4,8 @@
 
 **Blocked by:** 02d
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Preserve SQLite notes, independent first impression, corrections, revisions and idempotency. Offer no suggested diagnoses or categories.
-- [ ] Keep the draft and pin across navigation and failed saves.
-- [ ] Test restart-safe pins, retry, duplicate saves, conflicts and existing review history.
+- [x] Preserve SQLite notes, independent first impression, corrections, revisions and idempotency. Offer no suggested diagnoses or categories.
+- [x] Keep the draft and pin across navigation and failed saves.
+- [x] Test restart-safe pins, retry, duplicate saves, conflicts and existing review history.

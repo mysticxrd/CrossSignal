@@ -36,6 +36,8 @@ export const traceCss = `
   .detail .step:target,.detail:not(:has(.step:target)) .step:first-child{display:block}}
 .facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;padding:10px 0}
 .facts dd{font-size:15px;font-weight:500;letter-spacing:0;white-space:pre-line}
+.pin{background:none;color:var(--accent);border:1px solid var(--accent);padding:4px 10px;margin:8px 0;font-size:14px}
+.pin[aria-pressed=true]{background:var(--accent);color:#fff}
 .tabs{display:none;gap:4px;margin:16px 0 0}.tabbed .tabs{display:flex;grid-column:1/-1}
 .tabs button{background:none;color:var(--ink);border:1px solid var(--rule)}.tabs [aria-selected=true]{background:var(--accent);color:#fff}
 .tabbed{grid-template-columns:1fr}.tabbed>.pane:not(.active){display:none}.tabbed .pane{position:static;max-height:none}`;
@@ -90,6 +92,17 @@ if (explorer) {
     a.onclick = () => show(1); // Reselecting the current step fires no hashchange.
     a.onkeydown = e => keys(links, i, e, k => links[k].focus(), ["ArrowUp", "ArrowDown"]);
   });
+  // The pin lives in the notes form, so it saves, retries and keeps a draft with the rest of the review.
+  const select = document.querySelector("select[name=pin]");
+  const pins = [...explorer.querySelectorAll("[data-pin]")];
+  const pinned = () => pins.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.pin === select?.value)));
+  pins.forEach(b => b.onclick = () => {
+    if (!select) return;
+    select.value = select.value === b.dataset.pin ? "" : b.dataset.pin;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  select?.addEventListener("change", pinned);
+  pinned();
   narrow.addEventListener("change", layout);
   addEventListener("hashchange", follow);
   layout();
@@ -106,8 +119,9 @@ function pretty(text) {
 
 const facts = rows => `<dl class="facts">${rows.filter(([, v]) => v != null && v !== '')
   .map(([k, v]) => `<dt>${k}</dt><dd>${h(v)}</dd>`).join('')}</dl>`;
-const step = (id, eyebrow, title, body) =>
-  `<div class="step" id="${id}" tabindex="-1"><p class="eyebrow">${h(eyebrow)}</p><h2>${h(title)}</h2>${body}</div>`;
+const step = (id, eyebrow, title, body, pin) =>
+  `<div class="step" id="${id}" tabindex="-1"><p class="eyebrow">${h(eyebrow)}</p><h2>${h(title)}</h2>${pin
+    ? `<button type="button" class="pin" data-pin="${pin}" aria-pressed="false">Pin as first observable failure</button>` : ''}${body}</div>`;
 const link = (id, label, note) => `<a href="#${id}">${h(label)}${note ? `<small>${h(note)}</small>` : ''}</a>`;
 
 function invocationTitle(i) {
@@ -126,13 +140,24 @@ function delivery(c) {
   return DELIVERY[c.delivery] ?? 'Unknown';
 }
 
-function callStep(a, at, c) {
+// A pin names one immutable event: its attempt's chain head and its sequence number in that log.
+export function pinTargets(history) {
+  if (history.status !== 'recorded') return [];
+  return history.attempts.flatMap(a => a.invocations.flatMap(i => [
+    { seq: i.seq, label: `turn ${i.turn} · ${invocationTitle(i)}` },
+    ...i.calls.map(c => ({ seq: c.seq, label: `turn ${i.turn} · ${c.tool}` })),
+  ]).sort((x, y) => x.seq - y.seq).map(t => ({ value: `${a.head}:${t.seq}`, id: `a${a.attempt}-e${t.seq}`,
+    label: `Attempt ${a.attempt} · ${t.label}` })));
+}
+
+function callStep(a, at, c, pinning) {
   const result = c.result ?? c.harness_error;
   return step(at(c.seq), `Attempt ${a.attempt} · tool call`, `${c.tool} · ${CALL[c.status] ?? c.status}`,
     facts([['Delivery', delivery(c)], ['Replies after inclusion', c.delivery === 'included' ? c.replies.length : null]])
     + '<p class="note">Delivery shows what a request carried. It cannot show what the model understood.</p>'
     + `<h3>Arguments</h3><pre>${h(pretty(c.arguments))}</pre>`
-    + `<h3>${c.harness_error == null ? 'Result' : 'Error'}</h3><pre>${h(result == null ? 'No result recorded' : pretty(result))}</pre>`);
+    + `<h3>${c.harness_error == null ? 'Result' : 'Error'}</h3><pre>${h(result == null ? 'No result recorded' : pretty(result))}</pre>`,
+    pinning && `${a.head}:${c.seq}`);
 }
 
 function noteStep(a, at, n) {
@@ -141,7 +166,7 @@ function noteStep(a, at, n) {
     n.text ? `<p class="words">${h(n.text)}</p>` : '<p class="note">Recorded from the propose call in this turn.</p>');
 }
 
-export function traceExplorer(history, notes) {
+export function traceExplorer(history, notes, { pinning = false } = {}) {
   const tabs = ['Trace', 'Detail', 'Notes'].map((name, i) => `<button type="button" role="tab" id="tab-${i}"
     aria-controls="${['pane-timeline', 'pane-detail', 'pane-notes'][i]}" aria-selected="${!i}">${name}</button>`).join('');
   let timeline, detail;
@@ -163,12 +188,12 @@ export function traceExplorer(history, notes) {
         ['Tries', tries(i)], ['Reply', i.reply === null ? 'No reply recorded' : 'Recorded'],
         ['Forced by', i.forced ? i.forced_by ?? 'unknown' : null], ['Request', REQUESTS[a.requests] ?? 'Unknown'],
       ]) + (nested.length ? `<h3>Steps in this turn</h3><ol>${nested.map(n => `<li>${n.html}</li>`).join('')}</ol>` : '')
-        + inspector(a, i));
+        + inspector(a, i), pinning && `${a.head}:${i.seq}`);
       const requestNote = i => `Turn ${i.turn}` + (i.attempts.length > 1 ? ` · ${i.attempts.length} tries` : '')
         + (i.reply === null ? ' · no reply' : '');
       const turns = a.invocations.filter(i => i.purpose !== 'shorten_summary').map(i => {
         const nested = [...i.calls.map(c => ({ seq: c.seq, html: link(at(c.seq), c.tool, CALL[c.status] ?? c.status),
-          step: () => callStep(a, at, c) })), ...i.notes.map(n => ({ seq: n.seq, html: link(at(n.seq), NOTE[n.type]),
+          step: () => callStep(a, at, c, pinning) })), ...i.notes.map(n => ({ seq: n.seq, html: link(at(n.seq), NOTE[n.type]),
           step: () => noteStep(a, at, n) })),
           ...i.calls.flatMap(c => shorteners.get(c.seq) ?? []).map(sh => ({ seq: sh.seq,
             html: link(at(sh.seq), invocationTitle(sh), requestNote(sh)), step: () => requestStep(sh, []) })),
