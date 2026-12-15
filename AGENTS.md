@@ -153,4 +153,4 @@ first entry. Name a domain idea with the glossary's word.
 Ask: "Will this show up in the demo or in this week's post?" If not, skip it.
 Each week's post explains one thing I couldn't explain before.
 Spend two hours on the simplest fix before writing any doc about a problem.
-Workflow changes land in one PR a week at most, from that week's `/retro`.
+Use the weekly `/retro` to identify workflow changes. There is no weekly PR limit.
