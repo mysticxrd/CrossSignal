@@ -59,6 +59,10 @@ test('starting the same batch twice at once: one runs, the other refuses', { tim
   assert.equal(await second.done(), 'refused batch_locked');
   first.go();
   const ran = JSON.parse(await first.done());
+  const folder = join(at.dir, 'b1');
+  const pin = JSON.parse(readFileSync(join(folder, 'batch.json'), 'utf8'));
+  const header = verifyChain(readFileSync(join(folder, ran[0].run_id + '.jsonl'), 'utf8')).events[0];
+  assert.equal(header.batch_sha256, sha256(canonicalJson(pin)));
   assert.deepEqual(ran.map(r => r.run_id), plan.map(r => r.run_id));
   assert.ok(ran.every(r => r.ran));
   for (const r of ran) assert.deepEqual([lastEvent(at.dir, r.run_id).type, lastEvent(at.dir, r.run_id).status], ['closed', r.status]);

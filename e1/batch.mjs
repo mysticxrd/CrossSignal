@@ -89,7 +89,7 @@ export function planBatch({ batch, cases, repeats, harness }) {
 function pin(folder, want) {
   const path = join(folder, 'batch.json'), own = `${path}.${process.pid}`;
   writeFileSync(own, `${canonicalJson(want)}\n`);
-  try { linkSync(own, path); return; } catch (error) {
+  try { linkSync(own, path); return want; } catch (error) {
     if (error.code !== 'EEXIST') throw error;
   } finally {
     unlinkSync(own);
@@ -97,6 +97,7 @@ function pin(folder, want) {
   let have = null;
   try { have = JSON.parse(readFileSync(path, 'utf8')); } catch { /* refused below */ }
   if (!samePin(have, want)) throw refuse('batch_pin_changed', `${path} holds ${JSON.stringify(have)}, this start is ${JSON.stringify(want)}`);
+  return have;
 }
 
 // A first attempt that ended void or crashed is restarted once (ticket 16; decision `restart`); a restart that ends
@@ -180,7 +181,8 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
     const plan = planBatch({ batch, cases, repeats, harness });
     const folder = join(dir, batch);
     mkdirSync(folder, { recursive: true });
-    pin(folder, batchPin({ batch, harness, system, worldVersion: worldVersions[0], card, cases, repeats }));
+    const planPin = pin(folder, batchPin({ batch, harness, system, worldVersion: worldVersions[0], card, cases, repeats }));
+    const batchHash = sha256(canonicalJson(planPin));
     const controlsDir = join(folder, 'controls');
     mkdirSync(controlsDir, { recursive: true });
     // A switch left on from an earlier pause would turn every yes of this start into a no, and close its runs for
@@ -210,7 +212,8 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
       while (failure === null && next < todo.length) {
         const i = todo[next++];
         try {
-          done[i] = report(stands[i], true, await runOne({ run: stands[i], folder, controlsDir, harness, batch, card, system, fetchFor, apiKey, admission, caps, onJournaled }));
+          done[i] = report(stands[i], true, await runOne({ run: stands[i], folder, controlsDir, harness, batch, batchHash,
+            card, system, fetchFor, apiKey, admission, caps, onJournaled }));
         } catch (error) { failure ??= { error }; }
       }
     };
@@ -227,7 +230,7 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
 // One planned run: runCase (admission, header, loop, one restart of a void, or the restart alone when `run.restart`
 // names the first attempt), then a proposed run closed. Returns the status of its last attempt, or its case's outcome
 // when no attempt counts.
-async function runOne({ run, folder, controlsDir, harness, batch, card, system, fetchFor, apiKey, admission, caps, onJournaled }) {
+async function runOne({ run, folder, controlsDir, harness, batch, batchHash, card, system, fetchFor, apiKey, admission, caps, onJournaled }) {
   const { world, key, rebuild } = run.case, sims = [];
   let sim = null, clock = null;
   const open = attempt => {
@@ -238,7 +241,8 @@ async function runOne({ run, folder, controlsDir, harness, batch, card, system, 
     return { toolset: toolsetOf(system).toolset, clock, backend: sim.backend, stateHash: sim.stateHash, system,
       trigger: { alert: 'store_revenue_dip', now: ist(key.now) }, fetchImpl: fetchFor({ caseId: run.case.id, repeat: run.repeat, runId: id, attempt }) };
   };
-  const header = { world: 'simulated', world_version: key.world_version, case_id: key.case_id, batch, repeat: run.repeat, harness_version: harness };
+  const header = { world: 'simulated', world_version: key.world_version, case_id: key.case_id, batch, repeat: run.repeat,
+    harness_version: harness, batch_sha256: batchHash };
   try {
     const out = await runCase({ admission, dir: folder, runId: run.run_id, header, open, restart: run.restart ?? null, card, key: apiKey, caps });
     if (out.log) {

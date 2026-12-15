@@ -15,6 +15,10 @@ The owner wants to read a proposal as a merchant before seeing the evaluator's q
 
 ## Boundaries and proof
 
+The revised Phase 1 keeps the merged work and tracks remaining gaps separately. The owner reviews dev-2 first. A second reviewer works blind on committed overlap. Neither sees automated hints, diagnoses, groups, grades, truth, execution or watch results during independent review. Phase 1 consumes any frozen cohort and overlap commitments at disclosure time. Assignment creation and reconciliation belong to Phase 2.
+
+EVAL-01 freezes the default v3 and v4 request formats in Git. Each new attempt binds its batch plan and model card to the log chain. Register a new harness with frozen data and fictional byte comparisons before relying on it for review. An unregistered format or missing historical pin cannot support an exact display.
+
 Keep the existing local reader, run identity checks, redaction, server-side visibility rules and append-only notes. A bad log must fail closed. Never infer a missing effect or rewrite the agent's prose. No new model calls, scoring, judge tuning or test reveal.
 
 Use offline fixtures to check keyboard access, narrow screens, save failure and retry, corrections and comparison access. Check saved development runs using isolated notes and report only counts. A human still needs to judge whether this layout helps.

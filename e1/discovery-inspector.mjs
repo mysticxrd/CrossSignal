@@ -49,16 +49,18 @@ function inputs(i) {
   if (!body) return request ? '<p>Verified request withheld by the privacy check.</p>'
     : '<p>Recorded additions only. Full context, schemas and settings unavailable.</p>' + block(i.input?.additions);
   const { messages, tools, tool_choice } = body;
+  const shortening = i.purpose === 'shorten_summary';
   const split = messages.length - request.recorded.new_messages;
   const additions = messages.slice(split);
   const prior = messages.slice(2, split);
   const change = i.toolsChanged ? 'Tools changed · ' : '';
   return '<p class="note">' + (request.display === 'redacted' ? 'Verified before redaction' : 'Verified reconstruction') + '</p>'
-    + '<div class="additions"><h3>' + (split === 1 ? 'Trigger and new messages' : 'New messages') + '</h3>'
+    + '<div class="additions"><h3>' + (shortening ? 'Shortening input' : split === 1 ? 'Trigger and new messages' : 'New messages') + '</h3>'
     + block(additions) + '</div>'
-    + fold(change + tools.length + (tools.length === 1 ? ' tool schema' : ' tool schemas in request order'), block(tools))
-    + '<h3>Tool choice</h3>' + block(tool_choice)
-    + fold('System prompt', block(messages[0].content))
+    + (shortening ? '<p>No tools in this request.</p>'
+      : fold(change + tools.length + (tools.length === 1 ? ' tool schema' : ' tool schemas in request order'), block(tools))
+        + '<h3>Tool choice</h3>' + block(tool_choice))
+    + fold('System prompt', block(messages[0].content), shortening)
     + (split > 1 ? fold('Trigger', block(messages[1].content)) : '')
     + (prior.length ? '<details data-earlier="' + prior.length + '"><summary>Earlier messages · ' + prior.length
       + '</summary><pre tabindex="0">See the full request below.</pre></details>' : '')
@@ -73,7 +75,8 @@ function outputs(i) {
   const proposal = i.proposal;
   return '<p class="note">Recorded reply fields · privacy filters applied</p>' + reply + rows([['Finish reason', finish]]) + truncation
     + (proposal ? fold(proposal.shortened ? 'Proposal before shortening' : 'Original proposal arguments', block(proposal.original))
-      + fold(proposal.shortened ? 'Recorded proposal after shortening' : 'Recorded proposal', block(proposal.final)) : '');
+      + fold((proposal.shortened ? 'Recorded proposal after shortening' : 'Recorded proposal')
+        + (proposal.rendered ? ' · after figure rendering' : ''), block(proposal.final)) : '');
 }
 
 function metadata(a, i) {
@@ -92,7 +95,7 @@ function metadata(a, i) {
       ['Retry-After', t.retry_after], ['Reserved (µUSD)', t.reserved_micros], ['Settled (µUSD)', t.settled_micros],
     ]))).join('')
     + '<h3>Provenance</h3>' + rows([['Intent event', i.seq], ['Reply event', i.reply], ['Request bytes', input.request_bytes],
-      ['Request SHA-256', input.request_sha256], ['Prompt SHA-256', a.prompt_version], ['Harness', a.harness_version],
+      ['Request SHA-256', input.request_sha256], ['Prompt SHA-256', i.request?.recorded.prompt_sha256], ['Harness', a.harness_version],
       ['Attempt head', a.head]]);
 }
 

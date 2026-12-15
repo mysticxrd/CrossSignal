@@ -3,6 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { batchRunId, NAME } from './batch.mjs';
+import { canonicalJson } from './canonical.mjs';
 import { DEVELOPMENT } from './development.mjs';
 import { restartId } from './run.mjs';
 import { cardinality, sha256, verifyChain, VOID_STATUSES, ZERO } from './run-log.mjs';
@@ -42,6 +43,7 @@ function readAttempt(path, pin, byId, named) {
   if (!header || header.run_id !== id || header.batch !== pin.batch || header.case_id !== slot.caseId
       || header.repeat !== slot.repeat || header.world !== 'simulated' || header.masked
       || header.world_version !== pin.world_version || header.harness_version !== pin.harness_version
+      || (Object.hasOwn(header, 'batch_sha256') && header.batch_sha256 !== sha256(canonicalJson(pin)))
       || header.attempt !== (id === slot.id ? 1 : 2) || cardinality(chain.events).length) {
     return { slot, broken: true };
   }

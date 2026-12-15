@@ -45,6 +45,15 @@ function run(repeat, template, restart = null, caseId = 'dev-05') {
 const read = dir => discoveryQueue(dir, pin.batch);
 const cli = dir => main([pin.batch, '--from', dir, '--json']);
 
+test('changing the pinned plan withholds new attempts before the first impression', t => {
+  const dir = folder(t);
+  put(dir, [{ ...proposed[0], batch_sha256: sha256(canonicalJson(pin)) }, ...proposed.slice(1)]);
+  assert.equal(read(dir).queue.proposals.length, 1);
+  writeFileSync(join(dir, 'batch.json'), JSON.stringify({ ...pin, repeats: pin.repeats + 1 }));
+  assert.equal(read(dir).sources.size, 0);
+  assert.equal(read(dir).queue.unreadable.length, 1);
+});
+
 test('the existing batch is read-only and the public queue contains only counts and opaque IDs', () => {
   const snapshot = () => readdirSync(fixtures).map(f => [f, sha256(readFileSync(join(fixtures, f)))]);
   const before = snapshot(), { queue, sources } = read(fixtures);
