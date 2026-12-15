@@ -3,6 +3,7 @@
 // Steps are selected by fragment links: moving through the trace never reloads the page or drops a draft.
 import { escapeHtml as h } from './view-html.mjs';
 import { inspector, resultTable } from './discovery-inspector.mjs';
+import { callTimes } from './discovery-times.mjs';
 
 const CALL = { ran: 'Ran', tool_error: 'Tool error', refused: 'Refused', harness_error: 'Harness error',
   unknown_result: 'Unrecognized result', missing_outcome: 'No outcome recorded' };
@@ -38,7 +39,8 @@ export const traceCss = `
 .trace-table table{width:100%;border-collapse:collapse;font-size:14px}
 .trace-table caption{text-align:left;color:var(--muted);padding-bottom:6px}
 .trace-table th,.trace-table td{padding:6px 10px;text-align:left;min-width:7em;border:1px solid var(--rule);white-space:pre-wrap}
-.trace-table th{position:sticky;top:0;background:#edf6f4}
+.trace-table thead th{position:sticky;top:0;background:#edf6f4}
+.trace-table tbody th{font-weight:500;background:#f6f8f8}
 .call-pair{border:1px solid var(--rule);border-radius:10px;padding:0 12px;overflow-wrap:anywhere}
 .call-pair h3{font-size:15px}.call-pair .trace-message+.trace-message{border-top:1px solid var(--rule);padding-top:12px}
 .inspect-values{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px 12px}
@@ -165,19 +167,26 @@ export function pinTargets(history) {
     label: `Attempt ${a.attempt} · ${t.label}` })));
 }
 
-function callStep(a, at, c, pinning) {
+function payload(text) {
+  const formatted = pretty(text);
+  const original = typeof text === 'string' && formatted !== text
+    ? '<details><summary>Recorded text · display copy</summary><pre tabindex="0">' + h(text) + '</pre></details>' : '';
+  return '<pre tabindex="0">' + h(formatted) + '</pre>' + original;
+}
+
+function callStep(a, at, c, pinning, verified) {
   const result = c.result ?? c.harness_error;
   const table = resultTable(c.result);
-  const display = result == null ? 'No result recorded' : table ? result : pretty(result);
-  const raw = `<pre tabindex="0">${h(display)}</pre>`;
   const outcome = c.harness_error != null ? 'Error reported by harness' : c.outcome == null ? 'No outcome' : 'Tool result';
   return step(at(c.seq), `Attempt ${a.attempt} · tool call`, `${c.tool} · ${CALL[c.status] ?? c.status}`,
     facts([['Delivery', delivery(c)], ['Replies after inclusion', c.delivery === 'included' ? c.replies.length : null]])
     + '<p class="note">Delivery shows what a request carried. It cannot show what the model understood.</p>'
     + `<div class="call-pair"><h3>Call event ${h(c.seq)}${c.callId ? ' · ' + h(c.callId) : ''}</h3>`
-    + `<div class="trace-message assistant"><strong>Assistant · Arguments</strong><pre tabindex="0">${h(pretty(c.arguments))}</pre></div>`
+    + (verified ? callTimes(c) : '')
+    + `<div class="trace-message assistant"><strong>Assistant · Arguments</strong>${payload(c.arguments)}</div>`
     + `<div class="trace-message tool"><strong>${outcome}${c.outcome == null ? '' : ' · event ' + h(c.outcome)}</strong>`
-    + (table ? table + '<details><summary>Full tool result · display copy</summary>' + raw + '</details>' : raw)
+    + (table ? table + '<details><summary>Full tool result · display copy</summary><pre tabindex="0">' + h(result)
+      + '</pre></details>' : payload(result ?? 'No result recorded'))
     + '</div></div>',
     pinning && `${a.head}:${c.seq}`);
 }
@@ -215,7 +224,7 @@ export function traceExplorer(history, notes, { pinning = false } = {}) {
         + (i.reply === null ? ' · no reply' : '');
       const turns = a.invocations.filter(i => i.purpose !== 'shorten_summary').map(i => {
         const nested = [...i.calls.map(c => ({ seq: c.seq, html: link(at(c.seq), c.tool, `${CALL[c.status] ?? c.status} · event ${c.seq}`),
-          step: () => callStep(a, at, c, pinning) })), ...i.notes.map(n => ({ seq: n.seq, html: link(at(n.seq), NOTE[n.type]),
+          step: () => callStep(a, at, c, pinning, !!i.request?.body) })), ...i.notes.map(n => ({ seq: n.seq, html: link(at(n.seq), NOTE[n.type]),
           step: () => noteStep(a, at, n) })),
           ...i.calls.flatMap(c => shorteners.get(c.seq) ?? []).map(sh => ({ seq: sh.seq,
             html: link(at(sh.seq), invocationTitle(sh), requestNote(sh)), step: () => requestStep(sh, []) })),
