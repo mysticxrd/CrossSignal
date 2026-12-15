@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -29,11 +29,16 @@ function rewrite(file, rows) {
   return prev;
 }
 
-async function reader(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'discovery-')), folder = join(dir, 'batch');
+async function reader(t, commitment) {
+  const dir = mkdtempSync(join(tmpdir(), 'discovery-')), folder = join(dir, 'batch'), commitmentsDir = join(dir, 'commitments');
   cpSync(fixtures, folder, { recursive: true });
   const file = join(folder, 'proposed.jsonl'), other = join(folder, 'no-action.jsonl');
-  const open = () => main(['fixture', '--review', '--from', folder], { notesDir: dir });
+  if (commitment) {
+    mkdirSync(commitmentsDir);
+    writeFileSync(join(commitmentsDir, 'fixture.json'), JSON.stringify(commitment({ file, other })));
+  }
+  let as = [];
+  const open = () => main(['fixture', '--review', '--from', folder, ...as], { notesDir: dir, commitmentsDir });
   let app = await open();
   const close = () => new Promise(resolve => { app.server.close(resolve); app.server.closeAllConnections(); });
   t.after(async () => { await close(); rmSync(dir, { recursive: true, force: true }); });
@@ -42,8 +47,8 @@ async function reader(t) {
   const post = (path, data, origin = app.url) => fetch(app.url + path,
     { method: 'POST', headers: { Origin: origin }, body: new URLSearchParams(data) });
   const save = async (path, data) => post(path, { ...fields(await page(path)), ...data });
-  return { file, other, db: join(dir, 'fixture.sqlite'), page, get, post, save,
-    restart: async () => { await close(); app = await open(); } };
+  return { dir, file, other, db: join(dir, 'fixture.sqlite'), page, get, post, save,
+    restart: async (reviewer = as[1]) => { await close(); as = reviewer ? ['--reviewer', reviewer] : []; app = await open(); } };
 }
 
 test('a first impression opens only this trace, survives correction and restart, and cannot be silently replaced', async t => {
@@ -98,10 +103,10 @@ test('no-proposal notes carry no decision, and only the complete batch can compa
   assert.match(await r.page('/1'), /Compare outcomes/);
   const compared = await r.page('/compare/1');
   assert.equal(compared.match(/<h1>/g).length, 1);
-  assert.match(compared, /class="explorer"[\s\S]*First impression[\s\S]*<\/aside>[\s\S]*Action grade[\s\S]*Simulated decision[\s\S]*Execution[\s\S]*Landed[\s\S]*48-hour watch[\s\S]*Day 2/);
+  assert.match(compared, /<meta name="viewport"[\s\S]*class="explorer"[\s\S]*Your original judgment<\/h2>\s*<p class="note">Saved before the trace opened\.<\/p>[\s\S]*Later notes and corrections \(1\)[\s\S]*<\/aside>[\s\S]*Action grade[\s\S]*Simulated decision[\s\S]*Execution[\s\S]*Landed[\s\S]*48-hour watch[\s\S]*Day 2/);
   assert.doesNotMatch(compared, /<form|name="decision"/);
   assert.deepEqual(compared.match(/<button[^>]*>/g).map(b => /^<button type="button" role="tab"/.test(b)), [true, true, true]);
-  assert.match(await r.page('/compare/2'), /First observation[\s\S]*No decision[\s\S]*No watch recorded/);
+  assert.match(await r.page('/compare/2'), /First observation[\s\S]*No decision[\s\S]*No execution recorded[\s\S]*No watch recorded/);
   assert.deepEqual(readFileSync(r.file), original);
   const changed = events(r.other);
   changed.splice(-2, 0, { type: 'call_intent', tool: 'store_revenue', clock: 0, arguments: '{}' },
@@ -441,4 +446,66 @@ test('a saved pin and its notes link to each other, and selecting another step n
 test('no key shortcut can act while typing: only tabs and timeline links handle keys', () => {
   assert.doesNotMatch(saveScript, /key(down|up|press)/i);
   assert.deepEqual(traceScript.match(/\w+\.onkeydown|key(down|up|press)/gi), ['t.onkeydown', 'a.onkeydown']);
+});
+
+const run = file => { const log = verifyChain(readFileSync(file, 'utf8')); return { run_id: log.events[0].run_id, head: log.head }; };
+async function reviewBoth(r) {
+  await r.save('/1', first);
+  await r.save('/1', trace);
+  await r.save('/2', { observation: 'Run ended here' });
+}
+
+test('the server checks the frozen cohort per run, even when the local count says the batch is done', async t => {
+  for (const [name, cohort] of [['mismatched head', ({ file, other }) => [run(file), { ...run(other), head: 'a'.repeat(64) }]],
+    ['missing run', ({ file, other }) => [run(file), run(other), { run_id: 'dev-99', head: 'b'.repeat(64) }]]]) {
+    const r = await reader(t, paths => ({ batch: 'fixture', cohort: cohort(paths) }));
+    await reviewBoth(r);
+    const page = await r.page('/1');
+    assert.match(page, /2 of 2 complete[\s\S]*These runs do not match the frozen cohort/, name);
+    assert.doesNotMatch(page, /Compare outcomes/, name);
+    assert.equal((await r.get('/compare/1')).status, 403, name);
+  }
+  const r = await reader(t, paths => ({ batch: 'fixture', cohort: [run(paths.file), run(paths.other)] }));
+  await r.save('/1', first);
+  assert.equal((await r.get('/compare/1')).status, 403);
+  await r.save('/1', trace);
+  await r.save('/2', { observation: 'Run ended here' });
+  assert.equal((await r.get('/compare/1')).status, 200); // A single reviewer with a matching cohort can compare.
+});
+
+test('blind overlap keeps comparison closed until the second reviewer finishes, without showing either side the other notes', async t => {
+  const r = await reader(t, ({ file, other }) => ({ batch: 'fixture', cohort: [run(file), run(other)],
+    overlap: { reviewer: 'second', runs: [run(file)] } }));
+  await reviewBoth(r);
+  assert.match(await r.page('/1'), /2 of 2 complete[\s\S]*Blind overlap · 1 of 1 reviews not finished\./);
+  assert.equal((await r.get('/compare/1')).status, 403);
+
+  await r.restart('second');
+  const blind = await r.page('/1');
+  assert.match(blind, /Record first impression/);
+  assert.doesNotMatch(blind, /Keep &lt;this&gt;|class="explorer"|I checked the calls/); // None of the owner's notes.
+  assert.equal(fields(blind).revision, '0');
+  await r.save('/1', { decision: 'yes', impression: 'SECOND-REVIEWER-WORDS' });
+  await r.save('/1', { decision: 'yes', impression: 'SECOND-REVIEWER-WORDS', observation: 'SECOND-REVIEWER-WORDS' });
+  assert.equal((await r.get('/compare/1')).status, 403); // Comparison stays with the batch owner.
+  assert.match(await r.page('/1'), /Comparison stays with the batch owner/);
+
+  await r.restart(null);
+  const compared = await r.page('/compare/1');
+  assert.match(compared, /Action grade/);
+  assert.doesNotMatch(compared, /SECOND-REVIEWER-WORDS/);
+  assert.match(await r.page('/1'), /Keep &lt;this&gt; first/);
+  // Phase 1 reads the commitment. It creates no assignment file or table.
+  assert.deepEqual(readdirSync(r.dir).filter(f => !/-(wal|shm|journal)$/.test(f)).sort(),
+    ['batch', 'commitments', 'fixture.second.sqlite', 'fixture.sqlite']);
+});
+
+test('a reviewer the commitment does not name, or a broken commitment, cannot start a reader', async t => {
+  const r = await reader(t, ({ file, other }) => ({ batch: 'fixture', cohort: [run(file), run(other)],
+    overlap: { reviewer: 'second', runs: [run(file)] } }));
+  await assert.rejects(r.restart('third'), /No committed blind overlap for reviewer third/);
+  for (const broken of [({ file }) => ({ batch: 'fixture', cohort: [run(file)], overlap: { reviewer: 'second', runs: [{ ...run(file), head: 'c'.repeat(64) }] } }),
+    ({ file }) => ({ batch: 'other', cohort: [run(file)] }), ({ file }) => ({ batch: 'fixture', cohort: [run(file), run(file)] })])
+    await assert.rejects(reader(t, broken), /Invalid review commitment/);
+  await assert.rejects(reader(t, null).then(x => x.restart('second')), /No committed blind overlap/);
 });

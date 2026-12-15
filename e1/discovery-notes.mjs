@@ -1,10 +1,23 @@
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { sha256 } from './run-log.mjs';
 
 // One atomic insert per submission. The revision on the form identifies retries, even after a restart.
 export const binding = ({ run_id, head }, revision) => sha256(JSON.stringify([run_id, head, revision]));
+
+// Another reviewer's file is opened read-only, and only each run's latest stage is read: their words never leave it.
+// Returns how many of the runs are not finished. A missing or unreadable file leaves every run open.
+export function reviewsOpen(file, runs) {
+  if (!existsSync(file)) return runs.length;
+  let db;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+    const stage = db.prepare(`SELECT json_extract(data, '$.stage') AS stage FROM notes_v1
+      WHERE run_id=? AND head=? ORDER BY revision DESC LIMIT 1`);
+    return runs.filter(r => stage.get(r.run_id, r.head)?.stage !== 'trace').length;
+  } catch { return runs.length; } finally { db?.close(); }
+}
 
 export function openNotes(file) {
   mkdirSync(dirname(file), { recursive: true });
