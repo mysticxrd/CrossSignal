@@ -26,6 +26,30 @@ export function recordedInput(intent, verified) {
   };
 }
 
+function recognizedReply(m) {
+  if (m.content != null && typeof m.content !== 'string') return false;
+  if (m.refusal != null && typeof m.refusal !== 'string') return false;
+  if (m.tool_calls != null) {
+    if (!Array.isArray(m.tool_calls) || !m.tool_calls.every(call =>
+      typeof call?.function?.name === 'string' && typeof call.function.arguments === 'string')) return false;
+    if (m.tool_calls.length) return true;
+  }
+  return typeof m.content === 'string' || typeof m.refusal === 'string';
+}
+
+// Project only availability. A token count cannot establish the presence of text.
+function reasoningStatus(response) {
+  if (!Array.isArray(response?.choices) || response.choices.length !== 1) return 'unknown';
+  const m = response.choices[0]?.message;
+  if (!m || typeof m !== 'object' || Array.isArray(m)
+      || (m.role !== undefined && m.role !== 'assistant')) return 'unknown';
+  const fields = [m.reasoning_content, m.reasoning];
+  if (fields.some(value => typeof value === 'string' && value.length > 0)) return 'excluded';
+  if (fields.some(value => value != null && typeof value !== 'string')
+      || m.reasoning_details != null || response.error != null) return 'unknown';
+  return recognizedReply(m) ? 'absent' : 'unknown';
+}
+
 export function recordedOutput(outcome) {
   const { response, latency_ms, backoff_ms, settled_micros, t_ms } = outcome;
   const choice = response?.choices?.[0], usage = response?.usage;
@@ -35,6 +59,7 @@ export function recordedOutput(outcome) {
     prompt_tokens: count(usage?.prompt_tokens), completion_tokens: count(usage?.completion_tokens),
     total_tokens: count(usage?.total_tokens), cached_tokens: count(usage?.prompt_tokens_details?.cached_tokens),
     reasoning_tokens: count(usage?.completion_tokens_details?.reasoning_tokens),
+    reasoningStatus: reasoningStatus(response),
   };
 }
 
@@ -149,7 +174,11 @@ function outputs(i) {
   const finish = out?.finish_reason;
   const truncation = finish === 'length' ? '<p class="warn">Reply truncated · provider reported a length limit.</p>' : '';
   const proposal = i.proposal;
-  return '<p class="note">Recorded reply fields · reasoning text hidden by policy</p>' + reply + rows([['Finish reason', finish]]) + truncation
+  const status = out?.reasoningStatus === 'excluded' ? 'Reasoning text was recorded and is excluded by review policy.'
+    : out?.reasoningStatus === 'absent' ? 'The recorded reply contains no reasoning text in the recognized fields.'
+    : 'Reasoning text availability is unknown.';
+  return '<p class="note">' + status + ' The reasoning token count in Metadata measures usage. It cannot tell us whether text was recorded.</p>'
+    + reply + rows([['Finish reason', finish]]) + truncation
     + (proposal ? fold(proposal.shortened ? 'Proposal before shortening' : 'Original proposal arguments', block(proposal.original))
       + fold((proposal.shortened ? 'Recorded proposal after shortening' : 'Recorded proposal')
         + (proposal.rendered ? ' · after figure rendering' : ''), block(proposal.final)) : '');
