@@ -70,6 +70,19 @@ function shorteningBody(model, shorten, delta) {
   };
 }
 
+// Compare the wire representation, including schema order, before redaction can erase differences.
+// Only these comparisons reach the inspector. A withheld send breaks continuity.
+export function compareContext(previous, body, added) {
+  if (!previous) return {};
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const split = body.messages.length - added;
+  return {
+    systemRepeated: same(previous.messages[0], body.messages[0]),
+    toolsRepeated: same(previous.tools, body.tools) && same(previous.tool_choice, body.tool_choice),
+    prefixRepeated: split > 1 && same(previous.messages, body.messages.slice(0, split)),
+  };
+}
+
 function reconstruct(source) {
   const pin = json(join(dirname(source.path), 'batch.json'));
   const version = versions.get(pin.harness_version);
@@ -98,6 +111,7 @@ function reconstruct(source) {
 
   const messages = [{ role: 'system', content }];
   const requests = [];
+  let previous;
   for (const intent of chain.events) {
     if (intent.type !== 'send_intent') continue;
     const delta = intent.new_messages.map(message);
@@ -116,11 +130,15 @@ function reconstruct(source) {
     const payload = JSON.stringify(body);
     if (Buffer.byteLength(payload) !== intent.request_bytes || sha256(payload) !== intent.request_sha256) return failed();
 
+    const context = compareContext(previous, body, delta.length);
     const display = maskedFields(body, chain.events.slice(0, intent.seq + 1));
+    // Investigation messages are appended in place. Snapshot the verified prefix before the next turn.
+    previous = display ? { ...body, messages: body.messages.slice() } : null;
     requests.push({
       recorded: { seq: intent.seq, request_sha256: intent.request_sha256, request_bytes: intent.request_bytes,
         prompt_sha256: sha256(body.messages[0].content), new_messages: delta.length, forced: intent.forced },
       status: 'verified_reconstruction',
+      context: display ? context : {},
       display: !display ? 'unavailable' : JSON.stringify(display) === payload ? 'exact' : 'redacted',
       body: display,
     });

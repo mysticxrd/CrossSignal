@@ -129,15 +129,11 @@ function attempt(source, events) {
   if (!safe) throw Error('Unsafe history');
   // 02a already masked these copies after verifying their bytes. Keep a withheld body unavailable.
   const requests = new Map(reconstruction.requests?.map(r => [r.recorded.seq, r]));
-  let previous;
   for (const send of safe) {
     const request = requests.get(send.seq);
     if (!request) continue;
     send.request = request;
-    if (send.purpose === 'shorten_summary') continue;
-    send.toolsChanged = previous != null && request.body != null
-      && JSON.stringify(previous.tools) !== JSON.stringify(request.body.tools);
-    previous = request.body;
+    send.toolsChanged = request.context.toolsRepeated === false;
   }
   // The trace stops at the priced proposal. Anything later belongs to the outcome stage.
   const ended = boundary ? 'priced_proposal' : events.at(-1).status ?? null;

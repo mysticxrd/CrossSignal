@@ -2,7 +2,7 @@
 // The reader builds it only after the review stage allows the trace, so withholding happens on the server.
 // Steps are selected by fragment links: moving through the trace never reloads the page or drops a draft.
 import { escapeHtml as h } from './view-html.mjs';
-import { inspector } from './discovery-inspector.mjs';
+import { inspector, resultTable } from './discovery-inspector.mjs';
 
 const CALL = { ran: 'Ran', tool_error: 'Tool error', refused: 'Refused', harness_error: 'Harness error',
   unknown_result: 'Unrecognized result', missing_outcome: 'No outcome recorded' };
@@ -34,6 +34,11 @@ export const traceCss = `
 .trace-message.system{--role-color:#565372}.trace-message.user{--role-color:#305a89}
 .trace-message.assistant{--role-color:#006c62}.trace-message.tool{--role-color:#624d37}
 .trace-message pre{margin:5px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.trace-table{max-width:100%;max-height:360px;overflow:auto;margin:8px 0}
+.trace-table table{width:100%;border-collapse:collapse;font-size:14px}
+.trace-table caption{text-align:left;color:var(--muted);padding-bottom:6px}
+.trace-table th,.trace-table td{padding:6px 10px;text-align:left;min-width:7em;border:1px solid var(--rule);white-space:pre-wrap}
+.trace-table th{position:sticky;top:0;background:#edf6f4}
 .call-pair{border:1px solid var(--rule);border-radius:10px;padding:0 12px;overflow-wrap:anywhere}
 .call-pair h3{font-size:15px}.call-pair .trace-message+.trace-message{border-top:1px solid var(--rule);padding-top:12px}
 .inspect-values{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px 12px}
@@ -162,6 +167,9 @@ export function pinTargets(history) {
 
 function callStep(a, at, c, pinning) {
   const result = c.result ?? c.harness_error;
+  const table = resultTable(c.result);
+  const display = result == null ? 'No result recorded' : table ? result : pretty(result);
+  const raw = `<pre tabindex="0">${h(display)}</pre>`;
   const outcome = c.harness_error != null ? 'Error reported by harness' : c.outcome == null ? 'No outcome' : 'Tool result';
   return step(at(c.seq), `Attempt ${a.attempt} · tool call`, `${c.tool} · ${CALL[c.status] ?? c.status}`,
     facts([['Delivery', delivery(c)], ['Replies after inclusion', c.delivery === 'included' ? c.replies.length : null]])
@@ -169,7 +177,8 @@ function callStep(a, at, c, pinning) {
     + `<div class="call-pair"><h3>Call event ${h(c.seq)}${c.callId ? ' · ' + h(c.callId) : ''}</h3>`
     + `<div class="trace-message assistant"><strong>Assistant · Arguments</strong><pre tabindex="0">${h(pretty(c.arguments))}</pre></div>`
     + `<div class="trace-message tool"><strong>${outcome}${c.outcome == null ? '' : ' · event ' + h(c.outcome)}</strong>`
-    + `<pre tabindex="0">${h(result == null ? 'No result recorded' : pretty(result))}</pre></div></div>`,
+    + (table ? table + '<details><summary>Full tool result · display copy</summary>' + raw + '</details>' : raw)
+    + '</div></div>',
     pinning && `${a.head}:${c.seq}`);
 }
 

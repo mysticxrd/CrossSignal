@@ -6,7 +6,9 @@ import test from 'node:test';
 import { batchPin, batchRunId, harnessVersion } from '../e1/batch.mjs';
 import { canonicalJson } from '../e1/canonical.mjs';
 import { turnHistory } from '../e1/discovery-history.mjs';
-import { historicalRequests } from '../e1/discovery-requests.mjs';
+import { compareContext, historicalRequests } from '../e1/discovery-requests.mjs';
+import { maskedFields } from '../e1/discovery-card.mjs';
+import { inspector, resultTable } from '../e1/discovery-inspector.mjs';
 import { traceExplorer } from '../e1/discovery-trace.mjs';
 import { PROMPTS, toolsetOf } from '../e1/prompt.mjs';
 import { renderProposal } from '../e1/render.mjs';
@@ -15,7 +17,7 @@ import { closeNotRun, createRunLog, sha256 } from '../e1/run-log.mjs';
 import { shortenRequest } from '../e1/shorten.mjs';
 
 // The writer side deliberately uses today's request builders. A new harness must freeze its own inputs.
-function fixture(t, system, edit = () => {}) {
+function fixture(t, system, edit = () => {}, { resume = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'trace-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const batch = 'fictional', card = { model: 'fixture' }, caseId = 'dev-01', harness = harnessVersion({ system });
@@ -38,7 +40,7 @@ function fixture(t, system, edit = () => {}) {
     new_messages: structuredClone(body.messages.slice(i === 1 ? 2 : 1)),
     request_sha256: sha256(JSON.stringify(body)), request_bytes: Buffer.byteLength(JSON.stringify(body)),
   }));
-  edit({ pin, header, intents });
+  edit({ pin, header, intents, bodies });
   writeFileSync(join(dir, 'batch.json'), JSON.stringify(pin));
   const path = join(dir, 'attempt.jsonl'), log = createRunLog(path, header);
   const send = intent => {
@@ -50,6 +52,14 @@ function fixture(t, system, edit = () => {}) {
   const { seq } = log.append('call_intent', { tool: 'propose', turn: 2, arguments: JSON.stringify({ summary: text }) });
   tries.forEach((_, i) => send(intents[i + 2]));
   log.append('call_outcome', { intent: seq, ran: true, shown: false, result: '{}', result_sha256: sha256('{}') });
+  if (resume) {
+    const extra = [{ role: 'user', content: 'Try again' }];
+    const payload = JSON.stringify({ ...forced, messages: [...forced.messages, ...extra] });
+    send({ turn: 3, send: 5, forced: true, new_messages: extra, request_sha256: sha256(payload),
+      request_bytes: Buffer.byteLength(payload) });
+    closeNotRun(log, 'crashed');
+    return { source: { path, head: log.head, run_id } };
+  }
   const made = system === PROMPTS.v4 && renderProposal({ summary: 'Store {c1}', claims: [], cause_note: null, side_findings: [] }, []);
   log.append('proposal', { intent: seq, turn: 2, arguments: made ? made.proposal : { summary: 'Store' },
     ...(made && { rendering: made.rendering }), summary_shortened: { accepted: true } });
@@ -75,6 +85,58 @@ for (const [name, system] of Object.entries(PROMPTS)) test(name + ' reconstructs
   assert.doesNotMatch(html, /later price|private reasoning/);
   if (name === 'v4') assert.match(html, /Store \{c1\}[\s\S]*after figure rendering[\s\S]*Store a figure code could not confirm/);
   assert.deepEqual(readFileSync(source.path), original);
+});
+
+test('only equal adjacent verified context folds, including transitions into and out of shortening', t => {
+  const { source } = fixture(t, PROMPTS.v4, undefined, { resume: true });
+  const [attempt] = turnHistory(source).attempts;
+  const pages = attempt.invocations.map(i => inspector(attempt, i));
+  assert.deepEqual(pages.map(p => p.includes('<details open><summary>System prompt')), [true, false, true, false, true]);
+  assert.match(pages[1], /<details open><summary>Tools changed/);
+  assert.match(pages[2], /System prompt · changed[\s\S]*No tools/);
+  assert.match(pages[3], /Shortening input[\s\S]*Your last version/);
+  assert.match(pages[4], /System prompt · changed[\s\S]*<details open><summary>Trigger/);
+  assert.match(pages[4], /<details open><summary>Earlier messages · 2[\s\S]*Inspect/);
+  assert.doesNotMatch(pages[4], /data-earlier|Your last version/);
+});
+
+test('a withheld send breaks continuity and has a different explanation from a missing reconstruction', t => {
+  const { source } = fixture(t, PROMPTS.v3, ({ intents, bodies }) => {
+    const content = 'Bearer fictional_token_for_testing';
+    intents[2].new_messages[0].content = bodies[2].messages[1].content = content;
+    const payload = JSON.stringify(bodies[2]);
+    Object.assign(intents[2], { request_bytes: Buffer.byteLength(payload), request_sha256: sha256(payload) });
+  });
+  const [attempt] = turnHistory(source).attempts;
+  const hidden = inspector(attempt, attempt.invocations[2]);
+  assert.match(hidden, /Verified request withheld[\s\S]*Output limit \(tokens\)<\/dt><dd>Withheld by privacy policy/);
+  assert.doesNotMatch(hidden, /fictional_token|Full request JSON/);
+  const next = inspector(attempt, attempt.invocations[3]);
+  assert.match(next, /<details open><summary>System prompt<\/summary>/);
+  assert.doesNotMatch(next, /System prompt · changed/);
+  const missing = fixture(t, PROMPTS.v3, ({ header }) => delete header.batch_sha256);
+  const page = traceExplorer(turnHistory(missing.source), '');
+  assert.match(page, /Recorded additions only[\s\S]*Output limit \(tokens\)<\/dt><dd>Unavailable/);
+  assert.doesNotMatch(page, /Withheld by privacy policy/);
+});
+
+test('identical display copies do not prove matching instructions, tools or history', () => {
+  const body = content => ({ messages: [{ role: 'system', content }, { role: 'user', content }],
+    tools: [{ description: content }] });
+  const a = body('alex@example.org'), b = body('anna@example.org');
+  assert.deepEqual(maskedFields(a, []), maskedFields(b, []));
+  b.messages.push({ role: 'user', content: 'next' });
+  assert.deepEqual(compareContext(a, b, 1), { systemRepeated: false, toolsRepeated: false, prefixRepeated: false });
+});
+
+test('only bounded lossless rectangles produce tables, with keys matched by name and markup escaped', () => {
+  const rows = [{ '<img>': '</td><script>', count: 0 }, { count: null, '<img>': false }];
+  const table = resultTable(JSON.stringify({ result: { rows } }));
+  assert.match(table, /<th scope="col">&lt;img&gt;<\/th>[\s\S]*&lt;script&gt;[\s\S]*<td>false<\/td><td>null<\/td>/);
+  assert.doesNotMatch(table, /<img>|<script>/);
+  for (const text of ['[{"a":1,"a":2}]', '[{"a":9007199254740993}]', 'bad',
+    ...[[], [{ a: 1 }, { b: 1 }], [{ a: [1] }], Array(101).fill({ a: 1 })].map(v => JSON.stringify(v))])
+    assert.equal(resultTable(text), '');
 });
 
 test('a changed plan, prompt or shortening request cannot disclose even a verified prefix', t => {
