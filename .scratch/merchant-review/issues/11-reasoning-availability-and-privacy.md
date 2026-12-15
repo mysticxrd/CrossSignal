@@ -4,7 +4,7 @@
 
 **Blocked by:** 02d and 06
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Distinguish recorded text excluded by policy, text absent from a recognized recorded response and unknown availability. Never infer provider behavior from missing data.
-- [ ] Test fictional zero and positive counts, missing or malformed responses and protected fields. No reasoning text, excerpts or text fingerprints reach the browser.
+- [x] Distinguish recorded text excluded by policy, text absent from a recognized recorded response and unknown availability. Never infer provider behavior from missing data.
+- [x] Test fictional zero and positive counts, missing or malformed responses and protected fields. No reasoning text, excerpts or text fingerprints reach the browser.

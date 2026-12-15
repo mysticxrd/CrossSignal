@@ -6,6 +6,7 @@ import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import { batchRunId } from '../e1/batch.mjs';
 import { turnHistory } from '../e1/discovery-history.mjs';
+import { inspector, recordedOutput } from '../e1/discovery-inspector.mjs';
 import { traceExplorer, traceScript } from '../e1/discovery-trace.mjs';
 import { historicalRequests } from '../e1/discovery-requests.mjs';
 import { closeNotRun, createRunLog, sha256 } from '../e1/run-log.mjs';
@@ -386,6 +387,45 @@ test('a withheld verified body cannot fall back to unfiltered recorded messages'
   assert.doesNotMatch(html, /fictional_token/);
 });
 
+test('reasoning availability comes from recognized reply fields independently of token usage', () => {
+  const secret = 'fictional-hidden-start middle-private-fragment hidden-end';
+  const reply = message => ({ choices: [{ message }] });
+  const publicReply = { role: 'assistant', content: 'A public reply' };
+  const cases = [
+    [reply({ ...publicReply, reasoning: secret }), 'excluded'],
+    [reply({ content: null, reasoning_content: secret }), 'excluded'],
+    [reply({ ...publicReply, reasoning_content: '', reasoning: secret }), 'excluded'],
+    [reply(publicReply), 'absent'],
+    [reply({ ...publicReply, reasoning: '', reasoning_content: null }), 'absent'],
+    [reply({ content: null, tool_calls: [{ function: { name: 'read', arguments: '{}' } }] }), 'absent'],
+    [reply({ refusal: 'Declined' }), 'absent'],
+    [undefined, 'unknown'], [null, 'unknown'], [{ choices: [] }, 'unknown'],
+    [{ choices: { 0: { message: publicReply } } }, 'unknown'],
+    [{ choices: [{ message: publicReply }, { message: { reasoning: secret } }] }, 'unknown'],
+    [reply({}), 'unknown'], [reply(secret), 'unknown'], [reply({ content: [secret] }), 'unknown'],
+    [reply({ ...publicReply, role: 'user' }), 'unknown'],
+    [reply({ ...publicReply, reasoning_content: { text: secret } }), 'unknown'],
+    [reply({ ...publicReply, reasoning_details: [{ text: secret }] }), 'unknown'],
+    [reply({ tool_calls: [null] }), 'unknown'],
+  ];
+  for (const [response, expected] of cases) {
+    assert.equal(recordedOutput({ response }).reasoningStatus, expected);
+    for (const tokens of [0, 37, -1, secret]) {
+      const usage = { completion_tokens_details: { reasoning_tokens: tokens, reasoning: secret } };
+      const output = recordedOutput({ response: { ...response, usage } });
+      assert.equal(output.reasoningStatus, expected);
+      assert.equal(output.reasoning_tokens, [0, 37].includes(tokens) ? tokens : undefined);
+      const html = inspector({}, { output, attempts: [] });
+      assert.match(html, { excluded: /excluded by review policy/, absent: /no reasoning text in the recognized fields/,
+        unknown: /Reasoning text availability is unknown/ }[expected]);
+      assert.match(html, /reasoning token count in Metadata measures usage/);
+      const display = JSON.stringify(output) + html;
+      assert.doesNotMatch(display, /fictional-hidden|middle-private|hidden-end|reasoning_content|reasoning_details/);
+      assert.ok(!display.includes(sha256(secret)));
+    }
+  }
+});
+
 test('reply fields are allowlisted, token caps do not prove truncation, and failed sends retain reservations', t => {
   const { source } = fixture(t, { record(log, [first, second]) {
     log.append('send_intent', { ...first, turn: 1, t_ms: 12 });
@@ -404,6 +444,8 @@ test('reply fields are allowlisted, token caps do not prove truncation, and fail
   const html = traceExplorer(turnHistory(source), '');
   assert.match(html, /&lt;script&gt;a•••••@example.org[\s\S]*Reply truncated/);
   assert.match(html, /Reasoning tokens<\/dt><dd>37[\s\S]*Output limit \(tokens\)<\/dt><dd>8192/);
+  assert.match(html, /Reasoning text was recorded and is excluded by review policy[\s\S]*Reasoning text availability is unknown[\s\S]*No reply recorded/);
+  assert.ok(!html.includes(sha256('private scratchpad')));
   assert.match(html, /Latency \(ms\)<\/dt><dd>80[\s\S]*Reserved \(µUSD\)<\/dt><dd>1234[\s\S]*Settled \(µUSD\)<\/dt><dd>0/);
   assert.match(html, /No reply recorded[\s\S]*Reserved \(µUSD\)<\/dt><dd>888[\s\S]*Settled \(µUSD\)<\/dt><dd>Unavailable/);
   assert.equal(html.split('Reply truncated').length, 2);
