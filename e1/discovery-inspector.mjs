@@ -48,6 +48,41 @@ const fold = (label, body, open = false) =>
 const rows = pairs => '<dl class="inspect-values">' + pairs.map(([name, value]) =>
   '<dt>' + h(name) + '</dt><dd>' + h(value ?? 'Unavailable') + '</dd>').join('') + '</dl>';
 
+// Format only an already masked tool payload. A lossy parse (duplicate keys, rounded numbers,
+// alternate escapes) cannot be trusted to represent what the reviewer was permitted to see.
+export function resultTable(text) {
+  if (typeof text !== 'string') return '';
+  let envelope;
+  try {
+    envelope = JSON.parse(text);
+    if (JSON.stringify(envelope) !== text) return '';
+  } catch { return ''; }
+  const result = envelope && Object.hasOwn(envelope, 'result') ? envelope.result : envelope;
+  const field = result && Object.hasOwn(result, 'rows') ? 'rows' : 'items';
+  const records = Array.isArray(result) ? result : result?.[field];
+  if (!Array.isArray(records) || !records.length || records.length > 100) return '';
+  const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const scalar = v => v === null || typeof v !== 'object';
+  const cell = v => scalar(v) || (record(v) && Object.values(v).every(scalar));
+  if (!records.every(record)) return '';
+  const keys = Object.keys(records[0]);
+  if (!keys.length || keys.length > 16 || keys.some(k => !k.trim())
+      || !records.every(row => Object.keys(row).length === keys.length
+        && keys.every(k => Object.hasOwn(row, k) && cell(row[k])))) return '';
+  const columns = keys.map(k => '<th scope="col">' + h(k) + '</th>').join('');
+  const lines = records.map(row => '<tr>' + keys.map(k =>
+    '<td>' + h(JSON.stringify(row[k])) + '</td>').join('') + '</tr>').join('');
+  // Keep caveats, time bounds and pagination visible alongside the rows.
+  const rest = Array.isArray(result) ? {} : { ...result };
+  delete rest[field];
+  const metadata = result === envelope ? rest : { ...envelope, result: rest };
+  if (result !== envelope && !Object.keys(rest).length) delete metadata.result;
+  return '<div class="trace-table" tabindex="0" role="region" aria-label="Tool data"><table>'
+    + '<caption>Tool data · ' + records.length + (records.length === 1 ? ' row' : ' rows') + '</caption>'
+    + '<thead><tr>' + columns + '</tr></thead><tbody>' + lines + '</tbody></table></div>'
+    + (Object.keys(metadata).length ? block(metadata) : '');
+}
+
 const roles = new Map([['system', 'System'], ['user', 'User'], ['assistant', 'Assistant'], ['tool', 'Tool']]);
 
 // Only role names from this fixed vocabulary become CSS classes. Earlier messages are filled
@@ -59,9 +94,12 @@ function messageCard(m, lazy = false) {
   const plain = role !== 'unknown' && typeof fields.content === 'string' && Object.keys(fields).length === 1;
   const value = role === 'unknown' ? { role: name, ...fields } : plain ? fields.content : fields;
   const empty = !Object.keys(fields).length && name == null;
+  const table = !lazy && role === 'tool' && resultTable(m.content);
+  const content = lazy ? '<pre tabindex="0">See the full request below.</pre>' : empty ? unavailable : block(value);
   return '<div class="trace-message ' + role + '"><strong>' + label + '</strong>'
     + (unsupported ? '<p>Unsupported payload. Only recognized fields are shown.</p>' : '')
-    + (lazy ? '<pre tabindex="0">See the full request below.</pre>' : empty ? unavailable : block(value)) + '</div>';
+    + (table ? (m.tool_call_id ? '<p>Call ID · ' + h(m.tool_call_id) + '</p>' : '')
+      + table + fold('Full tool message · display copy', block(m)) : content) + '</div>';
 }
 
 function inputs(i) {
@@ -74,17 +112,22 @@ function inputs(i) {
   const split = messages.length - request.recorded.new_messages;
   const additions = messages.slice(split);
   const prior = messages.slice(2, split);
+  const context = request.context ?? {};
   const change = i.toolsChanged ? 'Tools changed · ' : '';
+  const system = context.systemRepeated === false ? 'System prompt · changed' : 'System prompt';
+  const history = prior.length ? (context.prefixRepeated
+    ? '<details data-earlier="' + prior.length + '"><summary>Earlier messages · ' + prior.length
+      + '</summary>' + prior.map(m => messageCard(m, true)).join('') + '</details>'
+    : fold('Earlier messages · ' + prior.length, prior.map(m => messageCard(m)).join(''), true)) : '';
   return '<p class="note">' + (request.display === 'redacted' ? 'Verified before redaction' : 'Verified reconstruction') + '</p>'
+    + fold(system, messageCard(messages[0]), !context.systemRepeated)
+    + (split > 1 ? fold('Trigger', messageCard(messages[1]), !context.prefixRepeated) : '')
     + '<div class="additions"><h3>' + (shortening ? 'Shortening input' : split === 1 ? 'Trigger and new messages' : 'New messages') + '</h3>'
     + additions.map(m => messageCard(m)).join('') + '</div>'
-    + (shortening ? '<p>No tools in this request.</p>'
-      : fold(change + tools.length + (tools.length === 1 ? ' tool schema' : ' tool schemas in request order'), block(tools))
+    + (shortening ? '<p>' + change + 'No tools in this request.</p>'
+      : fold(change + tools.length + (tools.length === 1 ? ' tool schema' : ' tool schemas in request order'), block(tools), !context.toolsRepeated)
         + '<h3>Tool choice</h3>' + block(tool_choice))
-    + fold('System prompt', messageCard(messages[0]), shortening)
-    + (split > 1 ? fold('Trigger', messageCard(messages[1])) : '')
-    + (prior.length ? '<details data-earlier="' + prior.length + '"><summary>Earlier messages · ' + prior.length
-      + '</summary>' + prior.map(m => messageCard(m, true)).join('') + '</details>' : '')
+    + history
     + fold('Full request JSON · display copy', block(JSON.stringify(body)));
 }
 
@@ -94,7 +137,7 @@ function outputs(i) {
   const finish = out?.finish_reason;
   const truncation = finish === 'length' ? '<p class="warn">Reply truncated · provider reported a length limit.</p>' : '';
   const proposal = i.proposal;
-  return '<p class="note">Recorded reply fields · privacy filters applied</p>' + reply + rows([['Finish reason', finish]]) + truncation
+  return '<p class="note">Recorded reply fields · reasoning text hidden by policy</p>' + reply + rows([['Finish reason', finish]]) + truncation
     + (proposal ? fold(proposal.shortened ? 'Proposal before shortening' : 'Original proposal arguments', block(proposal.original))
       + fold((proposal.shortened ? 'Recorded proposal after shortening' : 'Recorded proposal')
         + (proposal.rendered ? ' · after figure rendering' : ''), block(proposal.final)) : '');
@@ -103,12 +146,13 @@ function outputs(i) {
 function metadata(a, i) {
   const out = i.output ?? {}, input = i.input ?? {};
   const body = i.request?.body;
+  const hidden = i.request?.display === 'unavailable' ? 'Withheld by privacy policy' : undefined;
   const settings = body && Object.fromEntries(Object.entries(body).filter(([k]) => !['messages', 'tools', 'tool_choice'].includes(k)));
   return '<h3>Recorded usage</h3>' + rows([
     ['Response model', out.model], ['Input tokens', out.prompt_tokens], ['Cached tokens', out.cached_tokens],
     ['Output tokens', out.completion_tokens], ['Reasoning tokens', out.reasoning_tokens], ['Total tokens', out.total_tokens],
-    ['Output limit (tokens)', body?.max_completion_tokens],
-  ]) + fold('Request settings', block(settings))
+    ['Output limit (tokens)', body?.max_completion_tokens ?? hidden],
+  ]) + fold('Request settings', block(settings ?? hidden))
     + '<h3>Timing and cost</h3>' + rows([['Start (ms)', input.start_ms], ['End (ms)', out.end_ms],
       ['Latency (ms)', out.latency_ms], ['Backoff (ms)', out.backoff_ms], ['Reply settlement (µUSD)', out.settled_micros]])
     + i.attempts.map(t => fold('Transport attempt ' + (t.attempt ?? 'unknown'), rows([

@@ -280,6 +280,23 @@ test('inspector highlights the delta, folds repeated history and shows verified 
   assert.doesNotMatch(html, /Reply truncated|person@example|private reasoning|dev-12/);
 });
 
+test('tool tables retain the complete masked envelope and call identity in both views', t => {
+  const content = JSON.stringify({ result: { items: [{ email: 'alex@example.org', value: 0 }] }, note: 'page one', cursor: 'more' });
+  const next = [delta[0], { ...delta[1], content }, delta[2]];
+  const { source } = fixture(t, { next, record(log, [first, second]) {
+    log.append('send_intent', { ...first, turn: 1 });
+    reply(log, 1);
+    call(log, 't1', content);
+    log.append('send_intent', { ...second, turn: 2 });
+  } });
+  const html = traceExplorer(turnHistory(source), '');
+  assert.equal(html.split('<table>').length - 1, 2);
+  assert.match(html, /<\/table>[\s\S]*page one[\s\S]*more[\s\S]*Full tool result/);
+  assert.match(html, /a•+@example.org[\s\S]*Full tool result · display copy[\s\S]*page one[\s\S]*more/);
+  assert.match(html, /Call ID · t1[\s\S]*Full tool message · display copy[\s\S]*page one[\s\S]*Full request JSON/);
+  assert.doesNotMatch(html, /alex@example/);
+});
+
 test('a withheld verified body cannot fall back to unfiltered recorded messages', t => {
   const next = [{ role: 'user', content: 'Bearer fictional_token_for_testing' }];
   const { source } = fixture(t, { next, record: investigation });
