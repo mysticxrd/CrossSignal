@@ -60,18 +60,19 @@ test('the page shows the same figures, effects, warnings and citation status as 
     capture: live.end_state.captured_paise, effects: live.end_state.effects,
     targets: priced.proposal.effects.map(({ type, order_ids, template }) => ({ type, order_ids, template })),
     cause: live.cause,
-    agent: { ...live.agent, summary: live.agent.summary.replace('dev-05', '[case]') }, cited: live.cited, asks: live.asks,
+    agent: { ...live.agent, summary: live.agent.summary.replace('dev-05', '[case]') },
+    cited: live.cited.map(({ ref }) => ({ ref })), asks: live.asks,
     flags: live.flags.map(f => f.text), confirmations: live.escalations.map(f => f.text),
   });
   for (const text of [ist(card.alert), inr(card.gap), inr(card.recoverable), inr(card.capture), ist(card.expires),
     ...card.effects, card.cause, card.agent.summary, ...card.flags, ...card.confirmations]) assert.ok(html.includes(escapeHtml(text)));
-  for (const r of live.cited) assert.ok(html.includes(`<code>${r.ref}</code><span class="unread">Not read</span>`));
+  for (const r of live.cited) assert.ok(html.includes(`<code>${r.ref}</code></li>`));
   for (const secret of [source.head, source.run_id, figures.priced_hash, priced.proposal_hash, original[0].harness_version])
     assert.ok(!html.includes(secret));
   assert.doesNotMatch(html, /dev-05|fixed_rule|baseline|grade|oracle_answer|watch_window|realised|<script|<form|<button|<input|\/decide/i);
 });
 
-test('order detail stays tied to each action, with distinct exposure and citation counts visible', () => {
+test('order detail stays tied to each action and citations show references alone', () => {
   const { card } = read(fixtures);
   const queue = { proposals: [1], incomplete: [], unreadable: [] };
   const html = discoveryHtml(queue, 1, { ...card, orders: 1,
@@ -81,7 +82,8 @@ test('order detail stays tied to each action, with distinct exposure and citatio
     cited: [{ ref: 'a', read: true }, { ref: 'b', read: false }],
     asks: [{ order_id: 8, reason: 'Check manually' }] });
   assert.match(html, /<details><summary>Affected orders<small>3<\/small><\/summary>\s*<ul>.*#11, #12.*#12, #13/);
-  assert.match(html, /<details><summary>Cited records<small class="unread">1 read · 1 unread/);
+  assert.match(html, /<details><summary>Cited records<\/summary>\s*<ul class="refs"><li class="ref"><code>a<\/code><\/li><li class="ref"><code>b<\/code><\/li><\/ul>/);
+  assert.doesNotMatch(html, /unread\b|>Read<|Not read|\d+ read\b/);
   const visible = html.replace(/<details>[\s\S]*?<\/details>/g, '');
   assert.match(visible, /Payments captured on 2 orders.*Customers of 2 orders sent “order confirmed”/);
   assert.match(visible, /1 order<\/small>[\s\S]*#8 · Check manually[\s\S]*Second confirmation/);

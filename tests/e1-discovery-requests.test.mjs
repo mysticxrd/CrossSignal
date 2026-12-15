@@ -281,11 +281,36 @@ test('order links retain page rows, citation locations and verified sends as ind
   assert.doesNotMatch(JSON.stringify(attempt.associations), /later price|private reasoning|order 41|cursor/);
 });
 
+test('order navigation keeps repeated results, verified requests and multi-order totals distinct', t => {
+  const source = evidenceFixture(t, [
+    ['wc_list_orders', {}, [{ id: 41, transaction_id: payA }, { id: 42, transaction_id: payB }]],
+    ['fetch_payment', { payment_id: payA }, { id: payA }],
+    ['fetch_payment', { payment_id: payA }, { id: payA }, false],
+    ['price_orders', { effects: plan.effects }, { recoverable: { orders: 1 }, targeted_orders: 2 }],
+  ]);
+  const history = turnHistory(source), html = traceExplorer(history, '');
+  const detail = id => html.split('class="step" id="' + id + '"')[1].split('class="step"')[0];
+  const one = detail('order-41'), two = detail('order-42');
+  assert.match(one, /href="#a1-e5">fetch_payment · call 5 · result 6[\s\S]*Included in verified requests · <a href="#a1-e11">event 11[\s\S]*href="#a1-e7">fetch_payment · call 7 · result 8[\s\S]*Not found in the next verified request/);
+  assert.match(one, /href="#a1-e15">Proposal · cited pay_aaaa[\s\S]*href="#a1-e5">result 6 · row 1[\s\S]*href="#a1-e7">result 8 · row 1/);
+  assert.match(two, /Returned · row 2 · order:42/);
+  assert.doesNotMatch(two, /fetch_payment|pay_aaaa/);
+  for (const page of [one, two]) assert.match(page, /href="#a1-e9">price_orders[\s\S]*Aggregate context/);
+  for (const id of ['a1-e5', 'a1-e7', 'a1-e11', 'a1-e15']) assert.match(detail(id), /href="#order-41"/);
+  assert.match(detail('order-43'), /Proposal · cited order:43[\s\S]*No matching return established/);
+});
+
 test('restarts retain unanswered requests without carrying payment links or citations across heads', t => {
   const prior = evidenceFixture(t, [['wc_list_orders', {}, [{ id: 41, transaction_id: payA }]]],
     { noProposal: true, unanswered: payA });
   const source = evidenceFixture(t, [['fetch_payment', { payment_id: payA }, { id: payA }]], { prior });
-  const [a, b] = turnHistory(source, prior).attempts.map(x => x.associations);
+  const history = turnHistory(source, prior);
+  const [a, b] = history.attempts.map(x => x.associations);
+  const html = traceExplorer(history, '');
+  const detail = id => html.split('class="step" id="' + id + '"')[1].split('class="step"')[0];
+  assert.match(detail('order-41'), /Attempt 1[\s\S]*href="#a1-e3"[\s\S]*href="#a1-e5"[\s\S]*No outcome recorded[\s\S]*Attempt 2/);
+  assert.doesNotMatch(detail('order-41'), /href="#a2-e3"/);
+  assert.match(detail('order-context'), /href="#a2-e3">fetch_payment/);
   assert.deepEqual([a.head, b.head], [prior.head, source.head]);
   assert.equal(a.calls[0].call, b.calls[0].call);
   assert.deepEqual(a.citations, []);
