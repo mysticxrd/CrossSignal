@@ -4,7 +4,7 @@
 
 **Blocked by:** 02b and 04
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Keep citations, returns, verified request inclusion and unknown associations separate. Preserve attempt head, event, record and request references. Do not infer that inclusion proves understanding.
-- [ ] Test fictional order and payment identifiers, partial pages, multiple targets, uncited returns, unanswered calls, restarts and ambiguous aggregates. Link multiple explicit members without guessing membership from totals or coincident times.
+- [x] Keep citations, returns, verified request inclusion and unknown associations separate. Preserve attempt head, event, record and request references. Do not infer that inclusion proves understanding.
+- [x] Test fictional order and payment identifiers, partial pages, multiple targets, uncited returns, unanswered calls, restarts and ambiguous aggregates. Link multiple explicit members without guessing membership from totals or coincident times.

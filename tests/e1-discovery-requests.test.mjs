@@ -196,6 +196,123 @@ test('restart joins only the pinned predecessor and never carries evidence acros
   assert.deepEqual(turnHistory(source, prior), { status: 'verification_failed' });
 });
 
+const payA = 'pay_aaaaaaaaaaaaaa', payB = 'pay_bbbbbbbbbbbbbb', razor = 'order_cccccccccccccc';
+const refund = 'rfnd_dddddddddddddd', event = 'evt_eeeeeeeeeeeeee', msg = 'msg_ffffffffffffff';
+const plan = { effects: [{ order_ids: [41, 42] }, { order_ids: [41] }], asks: [{ order_id: 43 }],
+  evidence_ids: [payA, 'order:43', event, 'ga4:2026-10-01'], side_findings: [{ evidence_ids: [msg] }] };
+
+// Each tuple is a call, its arguments, and its actual returned page. Only
+// selected outcomes enter the next verified request, independently of citations.
+function evidenceFixture(t, pages, { prior, noProposal = false, unanswered } = {}) {
+  const results = pages.map(([, , result]) => JSON.stringify({ result }));
+  const next = results.flatMap((content, i) => pages[i][3] === false ? []
+    : [{ role: 'tool', tool_call_id: 'c' + i, content }]);
+  next.push({ role: 'user', content: 'Propose now' });
+  return fixture(t, { next, change({ header }) {
+    if (!prior) return;
+    header.attempt = 2;
+    header.run_id += '-a2';
+    header.restart_of = { run_id: prior.run_id, head: prior.head };
+  }, record(log, [first, second]) {
+    log.append('send_intent', { ...first, turn: 1, send: 1 });
+    reply(log, 1);
+    pages.forEach(([tool, args], i) => {
+      const call = log.append('call_intent', { turn: 1, call_id: 'c' + i, tool, arguments: JSON.stringify(args) });
+      log.append('call_outcome', { intent: call.seq, result: results[i], result_sha256: sha256(results[i]), ran: true, shown: true });
+    });
+    if (unanswered) log.append('call_intent', { turn: 1, tool: 'fetch_payment', arguments: JSON.stringify({ payment_id: unanswered }) });
+    if (noProposal) return;
+    const send = log.append('send_intent', { ...second, turn: 2, send: 2 });
+    reply(log, send.seq);
+    const call = log.append('call_intent', { turn: 2, tool: 'propose', arguments: JSON.stringify(plan) });
+    const result = JSON.stringify({ result: { kind_of_action: 'fixture' } });
+    log.append('call_outcome', { intent: call.seq, result, result_sha256: sha256(result), ran: true, shown: false });
+    log.append('proposal', { turn: 2, intent: call.seq, arguments: plan });
+    log.append('priced_proposal', { hidden: 'later price' });
+  } }).source;
+}
+
+test('order links retain page rows, citation locations and verified sends as independent facts', t => {
+  const source = evidenceFixture(t, [
+    ['fetch_all_payments', {}, { items: [{ id: payA, order_id: razor }, { id: payB }], total: 80, next: 'cursor' }],
+    ['wc_get_order', { order_id: 41 }, { order: { id: 41 }, notes: [
+      { author: 'system', customer_note: false, note: 'Razorpay OrderId: ' + razor }] }],
+    ['wc_list_orders', {}, [{ id: 42, transaction_id: payB, line_items: [{ id: 43 }] }]],
+    ['fetch_all_refunds', {}, { items: [{ id: refund, payment_id: payB }] }],
+    ['webhook_deliveries', {}, { items: [{ event_id: event, entity_id: refund, event: 'refund.created' }] }],
+    ['list_messages', {}, { items: [{ id: msg, order_ref: '43', text: 'order 41' }] }],
+    ['fetch_payment', { payment_id: payA }, { id: payA }, false],
+    ['price_orders', { effects: plan.effects }, { recoverable: { orders: 1 }, targeted_orders: 2 }],
+    ['compare_records', {}, { rows: [{ orders: 2, created_at: 42, order_ids: [41, 42] }] }],
+  ]);
+  const [attempt] = turnHistory(source).attempts;
+  const { head, targets, calls, citations } = attempt.associations;
+  const [first, second] = attempt.invocations;
+  assert.equal(head, source.head);
+  assert.deepEqual(targets, ['order:41', 'order:42', 'order:43']);
+  assert.deepEqual(calls[0].records, [
+    { index: 0, refs: [payA, razor], links: [], order: 'order:41' },
+    { index: 1, refs: [payB], links: [], order: 'order:42' },
+  ]);
+  assert.deepEqual(calls[0].targets, ['order:41', 'order:42']);
+  assert.deepEqual(calls[2].targets, ['order:42']);
+  assert.deepEqual(calls[3].records[0], { index: 0, refs: [refund], links: [payB], order: 'order:42' });
+  assert.deepEqual(citations.map(c => [c.ref, c.order, c.side, c.index]), [
+    [payA, 'order:41', null, 0], ['order:43', 'order:43', null, 1], [event, 'order:42', null, 2],
+    ['ga4:2026-10-01', null, null, 3], [msg, 'order:43', 0, 0],
+  ]);
+  assert.equal(citations[0].proposal, second.notes[0].seq);
+  assert.equal(citations[0].call, second.calls[0].seq);
+  assert.deepEqual(citations[0].returns, [0, 6].map(i => ({
+    call: calls[i].call, outcome: calls[i].outcome, index: 0,
+  })));
+  assert.deepEqual(citations[1].returns, []); // A message mentions 43, but no order 43 was returned.
+  assert.deepEqual([calls[0].send, calls[0].call, calls[0].outcome], [first.seq, first.calls[0].seq, first.calls[0].outcome]);
+  assert.deepEqual(calls[0].included_in, [second.seq]);
+  assert.deepEqual(calls[0].replies, [second.reply]);
+  assert.deepEqual(calls[6].requested, [{ ref: payA, order: 'order:41' }]);
+  assert.equal(calls[6].delivery, 'unmatched');
+  assert.deepEqual(calls[6].included_in, []);
+  assert.equal(calls[6].returned, true);
+  assert.deepEqual(calls[7].targets, ['order:41', 'order:42']);
+  assert.deepEqual(calls[7].records, []);
+  assert.equal(calls[8].aggregate, true);
+  assert.deepEqual(calls[8].targets, []);
+  assert.doesNotMatch(JSON.stringify(attempt.associations), /later price|private reasoning|order 41|cursor/);
+});
+
+test('restarts retain unanswered requests without carrying payment links or citations across heads', t => {
+  const prior = evidenceFixture(t, [['wc_list_orders', {}, [{ id: 41, transaction_id: payA }]]],
+    { noProposal: true, unanswered: payA });
+  const source = evidenceFixture(t, [['fetch_payment', { payment_id: payA }, { id: payA }]], { prior });
+  const [a, b] = turnHistory(source, prior).attempts.map(x => x.associations);
+  assert.deepEqual([a.head, b.head], [prior.head, source.head]);
+  assert.equal(a.calls[0].call, b.calls[0].call);
+  assert.deepEqual(a.citations, []);
+  assert.deepEqual(a.calls[1].targets, ['order:41']);
+  assert.equal(a.calls[1].outcome, null);
+  assert.equal(a.calls[1].status, 'missing_outcome');
+  assert.equal(a.calls[1].returned, false);
+  assert.deepEqual(a.calls[1].records, []);
+  assert.deepEqual(a.calls[1].included_in, []);
+  assert.equal(b.calls[0].records[0].order, null);
+  assert.equal(b.citations[0].order, null);
+  assert.deepEqual(b.calls[0].targets, []);
+});
+
+test('conflicting anchors, free text and shared times cannot assign a payment to a target', t => {
+  const source = evidenceFixture(t, [
+    ['wc_list_orders', {}, [{ id: 41, transaction_id: payA }, { id: 99, transaction_id: payA }]],
+    ['fetch_order_payments', { order_id: razor }, { items: [{ id: payA, order_id: razor, created_at: 42 }] }],
+    ['list_messages', {}, { items: [{ id: msg, text: 'order:42', created_at: 42 }] }],
+  ]);
+  const { calls, citations } = turnHistory(source).attempts[0].associations;
+  assert.deepEqual(calls[0].targets, ['order:41']);
+  assert.deepEqual(calls[1].targets, []);
+  assert.deepEqual(calls[2].targets, []);
+  assert.equal(citations[0].order, null);
+});
+
 test('one message cannot deliver two identical results, and a changed request withholds history', t => {
   function record(log, [first, second]) {
     log.append('send_intent', { ...first, turn: 1 });
