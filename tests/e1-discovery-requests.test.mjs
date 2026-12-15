@@ -297,6 +297,29 @@ test('tool tables retain the complete masked envelope and call identity in both 
   assert.doesNotMatch(html, /alex@example/);
 });
 
+test('the selected call displays times beside masked wire text without changing the request or log', t => {
+  const args = '{ "from": 1735689600, "to": 1735711200 }';
+  const result = '{"result":{"items":[{"created_at":1735689600,"email":"alex@example.org"}]}}';
+  const { source, first } = fixture(t, { record(log, [intent]) {
+    log.append('send_intent', { ...intent, turn: 1 });
+    reply(log, 1);
+    const { seq } = log.append('call_intent', { turn: 1, tool: 'fetch_all_payments', arguments: args });
+    log.append('call_outcome', { intent: seq, result, result_sha256: sha256(result), shown: true, ran: true });
+  } });
+  const bytes = readFileSync(source.path);
+  const history = turnHistory(source);
+  const [send] = history.attempts[0].invocations;
+  assert.equal(JSON.stringify(send.request.body), JSON.stringify(first));
+  const html = traceExplorer(history, '');
+  assert.match(html, /Call event 3[\s\S]*Requested elapsed · 6 h[\s\S]*items\[0\]\.created_at/);
+  assert.ok(html.includes(args.replaceAll('"', '&quot;')));
+  assert.match(html, /Full tool result · display copy[\s\S]*a•+@example.org/);
+  assert.doesNotMatch(html, /alex@example/);
+  assert.deepEqual(readFileSync(source.path), bytes);
+  send.request.body = null;
+  assert.doesNotMatch(traceExplorer(history, ''), /Call times|Requested elapsed/);
+});
+
 test('a withheld verified body cannot fall back to unfiltered recorded messages', t => {
   const next = [{ role: 'user', content: 'Bearer fictional_token_for_testing' }];
   const { source } = fixture(t, { next, record: investigation });

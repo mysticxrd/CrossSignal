@@ -147,7 +147,7 @@ test('an interrupted insert rolls back, leaves the trace closed and permits an e
 
 test('the trace is withheld on the server for every URL until the first impression is saved', async t => {
   const r = await reader(t);
-  const payload = /class="explorer"|class="inspector"|Request SHA-256|store_revenue|propose|call_1_0|1796369400|stub reasoning|<pre\b/;
+  const payload = /class="explorer"|class="inspector"|Call times|Requested elapsed|Request SHA-256|store_revenue|propose|call_1_0|1796369400|stub reasoning|<pre\b/;
   for (const path of ['/1', '/1?trace', '/1/trace', '/1/a1-e4', '/trace/1', '/1%23a1-e4', '/1.json']) {
     const response = await r.get(path);
     assert.doesNotMatch(await response.text(), payload, path);
