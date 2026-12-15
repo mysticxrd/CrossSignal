@@ -79,9 +79,7 @@ function attempt(source, events) {
   for (const e of prefix) {
     if (e.type === 'send_intent') {
       const shortening = e.purpose === 'shorten_summary';
-      // Both reconstructable harnesses predate shortening. Newer logs can supply chronology
-      // without supplying verified delivery evidence.
-      if (e.purpose !== undefined && (!shortening || verified)) throw Error('Unknown invocation');
+      if (e.purpose !== undefined && !shortening) throw Error('Unknown invocation');
       const parent = current?.calls.at(-1);
       if (shortening && (parent?.tool !== 'propose' || current.turn !== e.turn || (parent.outcome !== null && parent.outcome < e.seq)))
         throw Error('Detached shortener');
@@ -114,7 +112,8 @@ function attempt(source, events) {
       if (e.type === 'proposal') {
         const call = prefix[e.intent];
         if (call.tool !== 'propose') throw Error('Detached proposal');
-        current.proposal = { original: call.arguments, final: e.arguments, shortened: e.summary_shortened?.accepted === true };
+        current.proposal = { original: call.arguments, final: e.arguments, shortened: e.summary_shortened?.accepted === true,
+          rendered: e.rendering !== undefined };
       }
     }
   }
@@ -129,6 +128,7 @@ function attempt(source, events) {
     const request = requests.get(send.seq);
     if (!request) continue;
     send.request = request;
+    if (send.purpose === 'shorten_summary') continue;
     send.toolsChanged = previous != null && request.body != null
       && JSON.stringify(previous.tools) !== JSON.stringify(request.body.tools);
     previous = request.body;
