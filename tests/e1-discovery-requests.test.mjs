@@ -209,6 +209,60 @@ test('one message cannot deliver two identical results, and a changed request wi
   assert.deepEqual(turnHistory(bad.source), { status: 'verification_failed' });
 });
 
+function previewFixture(t, calls) {
+  const { source } = fixture(t, { record(log, [intent]) {
+    log.append('send_intent', { ...intent, turn: 1 });
+    reply(log, 1);
+    for (const [tool, result, extra] of calls) {
+      const { seq } = log.append('call_intent', { turn: 1, tool, arguments: '{}' });
+      log.append('call_outcome', { intent: seq, result, result_sha256: sha256(result), shown: true, ran: true, ...extra });
+    }
+  } });
+  const original = readFileSync(source.path);
+  const html = traceExplorer(turnHistory(source), '');
+  assert.deepEqual(readFileSync(source.path), original);
+  const steps = /<ol class="turn-steps">(.+?)<\/ol>/.exec(html)[1];
+  return { html, previews: [...steps.matchAll(/<a href="([^"]+)">([^<]*)<small>([^<]+)<\/small>/g)]
+    .map(([, href, name, facts]) => [href, name, facts]) };
+}
+
+test('previews link repeated calls to their masked results and measure the original UTF-8 page', t => {
+  const tool = 'list_messages';
+  const page = JSON.stringify({ result: { items: [{ text: '₹15', email: 'alex@example.org' }] }, cursor: 'next' });
+  const empty = '{"result":{"items":[]}}';
+  const { previews, html } = previewFixture(t, [[tool, page, { latency_ms: 0 }], [tool, empty]]);
+  assert.deepEqual(previews, [
+    ['#a1-e3', tool, 'Successful call · event 3 · 0 ms · ' + Buffer.byteLength(page) + ' bytes (UTF-8) · 1 record returned'],
+    ['#a1-e5', tool, 'Empty page · event 5 · ' + Buffer.byteLength(empty) + ' bytes (UTF-8) · 0 records returned'],
+  ]);
+  assert.match(html, /id="a1-e3"[\s\S]*Full tool result · display copy[\s\S]*a•+@example.org[\s\S]*id="a1-e5"/);
+  assert.doesNotMatch(html, /alex@example/);
+});
+
+test('counts use returned records, excluding totals, nested items and aggregate order counts', t => {
+  const { previews } = previewFixture(t, [
+    ['search_plugin_issues', { total_count: 40, items: [{ id: 1 }, { id: 2 }] }],
+    ['ga4_run_report', { rowCount: 31, rows: [{ metricValues: [] }] }],
+    ['ga4_run_report', { kind: 'analyticsData#runReport', dimensionHeaders: [], metricHeaders: [] }],
+    ['wc_list_orders', []], ['list_deploys', [{ id: 4 }]],
+    ['wc_get_order', { order: { id: 2, line_items: [{}, {}] }, notes: [] }],
+    ['fetch_payment', { id: 'pay_test', status: 'failed' }],
+    ['compare_records', { rows: [{ orders: 20 }] }], ['propose', { kind_of_action: 'ask', targeted_orders: 10 }],
+  ].map(([name, result]) => [name, JSON.stringify({ result })]));
+  assert.deepEqual(previews.map(([, , facts]) => /(\d+) records? returned/.exec(facts)?.[1]),
+    ['2', '1', '0', '0', '1', '1', '1', '1', undefined]);
+  assert.match(previews[6][2], /^Successful call/); // A payment status is independent of call status.
+  assert.match(previews[8][2], /^Successful call/);
+});
+
+test('ambiguous and malformed results retain their byte size without inventing a status or a count', t => {
+  const { previews } = previewFixture(t, ['', '{bad', '{}', '{"result":null}', '{"result":{"items":[null]}}',
+    '{"result":{"items":[],"items":[]}}', '{"result":{"items":[]},"error":{"code":"bad"}}']
+    .map(text => ['fetch_all_payments', text, { latency_ms: -1 }]));
+  for (const [, , facts] of previews) assert.match(facts, /^Unavailable · event \d+ · \d+ bytes \(UTF-8\)$/);
+  assert.match(previews[0][2], /· 0 bytes/);
+});
+
 test('recorded-only chronology separates shortening tries, refusals, tool failures and missing outcomes', t => {
   const { source } = fixture(t, {
     change: ({ header, pin }) => { header.harness_version = pin.harness_version = 'a'.repeat(64); },
@@ -243,6 +297,9 @@ test('recorded-only chronology separates shortening tries, refusals, tool failur
   assert.equal(short1.parent_call, b.calls[0].seq);
   assert.equal(short2.parent_call, b.calls[0].seq);
   assert.deepEqual(last.calls.map(c => c.status), ['harness_error', 'missing_outcome']);
+  const html = traceExplorer(turnHistory(source), '');
+  assert.match(html, /<small>Refused · event 3 · \d+ bytes[\s\S]*<small>Failed · event 5 · \d+ bytes/);
+  assert.match(html, /wait<small>Failed · event \d+<\/small>[\s\S]*propose<small>Unavailable · event \d+<\/small>/);
   assert.equal(last.calls[1].added_to_history, null);
 });
 

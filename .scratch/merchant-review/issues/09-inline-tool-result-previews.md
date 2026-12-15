@@ -4,7 +4,7 @@
 
 **Blocked by:** 02b, 05 and 07
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Show the tool, recorded tool latency, original UTF-8 result size and returned page count when established. Distinguish empty, successful, refused, failed and unavailable without ranking.
-- [ ] Test fictional pagination, missing measurements versus zero, malformed envelopes, timeouts, repeated names and restart identities. Opening a preview preserves drafts and pins.
+- [x] Show the tool, recorded tool latency, original UTF-8 result size and returned page count when established. Distinguish empty, successful, refused, failed and unavailable without ranking.
+- [x] Test fictional pagination, missing measurements versus zero, malformed envelopes, timeouts, repeated names and restart identities. Opening a preview preserves drafts and pins.

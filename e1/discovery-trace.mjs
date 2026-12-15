@@ -26,7 +26,9 @@ export const traceCss = `
 .timeline li+li{margin-top:2px}.timeline .attempt{display:block;font-size:13px;font-weight:700;margin:10px 0 4px}
 .timeline a{display:block;padding:4px 8px;border-radius:6px;color:inherit;text-decoration:none;font-size:14px}
 .timeline a:hover{background:#edf6f4}.timeline a[aria-current]{background:#dcefeb;font-weight:650}
-.timeline small,.step .eyebrow{display:block}
+.timeline small,.step .eyebrow,.turn-steps small{display:block}
+.turn-steps a{display:block;padding:5px 0;overflow-wrap:anywhere}
+.turn-steps small{color:var(--muted);font-size:14px}
 .inspector{margin-top:16px;overflow-wrap:anywhere}.inspector details{border-top:1px solid var(--rule)}
 .inspector summary{padding:10px 0;font-weight:600}.inspector>details>summary{color:var(--accent);font-size:18px}
 .inspector pre{padding:12px;background:#f6f8f8;border-radius:6px;line-height:1.55}
@@ -177,6 +179,17 @@ function payload(text) {
   return '<pre tabindex="0">' + h(formatted) + '</pre>' + original;
 }
 
+function preview(c) {
+  const status = c.status === 'ran' ? (c.records === 0 ? 'Empty page' : 'Successful call')
+    : c.status === 'refused' ? 'Refused'
+    : ['tool_error', 'harness_error'].includes(c.status) ? 'Failed' : 'Unavailable';
+  return [status, 'event ' + c.seq,
+    c.latency_ms == null ? null : c.latency_ms + ' ms',
+    c.result_bytes == null ? null : c.result_bytes + ' bytes (UTF-8)',
+    c.records == null ? null : c.records + (c.records === 1 ? ' record returned' : ' records returned'),
+  ].filter(Boolean).join(' · ');
+}
+
 function callStep(a, at, c, pinning, verified) {
   const result = c.result ?? c.harness_error;
   const table = resultTable(c.result);
@@ -222,12 +235,13 @@ export function traceExplorer(history, notes, { pinning = false, pinnedBy = new 
       const requestStep = (i, nested) => step(at(i.seq), `Attempt ${a.attempt} · turn ${i.turn}`, invocationTitle(i), facts([
         ['Tries', tries(i)], ['Reply', i.reply === null ? 'No reply recorded' : 'Recorded'],
         ['Forced by', i.forced ? i.forced_by ?? 'unknown' : null], ['Request', REQUESTS[a.requests] ?? 'Unknown'],
-      ]) + (nested.length ? `<h3>Steps in this turn</h3><ol>${nested.map(n => `<li>${n.html}</li>`).join('')}</ol>` : '')
+      ]) + (nested.length ? `<h3>Steps in this turn</h3><ol class="turn-steps">${nested.map(n => `<li>${n.preview ?? n.html}</li>`).join('')}</ol>` : '')
         + inspector(a, i), pinning && `${a.head}:${i.seq}`);
       const requestNote = i => `Turn ${i.turn}` + (i.attempts.length > 1 ? ` · ${i.attempts.length} tries` : '')
         + (i.reply === null ? ' · no reply' : '');
       const turns = a.invocations.filter(i => i.purpose !== 'shorten_summary').map(i => {
         const nested = [...i.calls.map(c => ({ seq: c.seq, html: link(at(c.seq), c.tool, `${CALL[c.status] ?? c.status} · event ${c.seq}`),
+          preview: link(at(c.seq), c.tool, preview(c)),
           step: () => callStep(a, at, c, pinning, !!i.request?.body) })), ...i.notes.map(n => ({ seq: n.seq, html: link(at(n.seq), NOTE[n.type]),
           step: () => noteStep(a, at, n) })),
           ...i.calls.flatMap(c => shorteners.get(c.seq) ?? []).map(sh => ({ seq: sh.seq,

@@ -147,7 +147,7 @@ test('an interrupted insert rolls back, leaves the trace closed and permits an e
 
 test('the trace is withheld on the server for every URL until the first impression is saved', async t => {
   const r = await reader(t);
-  const payload = /class="explorer"|class="inspector"|Call times|Requested elapsed|Request SHA-256|store_revenue|propose|call_1_0|1796369400|stub reasoning|<pre\b/;
+  const payload = /class="explorer"|class="inspector"|Steps in this turn|records? returned|Call times|Requested elapsed|Request SHA-256|store_revenue|propose|call_1_0|1796369400|stub reasoning|<pre\b/;
   for (const path of ['/1', '/1?trace', '/1/trace', '/1/a1-e4', '/trace/1', '/1%23a1-e4', '/1.json']) {
     const response = await r.get(path);
     assert.doesNotMatch(await response.text(), payload, path);
@@ -218,7 +218,7 @@ test('exhausted restarts show both attempts in order, including failed calls, wi
     { type: 'send_attempt', intent: 1, attempt: 2, http_status: 200 },
     { type: 'send_outcome', intent: 1, response: { choices: [{ message: { role: 'assistant', content: null } }] } },
     { type: 'call_intent', turn: 1, tool, call_id: 'c1', arguments: '{bad' },
-    { type: 'call_outcome', intent: 5, ran: true, shown: false, harness_error: 'timeout' },
+    { type: 'call_outcome', intent: 5, ran: true, shown: false, harness_error: 'timeout', latency_ms: header.attempt * 500 },
     { type: 'stamp', status: 'crashed', fixed: 'not_run(crashed)', landed: 'not_run(crashed)', realised: 'not_run(crashed)' },
     { type: 'closed', status: 'crashed' }];
   const head = rewrite(r.other, attempt(header, 'first_tool'));
@@ -229,6 +229,7 @@ test('exhausted restarts show both attempts in order, including failed calls, wi
   assert.match(html, /Both attempts[\s\S]*Attempt 1 · ended crashed[\s\S]*Turn 1 · 2 tries[\s\S]*href="#a1-e5">first_tool<small>Harness error[\s\S]*Attempt 2 · restart · ended crashed[\s\S]*href="#a2-e5">second_tool/);
   assert.match(html, /id="a1-e1"[\s\S]*Try 1 · HTTP 503 · busy\nTry 2 · HTTP 200[\s\S]*id="a1-e5"[\s\S]*\{bad[\s\S]*Error[\s\S]*timeout[\s\S]*id="a2-e5"/);
   assert.doesNotMatch(html, /name="decision"/);
+  assert.match(html, /href="#a1-e5">first_tool<small>Failed · event 5 · 500 ms<\/small>[\s\S]*href="#a2-e5">second_tool<small>Failed · event 5 · 1000 ms<\/small>/);
   assert.equal((await r.save('/2', { observation: 'Both timed out' })).status, 200);
   // A log that cannot be put in order shows no partial trace, and notes stay available.
   const detached = attempt(header, 'first_tool');
@@ -304,7 +305,7 @@ test('one review per run can pin an exact turn or tool call, restart-safe, idemp
   assert.equal((await r.post('/1', { ...fields(await r.page('/1')), ...trace, pin: `${'e'.repeat(64)}:4` })).status, 409);
 });
 
-test('the draft and pin survive leaving the page and a failed save, and clear only after a save succeeds', async () => {
+test('the draft and pin survive preview navigation, leaving the page and a failed save', async t => {
   const store = new Map(), listeners = {};
   const values = { binding: 'b1', revision: '1', observation: '', pin: '' };
   const elements = Object.fromEntries(Object.keys(values).map(k => [k, { get value() { return values[k]; }, set value(v) { values[k] = v; } }]));
@@ -328,6 +329,21 @@ test('the draft and pin survive leaving the page and a failed save, and clear on
   values.pin = 'h:4';
   listeners.change();
   // Typing only keeps a local draft and says so. Nothing reaches the reader until Save is pressed.
+  const r = await reader(t);
+  await r.save('/1', first);
+  const page = await r.page('/1');
+  const hash = /class="turn-steps"><li><a href="(#a1-e9)">propose<small>Successful call/.exec(page)[1];
+  const on = {}, link = { hash, setAttribute(k, v) { this[k] = v; } };
+  const explorer = { querySelectorAll: q => q === '.timeline a' ? [link] : [], classList: { toggle() {} } };
+  elements.pin.addEventListener = () => {};
+  runInNewContext(traceScript, { ...context, document: { getElementById: () => null,
+    querySelector: q => ({ '.explorer': explorer, 'select[name=pin]': elements.pin, 'form.notes': form })[q] },
+    matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener: (k, f) => { on[k] = f; } });
+  context.location.hash = hash;
+  on.hashchange();
+  assert.equal(link['aria-current'], 'step');
+  assert.deepEqual([values.observation, values.pin], ['Halfway through', 'h:4']);
+  assert.deepEqual(JSON.parse(store.get('draft:/1:b1')), values);
   assert.equal(sent, 0);
   assert.match(draft.textContent, /^Unsaved draft, kept in this browser only\. Nothing is recorded until you press Save\.$/);
   assert.equal(flag.hidden, false);
