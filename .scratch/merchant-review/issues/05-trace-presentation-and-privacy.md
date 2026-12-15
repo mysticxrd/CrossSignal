@@ -4,7 +4,7 @@
 
 **Blocked by:** 02c and integration with the active 02e explorer changes
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Label system, user, assistant and tool messages consistently. Pair calls with results even when names repeat. Give unknown payloads a readable escaped fallback.
-- [ ] Test hostile HTML, remote tracking content and unusual structures with fictional records. No requests to external resources, grade or outlier cues, or pre-submission trace disclosure.
+- [x] Label system, user, assistant and tool messages consistently. Pair calls with results even when names repeat. Give unknown payloads a readable escaped fallback.
+- [x] Test hostile HTML, remote tracking content and unusual structures with fictional records. No requests to external resources, grade or outlier cues, or pre-submission trace disclosure.

@@ -264,14 +264,16 @@ test('inspector highlights the delta, folds repeated history and shows verified 
   assert.match(html, /Tools changed · 1 tool schema[\s\S]*Tool choice[\s\S]*propose/);
   assert.match(html, /<details><summary>System prompt[\s\S]*Full request JSON/);
   assert.match(html, /Only this addition[\s\S]*<details data-earlier="3"><summary>Earlier messages · 3/);
-  const pre = {}, panel = { dataset: { earlier: '3' }, open: true, querySelector: () => pre,
+  const blocks = [{}, {}, {}], panel = { dataset: { earlier: '3' }, open: true, querySelectorAll: () => blocks,
     nextElementSibling: { querySelector: () => ({ textContent: JSON.stringify(c.request.body) }) } };
   const explorer = { querySelectorAll: selector => selector === 'details[data-earlier]' ? [panel] : [],
     classList: { toggle() {} } };
   runInNewContext(traceScript, { document: { querySelector: selector => selector === '.explorer' ? explorer : null }, location: { hash: '' },
     matchMedia: () => ({ addEventListener() {} }), addEventListener() {} });
   panel.ontoggle();
-  assert.deepEqual(JSON.parse(pre.textContent), b.request.body.messages.slice(2));
+  assert.deepEqual(blocks.map(pre => JSON.parse(pre.textContent)), b.request.body.messages.slice(2));
+  for (const role of ['System', 'User', 'Assistant', 'Tool'])
+    assert.ok(html.includes(`class="trace-message ${role.toLowerCase()}"><strong>${role}</strong>`));
   assert.match(html, /<summary>Metadata[\s\S]*Request settings[\s\S]*max_completion_tokens/);
   assert.ok(html.includes(a.request.recorded.request_sha256));
   assert.match(html, /Verified before redaction/);

@@ -5,12 +5,15 @@ import { escapeHtml as h } from './view-html.mjs';
 const text = value => typeof value === 'string' || value === null ? value : undefined;
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 function message(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return { unsupported: true };
   return {
     role: text(m.role), content: text(m.content), refusal: text(m.refusal), tool_call_id: text(m.tool_call_id),
-    tool_calls: m.tool_calls?.map(c => ({
-      id: text(c.id), type: text(c.type),
-      function: { name: text(c.function?.name), arguments: text(c.function?.arguments) },
-    })),
+    unsupported: (m.content != null && typeof m.content !== 'string')
+      || (m.tool_calls != null && !Array.isArray(m.tool_calls)) || undefined,
+    tool_calls: Array.isArray(m.tool_calls) ? m.tool_calls.map(c => ({
+      id: text(c?.id), type: text(c?.type),
+      function: { name: text(c?.function?.name), arguments: text(c?.function?.arguments) },
+    })) : undefined,
   };
 }
 
@@ -18,7 +21,8 @@ export function recordedInput(intent, verified) {
   return {
     request_sha256: intent.request_sha256, request_bytes: intent.request_bytes, start_ms: intent.t_ms,
     // An unavailable display of a verified request failed the privacy check. Never fall back to its raw delta.
-    additions: verified ? undefined : intent.new_messages?.map(message),
+    additions: verified || intent.new_messages == null ? undefined
+      : Array.isArray(intent.new_messages) ? intent.new_messages.map(message) : [{ unsupported: true }],
   };
 }
 
@@ -44,10 +48,27 @@ const fold = (label, body, open = false) =>
 const rows = pairs => '<dl class="inspect-values">' + pairs.map(([name, value]) =>
   '<dt>' + h(name) + '</dt><dd>' + h(value ?? 'Unavailable') + '</dd>').join('') + '</dl>';
 
+const roles = new Map([['system', 'System'], ['user', 'User'], ['assistant', 'Assistant'], ['tool', 'Tool']]);
+
+// Only role names from this fixed vocabulary become CSS classes. Earlier messages are filled
+// from the masked display copy when expanded, so long histories travel over the wire once.
+function messageCard(m, lazy = false) {
+  const role = roles.has(m.role) ? m.role : 'unknown';
+  const label = roles.get(role) ?? 'Unrecognized message';
+  const { role: name, unsupported, ...fields } = m;
+  const plain = role !== 'unknown' && typeof fields.content === 'string' && Object.keys(fields).length === 1;
+  const value = role === 'unknown' ? { role: name, ...fields } : plain ? fields.content : fields;
+  const empty = !Object.keys(fields).length && name == null;
+  return '<div class="trace-message ' + role + '"><strong>' + label + '</strong>'
+    + (unsupported ? '<p>Unsupported payload. Only recognized fields are shown.</p>' : '')
+    + (lazy ? '<pre tabindex="0">See the full request below.</pre>' : empty ? unavailable : block(value)) + '</div>';
+}
+
 function inputs(i) {
   const request = i.request, body = request?.body;
   if (!body) return request ? '<p>Verified request withheld by the privacy check.</p>'
-    : '<p>Recorded additions only. Full context, schemas and settings unavailable.</p>' + block(i.input?.additions);
+    : '<p>Recorded additions only. Full context, schemas and settings unavailable.</p>'
+      + (i.input?.additions?.map(m => messageCard(m)).join('') || unavailable);
   const { messages, tools, tool_choice } = body;
   const shortening = i.purpose === 'shorten_summary';
   const split = messages.length - request.recorded.new_messages;
@@ -56,20 +77,20 @@ function inputs(i) {
   const change = i.toolsChanged ? 'Tools changed · ' : '';
   return '<p class="note">' + (request.display === 'redacted' ? 'Verified before redaction' : 'Verified reconstruction') + '</p>'
     + '<div class="additions"><h3>' + (shortening ? 'Shortening input' : split === 1 ? 'Trigger and new messages' : 'New messages') + '</h3>'
-    + block(additions) + '</div>'
+    + additions.map(m => messageCard(m)).join('') + '</div>'
     + (shortening ? '<p>No tools in this request.</p>'
       : fold(change + tools.length + (tools.length === 1 ? ' tool schema' : ' tool schemas in request order'), block(tools))
         + '<h3>Tool choice</h3>' + block(tool_choice))
-    + fold('System prompt', block(messages[0].content), shortening)
-    + (split > 1 ? fold('Trigger', block(messages[1].content)) : '')
+    + fold('System prompt', messageCard(messages[0]), shortening)
+    + (split > 1 ? fold('Trigger', messageCard(messages[1])) : '')
     + (prior.length ? '<details data-earlier="' + prior.length + '"><summary>Earlier messages · ' + prior.length
-      + '</summary><pre tabindex="0">See the full request below.</pre></details>' : '')
+      + '</summary>' + prior.map(m => messageCard(m, true)).join('') + '</details>' : '')
     + fold('Full request JSON · display copy', block(JSON.stringify(body)));
 }
 
 function outputs(i) {
   const out = i.output;
-  const reply = out?.message ? block(out.message) : '<p>No reply recorded</p>';
+  const reply = out?.message ? messageCard(out.message) : '<p>No reply recorded</p>';
   const finish = out?.finish_reason;
   const truncation = finish === 'length' ? '<p class="warn">Reply truncated · provider reported a length limit.</p>' : '';
   const proposal = i.proposal;

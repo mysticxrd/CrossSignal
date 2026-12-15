@@ -172,6 +172,44 @@ test('the trace is withheld on the server for every URL until the first impressi
   assert.doesNotMatch(html, hidden);
 });
 
+test('repeated tool calls keep their own results and hostile content stays inert in independent review', async t => {
+  const r = await reader(t), rows = events(r.other);
+  const hostile = '</pre><img src="https://tracker.invalid/pixel"><script>alert(1)</script>';
+  rows[1].new_messages = [{ role: 'user', content: hostile }, { role: hostile, content: 'unknown text' },
+    { role: 'tool', content: [{ private: 'private nested data' }] }];
+  rows[3].response.choices[0].message = { role: 'assistant', content: hostile, reasoning_content: 'private scratchpad',
+    tool_calls: [{ id: 'one', function: { name: 'lookup', arguments: hostile } }] };
+  const call = (intent, id, result) => [
+    { type: 'call_intent', turn: 1, tool: 'lookup', call_id: id, arguments: id + hostile },
+    { type: 'call_outcome', intent, ran: true, shown: true, result, result_sha256: sha256(result) },
+  ];
+  rows.splice(4, 0, ...call(4, 'one', 'first ' + hostile), ...call(6, 'two', '["second"]'));
+  rows[10].intent = rows[11].intent = 9;
+  Object.assign(rows[12], { grade: 'hidden grade', outlier: 'hidden outlier', truth: 'hidden truth' });
+  rewrite(r.other, rows);
+  await r.restart();
+  const response = await r.get('/2'), html = await response.text();
+  assert.equal(response.status, 200);
+  const csp = response.headers.get('content-security-policy');
+  assert.match(csp, /default-src 'none'/);
+  assert.match(csp, /script-src 'self'; connect-src 'self'/);
+  assert.doesNotMatch(csp, /https?:|\*|img-src/);
+  assert.match(html, /Unrecognized message[\s\S]*unknown text[\s\S]*Unsupported payload/);
+  assert.doesNotMatch(html, /<img|<script>|<[^>]*tracker\.invalid|private nested|private scratchpad|hidden (grade|truth|outlier)/);
+  assert.doesNotMatch(html, hidden);
+  const pair = seq => html.split(`class="step" id="a1-e${seq}"`)[1].split('class="step"')[0];
+  assert.match(pair(4), /Call event 4 · one[\s\S]*one&lt;[\s\S]*Tool result · event 5[\s\S]*first &lt;\/pre&gt;&lt;img/);
+  assert.doesNotMatch(pair(4), /second/);
+  assert.match(pair(6), /Call event 6 · two[\s\S]*two&lt;[\s\S]*Tool result · event 7[\s\S]*second/);
+  assert.match(html, /turn 1 · lookup · event 4[\s\S]*turn 1 · lookup · event 6/);
+  rows[5].result += 'tampered';
+  rewrite(r.other, rows);
+  await r.restart();
+  const changed = await r.page('/2');
+  assert.match(changed, /Trace unavailable/);
+  assert.doesNotMatch(changed, /tracker\.invalid|tampered/);
+});
+
 test('exhausted restarts show both attempts in order, including failed calls, with no decision label', async t => {
   const r = await reader(t), [header] = events(r.other);
   const attempt = (header, tool) => [header,

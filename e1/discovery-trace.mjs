@@ -5,7 +5,7 @@ import { escapeHtml as h } from './view-html.mjs';
 import { inspector } from './discovery-inspector.mjs';
 
 const CALL = { ran: 'Ran', tool_error: 'Tool error', refused: 'Refused', harness_error: 'Harness error',
-  missing_outcome: 'No outcome recorded' };
+  unknown_result: 'Unrecognized result', missing_outcome: 'No outcome recorded' };
 const DELIVERY = {
   included: 'Included in a later verified request',
   unmatched: 'Not found in the next verified request',
@@ -29,7 +29,13 @@ export const traceCss = `
 .inspector{margin-top:16px;overflow-wrap:anywhere}.inspector details{border-top:1px solid var(--rule)}
 .inspector summary{padding:10px 0;font-weight:600}.inspector>details>summary{color:var(--accent);font-size:18px}
 .inspector pre{padding:12px;background:#f6f8f8;border-radius:6px;line-height:1.55}
-.additions{border-left:3px solid var(--accent);padding-left:10px}
+.trace-message{border-left:3px solid var(--role-color,var(--muted));padding:4px 12px;margin:12px 0;overflow-wrap:anywhere}
+.trace-message strong{color:var(--role-color,var(--muted));font-size:14px}
+.trace-message.system{--role-color:#565372}.trace-message.user{--role-color:#305a89}
+.trace-message.assistant{--role-color:#006c62}.trace-message.tool{--role-color:#624d37}
+.trace-message pre{margin:5px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.call-pair{border:1px solid var(--rule);border-radius:10px;padding:0 12px;overflow-wrap:anywhere}
+.call-pair h3{font-size:15px}.call-pair .trace-message+.trace-message{border-top:1px solid var(--rule);padding-top:12px}
 .inspect-values{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:6px 12px}
 .inspect-values dd,.inspect-values dt{margin:0;font-size:14px;letter-spacing:0;font-weight:500}
 @supports selector(:has(*)){.detail .step{display:none}
@@ -50,7 +56,9 @@ if (explorer) {
     panel.ontoggle = () => {
       if (!panel.open) return;
       const request = JSON.parse(panel.nextElementSibling.querySelector("pre").textContent);
-      panel.querySelector("pre").textContent = JSON.stringify(request.messages.slice(2, 2 + Number(panel.dataset.earlier)), null, 2);
+      panel.querySelectorAll("pre").forEach((pre, index) => {
+        pre.textContent = JSON.stringify(request.messages[index + 2], null, 2);
+      });
       panel.ontoggle = null;
     };
   });
@@ -110,6 +118,7 @@ if (explorer) {
 }`;
 
 function pretty(text) {
+  if (typeof text !== 'string') return text == null ? 'Unavailable' : 'Unsupported payload format';
   try {
     const parsed = JSON.parse(text);
     if (JSON.stringify(parsed) === text) return JSON.stringify(parsed, null, 2);
@@ -145,18 +154,22 @@ export function pinTargets(history) {
   if (history.status !== 'recorded') return [];
   return history.attempts.flatMap(a => a.invocations.flatMap(i => [
     { seq: i.seq, label: `turn ${i.turn} · ${invocationTitle(i)}` },
-    ...i.calls.map(c => ({ seq: c.seq, label: `turn ${i.turn} · ${c.tool}` })),
+    ...i.calls.map(c => ({ seq: c.seq, label: `turn ${i.turn} · ${c.tool}`
+      + (i.calls.some(other => other !== c && other.tool === c.tool) ? ` · event ${c.seq}` : '') })),
   ]).sort((x, y) => x.seq - y.seq).map(t => ({ value: `${a.head}:${t.seq}`, id: `a${a.attempt}-e${t.seq}`,
     label: `Attempt ${a.attempt} · ${t.label}` })));
 }
 
 function callStep(a, at, c, pinning) {
   const result = c.result ?? c.harness_error;
+  const outcome = c.harness_error != null ? 'Error reported by harness' : c.outcome == null ? 'No outcome' : 'Tool result';
   return step(at(c.seq), `Attempt ${a.attempt} · tool call`, `${c.tool} · ${CALL[c.status] ?? c.status}`,
     facts([['Delivery', delivery(c)], ['Replies after inclusion', c.delivery === 'included' ? c.replies.length : null]])
     + '<p class="note">Delivery shows what a request carried. It cannot show what the model understood.</p>'
-    + `<h3>Arguments</h3><pre>${h(pretty(c.arguments))}</pre>`
-    + `<h3>${c.harness_error == null ? 'Result' : 'Error'}</h3><pre>${h(result == null ? 'No result recorded' : pretty(result))}</pre>`,
+    + `<div class="call-pair"><h3>Call event ${h(c.seq)}${c.callId ? ' · ' + h(c.callId) : ''}</h3>`
+    + `<div class="trace-message assistant"><strong>Assistant · Arguments</strong><pre tabindex="0">${h(pretty(c.arguments))}</pre></div>`
+    + `<div class="trace-message tool"><strong>${outcome}${c.outcome == null ? '' : ' · event ' + h(c.outcome)}</strong>`
+    + `<pre tabindex="0">${h(result == null ? 'No result recorded' : pretty(result))}</pre></div></div>`,
     pinning && `${a.head}:${c.seq}`);
 }
 
@@ -192,7 +205,7 @@ export function traceExplorer(history, notes, { pinning = false } = {}) {
       const requestNote = i => `Turn ${i.turn}` + (i.attempts.length > 1 ? ` · ${i.attempts.length} tries` : '')
         + (i.reply === null ? ' · no reply' : '');
       const turns = a.invocations.filter(i => i.purpose !== 'shorten_summary').map(i => {
-        const nested = [...i.calls.map(c => ({ seq: c.seq, html: link(at(c.seq), c.tool, CALL[c.status] ?? c.status),
+        const nested = [...i.calls.map(c => ({ seq: c.seq, html: link(at(c.seq), c.tool, `${CALL[c.status] ?? c.status} · event ${c.seq}`),
           step: () => callStep(a, at, c, pinning) })), ...i.notes.map(n => ({ seq: n.seq, html: link(at(n.seq), NOTE[n.type]),
           step: () => noteStep(a, at, n) })),
           ...i.calls.flatMap(c => shorteners.get(c.seq) ?? []).map(sh => ({ seq: sh.seq,
