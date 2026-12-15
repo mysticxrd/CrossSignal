@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 and 06
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Distinguish compact display from proven repetition. Identify added, removed, changed and reordered tools. Keep restrictions and changed or uncertain system instructions visible.
-- [ ] Test fictional forced proposals, shortening, schema-only and restriction-only changes, identical-looking redactions and withheld predecessors. Only compare verified pre-mask bytes.
+- [x] Distinguish compact display from proven repetition. Identify added, removed, changed and reordered tools. Keep restrictions and changed or uncertain system instructions visible.
+- [x] Test fictional forced proposals, shortening, schema-only and restriction-only changes, identical-looking redactions and withheld predecessors. Only compare verified pre-mask bytes.
