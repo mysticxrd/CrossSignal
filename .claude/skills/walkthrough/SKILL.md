@@ -1,6 +1,6 @@
 ---
 name: walkthrough
-description: Teach a CrossSignal build on one artifact page: recap, plain words, how it works, and the engineering principle it applies. Four principle questions, prepared before the lesson, wait until the owner asks (two rounds at most). Use on the last slice of a product task, after /pr and before merging, or when the owner types /walkthrough.
+description: "Teach a CrossSignal build on one artifact page: recap, plain words, how it works, and the engineering principle it applies. Four principle questions, prepared before the lesson, wait until the owner asks (two rounds at most). Use on the last slice of a product task, after /pr and before merging, or when the owner types /walkthrough."
 argument-hint: "[base ref]"
 ---
 
