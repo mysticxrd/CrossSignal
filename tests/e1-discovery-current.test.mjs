@@ -92,12 +92,22 @@ test('only equal adjacent verified context folds, including transitions into and
   const [attempt] = turnHistory(source).attempts;
   const pages = attempt.invocations.map(i => inspector(attempt, i));
   assert.deepEqual(pages.map(p => p.includes('<details open><summary>System prompt')), [true, false, true, false, true]);
-  assert.match(pages[1], /<details open><summary>Tools changed/);
+  const first = attempt.invocations[0].request.body.tools;
+  assert.ok(pages[0].includes('<details><summary>' + first.length + ' tool schemas in request order · SHA-256 '
+    + sha256(JSON.stringify(first)) + '</summary><pre tabindex="0">' + JSON.stringify(first, null, 2)
+      .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') + '</pre></details>'));
+  assert.match(pages[0], /No verified comparison[\s\S]*Tool choice · No verified comparison[\s\S]*required/);
+  assert.match(pages[1], /<details><summary>1 tool schema[\s\S]*Removed<\/dt>[\s\S]*Tool choice · Changed/);
+  assert.deepEqual(attempt.invocations[1].request.context.changes.removed, first.slice(0, -1).map(t => t.function.name));
   assert.match(pages[2], /System prompt · changed[\s\S]*No tools/);
+  assert.ok(pages[2].includes('0 tool schemas in request order · SHA-256 ' + sha256('[]')));
+  assert.match(pages[2], /Removed<\/dt><dd>propose[\s\S]*Tool choice · Changed[\s\S]*Not specified/);
+  assert.match(pages[3], /No tools in this request. Repeated from previous request/);
   assert.match(pages[3], /Shortening input[\s\S]*Your last version/);
   assert.match(pages[4], /System prompt · changed[\s\S]*<details open><summary>Trigger/);
   assert.match(pages[4], /<details open><summary>Earlier messages · 2[\s\S]*Inspect/);
   assert.doesNotMatch(pages[4], /data-earlier|Your last version/);
+  assert.match(pages[4], /Added<\/dt>[\s\S]*Tool choice · Changed/);
 });
 
 test('a withheld send breaks continuity and has a different explanation from a missing reconstruction', t => {
@@ -110,10 +120,11 @@ test('a withheld send breaks continuity and has a different explanation from a m
   const [attempt] = turnHistory(source).attempts;
   const hidden = inspector(attempt, attempt.invocations[2]);
   assert.match(hidden, /Verified request withheld[\s\S]*Output limit \(tokens\)<\/dt><dd>Withheld by privacy policy/);
-  assert.doesNotMatch(hidden, /fictional_token|Full request JSON/);
+  assert.doesNotMatch(hidden, /fictional_token|Full request JSON|schemas in request order/);
   const next = inspector(attempt, attempt.invocations[3]);
   assert.match(next, /<details open><summary>System prompt<\/summary>/);
-  assert.doesNotMatch(next, /System prompt · changed/);
+  assert.match(next, /No tools in this request. No verified comparison[\s\S]*Tool choice · No verified comparison/);
+  assert.doesNotMatch(next, /System prompt · changed|Repeated from previous request/);
   const missing = fixture(t, PROMPTS.v3, ({ header }) => delete header.batch_sha256);
   const page = traceExplorer(turnHistory(missing.source), '');
   assert.match(page, /Recorded additions only[\s\S]*Output limit \(tokens\)<\/dt><dd>Unavailable/);
@@ -122,11 +133,32 @@ test('a withheld send breaks continuity and has a different explanation from a m
 
 test('identical display copies do not prove matching instructions, tools or history', () => {
   const body = content => ({ messages: [{ role: 'system', content }, { role: 'user', content }],
-    tools: [{ description: content }] });
+    tools: [{ function: { name: 'lookup', description: content } }] });
   const a = body('alex@example.org'), b = body('anna@example.org');
   assert.deepEqual(maskedFields(a, []), maskedFields(b, []));
   b.messages.push({ role: 'user', content: 'next' });
-  assert.deepEqual(compareContext(a, b, 1), { systemRepeated: false, toolsRepeated: false, prefixRepeated: false });
+  const context = compareContext(a, b, 1);
+  assert.equal(context.systemRepeated, false);
+  assert.equal(context.prefixRepeated, false);
+  assert.deepEqual(context.changes.changed, ['lookup']);
+  assert.notEqual(context.schemaHash, compareContext(null, a, 1).schemaHash);
+  assert.doesNotMatch(JSON.stringify(context), /example.org/);
+});
+
+test('schema differences and tool choice have independent comparisons', () => {
+  const tool = name => ({ function: { name, strict: true } });
+  const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(tool);
+  const before = { messages: [{ role: 'system', content: 'Inspect' }], tools: [a, b, c, d], tool_choice: 'required' };
+  const after = { ...before, tools: [tool('new'), c, { function: { strict: true, name: 'b' } }, d] };
+  const schema = compareContext(before, after, 0);
+  assert.equal(schema.choiceRepeated, true);
+  assert.equal(schema.schemasRepeated, false);
+  assert.deepEqual(schema.changes, { added: ['new'], removed: ['a'], changed: ['b'], reordered: ['c', 'b'] });
+  const choice = compareContext(before, { ...before, tool_choice: 'auto' }, 0);
+  assert.equal(choice.schemasRepeated, true);
+  assert.equal(choice.choiceRepeated, false);
+  assert.equal(choice.changes, undefined);
+  assert.equal(choice.schemaHash, sha256(JSON.stringify(before.tools)));
 });
 
 test('only bounded lossless rectangles produce tables, with keys matched by name and markup escaped', () => {

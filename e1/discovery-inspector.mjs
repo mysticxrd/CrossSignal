@@ -102,18 +102,32 @@ function messageCard(m, lazy = false) {
       + table + fold('Full tool message · display copy', block(m)) : content) + '</div>';
 }
 
+function inventory({ body, context }) {
+  const tools = body.tools ?? [];
+  const comparison = repeated => repeated === undefined ? 'No verified comparison'
+    : repeated ? 'Repeated from previous request' : 'Changed since previous request';
+  const changes = Object.entries(context.changes ?? {}).filter(([, names]) => names.length)
+    .map(([kind, names]) => [kind[0].toUpperCase() + kind.slice(1), names.join(', ')]);
+  const label = tools.length + (tools.length === 1 ? ' tool schema' : ' tool schemas')
+    + ' in request order · SHA-256 ' + context.schemaHash;
+  return fold(label, block(tools))
+    + '<p>' + (tools.length ? '' : 'No tools in this request. ') + comparison(context.schemasRepeated) + '</p>'
+    + (changes.length ? rows(changes) : '')
+    + '<h3>Tool choice · ' + comparison(context.choiceRepeated) + '</h3>'
+    + (body.tool_choice === undefined ? '<p>Not specified</p>' : block(body.tool_choice));
+}
+
 function inputs(i) {
   const request = i.request, body = request?.body;
   if (!body) return request ? '<p>Verified request withheld by the privacy check.</p>'
     : '<p>Recorded additions only. Full context, schemas and settings unavailable.</p>'
       + (i.input?.additions?.map(m => messageCard(m)).join('') || unavailable);
-  const { messages, tools, tool_choice } = body;
+  const { messages } = body;
   const shortening = i.purpose === 'shorten_summary';
   const split = messages.length - request.recorded.new_messages;
   const additions = messages.slice(split);
   const prior = messages.slice(2, split);
   const context = request.context ?? {};
-  const change = i.toolsChanged ? 'Tools changed · ' : '';
   const system = context.systemRepeated === false ? 'System prompt · changed' : 'System prompt';
   const history = prior.length ? (context.prefixRepeated
     ? '<details data-earlier="' + prior.length + '"><summary>Earlier messages · ' + prior.length
@@ -124,9 +138,7 @@ function inputs(i) {
     + (split > 1 ? fold('Trigger', messageCard(messages[1]), !context.prefixRepeated) : '')
     + '<div class="additions"><h3>' + (shortening ? 'Shortening input' : split === 1 ? 'Trigger and new messages' : 'New messages') + '</h3>'
     + additions.map(m => messageCard(m)).join('') + '</div>'
-    + (shortening ? '<p>' + change + 'No tools in this request.</p>'
-      : fold(change + tools.length + (tools.length === 1 ? ' tool schema' : ' tool schemas in request order'), block(tools), !context.toolsRepeated)
-        + '<h3>Tool choice</h3>' + block(tool_choice))
+    + inventory(request)
     + history
     + fold('Full request JSON · display copy', block(JSON.stringify(body)));
 }
