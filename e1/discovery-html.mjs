@@ -38,13 +38,12 @@ dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;font-size:clamp(18
 .words{white-space:pre-line}.note{color:var(--muted);font-size:14px}
 .warn{background:#fff7e8;border-color:#ecd5ad;color:#6e410c}
 .refs{padding:0}.ref{font-size:13px;padding:6px 0;border-top:1px solid var(--rule)}.ref code{font-size:13px}
-.ref span{flex:none;font-weight:650;color:var(--accent)}.ref .unread{color:#aa3c24}
 article details,article .empty{border-bottom:1px solid var(--rule);margin:0}
 article details summary,article .empty{display:flex;gap:10px;align-items:center;padding:13px 0;font-weight:600;font-size:15px}
 summary{cursor:pointer}
 article summary small{margin-left:auto;text-align:right}
 article summary:before{content:"+";color:var(--accent);font-size:18px}article [open] summary:before{content:"−"}
-article details ul{margin:0 0 16px}.unread{color:#aa3c24}
+article details ul{margin:0 0 16px}
 .impression{margin:24px 0}.impression>summary{display:inline-flex;align-items:center;gap:16px;padding:11px 17px;background:var(--accent);color:white;border-radius:8px}
 .impression>summary:after{content:"→"}.impression[open]>summary:after{content:"↑"}
 .impression section{margin-top:12px}
@@ -71,7 +70,6 @@ function actions(c) {
 }
 
 function decision(c, heading) {
-  const unread = c.cited.filter(r => !r.read).length;
   const warnings = c.flags.length || c.confirmations.length ? `<section class="warn"><h2>Check before deciding</h2>
     ${c.flags.length ? list(c.flags) : ''}${c.confirmations.length ? '<h3>Second confirmation</h3>' + list(c.confirmations) : ''}</section>` : '';
   return `<article><div class="row"><div class="eyebrow">Store revenue alert</div><small>${ist(c.alert)}</small></div>
@@ -86,9 +84,9 @@ function decision(c, heading) {
     <p class="words">${h(c.agent.summary)}</p>${c.agent.cause_note ? `<p class="words note">${h(c.agent.cause_note)}</p>` : ''}</section>
     ${c.asks.length ? `<section><h2>Orders for you to decide</h2><small>Reasons from the agent</small>
     ${list(c.asks.map(a => `#${a.order_id} · ${a.reason}`))}</section>` : ''}
-    ${warnings}${c.cited.length ? `<details><summary>Cited records<small${unread ? ' class="unread"' : ''}>${c.cited.length - unread} read · ${unread} unread</small></summary>
+    ${warnings}${c.cited.length ? `<details><summary>Cited records</summary>
     <ul class="refs">${c.cited.map(r =>
-      `<li class="ref"><code>${h(r.ref)}</code>${r.read ? '<span>Read</span>' : '<span class="unread">Not read</span>'}</li>`).join('')}</ul></details>`
+      `<li class="ref"><code>${h(r.ref)}</code></li>`).join('')}</ul></details>`
       : '<p class="empty">No records cited.</p>'}</article>`;
 }
 

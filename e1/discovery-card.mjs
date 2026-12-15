@@ -110,7 +110,7 @@ function reconstruct({ path, run_id, head }) {
     recoverable: c.end_state.recoverable_paise, orders: c.end_state.recoverable_orders.length, capture: c.end_state.captured_paise,
     effects: c.end_state.effects,
     targets: p.effects.map(({ type, order_ids, template }) => ({ type, order_ids, template })),
-    cause: c.cause, agent: c.agent, cited: c.cited, asks: c.asks,
+    cause: c.cause, agent: c.agent, cited: c.cited.map(({ ref }) => ({ ref })), asks: c.asks,
     flags: c.flags.map(f => f.text), confirmations: c.escalations.map(f => f.text) };
   return maskedFields(display, prefix);
 }

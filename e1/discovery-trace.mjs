@@ -29,6 +29,10 @@ export const traceCss = `
 .timeline small,.step .eyebrow,.turn-steps small{display:block}
 .turn-steps a{display:block;padding:5px 0;overflow-wrap:anywhere}
 .turn-steps small{color:var(--muted);font-size:14px}
+.order-links{display:flex;flex-wrap:wrap;gap:6px 12px;margin:10px 0}
+.order-links a,.order-events a{display:inline-block;padding:5px 0;overflow-wrap:anywhere;max-width:100%}
+.order-events{list-style:none;padding:0}.order-events li{border-top:1px solid var(--rule);padding:10px 0}
+.order-events p{margin:4px 0;font-size:14px}
 .inspector{margin-top:16px;overflow-wrap:anywhere}.inspector details{border-top:1px solid var(--rule)}
 .inspector summary{padding:10px 0;font-weight:600}.inspector>details>summary{color:var(--accent);font-size:18px}
 .inspector pre{padding:12px;background:#f6f8f8;border-radius:6px;line-height:1.55}
@@ -97,11 +101,14 @@ if (explorer) {
   // Open the pane that holds the fragment: a step after a link or Back, the saved notes after the first save.
   const follow = () => {
     // A link to the notes is not a step: leave the current step marked.
-    const at = links.find(a => a.hash === location.hash) ?? (location.hash ? null : links[0]);
+    const at = links.find(a => a.hash === location.hash)
+      ?? (location.hash?.startsWith("#order-") ? links.find(a => a.hash === "#orders")
+        : location.hash ? null : links.find(a => a.hash !== "#orders"));
     if (at) links.forEach(a => a === at ? a.setAttribute("aria-current", "step") : a.removeAttribute("aria-current"));
     const target = location.hash && document.getElementById(location.hash.slice(1));
     target?.closest?.("details")?.setAttribute("open", ""); // An earlier saved entry sits in a collapsed list.
     show(Math.max(0, panes.findIndex(p => target && p.contains(target))));
+    if (target?.classList?.contains?.("step")) target.focus();
   };
   tabs.forEach((t, i) => {
     t.onclick = () => show(i);
@@ -190,6 +197,81 @@ function preview(c) {
   ].filter(Boolean).join(' · ');
 }
 
+const orderId = ref => 'order-' + ref.slice(6);
+const orderLink = ref => link(orderId(ref), '#' + ref.slice(6));
+const contextLink = () => link('order-context', 'Other references and aggregate context');
+
+// Each result stays on its original call step. Backlinks use the same attempt
+// and event as the existing timeline, without creating new pin targets.
+function orderNavigation(attempts) {
+  const targets = attempts.at(-1)?.associations?.targets ?? [];
+  const back = new Map();
+  if (!targets.length) return { entry: '', pages: '', back };
+  const index = link('orders', 'Browse by order');
+  const addBack = (id, order) => {
+    if (!back.has(id)) back.set(id, new Set());
+    back.get(id).add(order);
+  };
+  const pages = [step('orders', 'Trace', 'Proposed orders',
+    '<p>Orders named in proposed changes and questions for you, in proposal order.</p>'
+    + '<div class="order-links">' + targets.map(orderLink).join('') + '</div>' + contextLink())];
+  const context = 'Includes totals and references without a link to a proposed order. A total cannot identify individual contributors.';
+  const explanation = 'A record can be returned without being cited. Request inclusion cannot establish what the model understood.';
+  for (const order of [...targets, null]) {
+    let body = '<div class="order-links">' + index + (order ? contextLink() : '') + '</div>'
+      + '<p class="note">' + (order ? explanation : context) + '</p>';
+    for (const a of attempts) {
+      if (!a.associations) continue;
+      const at = seq => `a${a.attempt}-e${seq}`;
+      const jump = (seq, label) => {
+        addBack(at(seq), order);
+        return link(at(seq), label);
+      };
+      const applies = r => order ? r.order === order : !targets.includes(r.order);
+      const events = [];
+      for (const c of a.associations.calls) {
+        const requests = c.requested.filter(applies);
+        const rows = c.records.filter(applies);
+        if (!requests.length && !rows.length && (order || !c.aggregate)) continue;
+        const outcome = c.outcome == null ? '' : (c.returned ? ' · result ' : ' · outcome ') + c.outcome;
+        const parts = [jump(c.call, `${c.tool} · call ${c.call}` + outcome)];
+        if (requests.length) parts.push('Requested · ' + h(requests.map(r => r.ref).join(', ')));
+        if (c.outcome == null) parts.push('No outcome recorded');
+        if (c.aggregate && c.status === 'ran') parts.push('Aggregate context · no individual contribution established');
+        for (const r of rows) {
+          const refs = r.refs.length ? r.refs.join(', ') : 'Reference unavailable';
+          parts.push('Returned · row ' + (r.index + 1) + ' · ' + h(refs)
+            + (r.links.length ? ' · mentions ' + h(r.links.join(', ')) : '')
+            + (order ? '' : ' · ' + h(r.order ?? 'Order link not established')));
+        }
+        if (c.included_in.length) parts.push('Included in verified requests · '
+          + c.included_in.map(seq => jump(seq, 'event ' + seq)).join(', '));
+        else if (c.returned) parts.push(DELIVERY[c.delivery] ?? 'Request inclusion not established');
+        events.push({ seq: c.call, html: parts.map(p => '<p>' + p + '</p>').join('') });
+      }
+      for (const citation of a.associations.citations.filter(applies)) {
+        const source = citation.side == null ? 'Proposal' : 'Side finding ' + (citation.side + 1);
+        const refs = citation.returns.map(r => jump(r.call, `result ${r.outcome} · row ${r.index + 1}`));
+        events.push({ seq: citation.proposal, html: jump(citation.proposal, source + ' · cited ' + citation.ref)
+          + (order ? '' : '<p>' + h(citation.order ?? 'Order link not established') + '</p>')
+          + '<p>' + (refs.length ? 'Returned at ' + refs.join(', ') : 'No matching return established in this attempt.') + '</p>' });
+      }
+      body += '<h3>Attempt ' + h(a.attempt) + '</h3>' + (events.length
+        ? '<ol class="order-events">' + events.sort((x, y) => x.seq - y.seq).map(e => '<li>' + e.html + '</li>').join('') + '</ol>'
+        : '<p>No matching event established in this attempt.</p>');
+    }
+    pages.push(step(order ? orderId(order) : 'order-context', 'Trace', order ? 'Order #' + order.slice(6)
+      : 'Other references and aggregate context', body));
+  }
+  return { entry: index, pages: pages.join(''), back };
+}
+
+function orderBacklinks(orders) {
+  if (!orders) return '';
+  const links = [...orders].map(order => order ? orderLink(order) : contextLink()).join('');
+  return '<details><summary>Order navigation</summary><div class="order-links">' + links + '</div></details>';
+}
+
 function callStep(a, at, c, pinning, verified) {
   const result = c.result ?? c.harness_error;
   const table = resultTable(c.result);
@@ -209,8 +291,11 @@ function callStep(a, at, c, pinning, verified) {
 
 function noteStep(a, at, n) {
   const title = NOTE[n.type] + (n.type === 'proposal_retry' ? ` · try ${n.attempt}` : '');
+  const citations = a.associations?.citations.filter(c => c.proposal === n.seq) ?? [];
   return step(at(n.seq), `Attempt ${a.attempt} · harness`, title,
-    n.text ? `<p class="words">${h(n.text)}</p>` : '<p class="note">Recorded from the propose call in this turn.</p>');
+    (n.text ? `<p class="words">${h(n.text)}</p>` : '<p class="note">Recorded from the propose call in this turn.</p>')
+    + (citations.length ? '<h3>Cited records</h3><ul>' + citations.map(c =>
+      '<li>' + link(at(c.call), c.ref) + '</li>').join('') + '</ul>' : ''));
 }
 
 // pinnedBy maps a step id to links back to the saved notes that pinned it; the notes link forward to the step.
@@ -254,9 +339,11 @@ export function traceExplorer(history, notes, { pinning = false, pinnedBy = new 
       items.push(`<li><span class="attempt">Attempt ${a.attempt}${a.attempt > 1 ? ' · restart' : ''} · ${h(ended)}</span>
         <ol>${turns.join('') || '<li class="note">No model requests recorded.</li>'}</ol></li>`);
     }
-    timeline = `<ol>${items.join('')}</ol>`;
-    detail = steps.map(s => s.replace(/^(<div class="step" id="([^"]+)" tabindex="-1">)/, (open, _, id) => open + (pinnedBy.get(id) ?? '')))
-      .join('') || '<p>No steps recorded.</p>';
+    const orders = orderNavigation(history.attempts);
+    timeline = orders.entry + `<ol>${items.join('')}</ol>`;
+    detail = steps.map(s => s.replace(/^(<div class="step" id="([^"]+)" tabindex="-1">)/,
+      (open, _, id) => open + (pinnedBy.get(id) ?? '') + orderBacklinks(orders.back.get(id))))
+      .join('') + orders.pages || '<p>No steps recorded.</p>';
   }
   return `<div class="explorer"><div class="tabs" role="tablist" aria-label="Trace panes">${tabs}</div>
     <nav class="pane timeline" id="pane-timeline" aria-label="Trace steps"><h2>Trace</h2>${timeline}</nav>

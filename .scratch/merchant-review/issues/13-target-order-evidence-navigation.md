@@ -4,8 +4,8 @@
 
 **Blocked by:** 07, 09 and 12
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Remove Read and Not read labels, verification counts and styling from the initial proposal. Keep the independent assessment and saved notes unchanged.
-- [ ] Use neutral, on-demand links for cited, returned and included records, unestablished relationships and aggregate context. Never rank targets or assess evidence quality.
-- [ ] Test fictional direct URLs, keyboard and narrow-screen navigation, repeated calls, multiple targets and restart identity. Navigation must preserve drafts and the saved pin.
+- [x] Remove Read and Not read labels, verification counts and styling from the initial proposal. Keep the independent assessment and saved notes unchanged.
+- [x] Use neutral, on-demand links for cited, returned and included records, unestablished relationships and aggregate context. Never rank targets or assess evidence quality.
+- [x] Test fictional direct URLs, keyboard and narrow-screen navigation, repeated calls, multiple targets and restart identity. Navigation must preserve drafts and the saved pin.

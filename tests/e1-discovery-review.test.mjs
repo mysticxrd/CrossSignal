@@ -179,6 +179,33 @@ test('the trace is withheld on the server for every URL until the first impressi
   assert.doesNotMatch(html, hidden);
 });
 
+test('order fragments cannot open the trace until submission, then link both ways without changing the pin', async t => {
+  const r = await reader(t);
+  const initial = await r.page('/1');
+  assert.match(initial, /Cited records<\/summary>[\s\S]*<code>pay_CcEzAZhGP2Fxdu<\/code>/);
+  assert.doesNotMatch(initial, /unread\b|>Read<|Not read\b|\d+ read\b|Browse by order|href="#order|id="order-|Order link not established/);
+  for (const path of ['/1#orders', '/1#order-12136', '/1#order-context']) assert.equal(await r.page(path), initial);
+  for (const path of ['/1/order-12136', '/1?order=12136', '/1%23order-context']) assert.equal((await r.get(path)).status, 404);
+  await r.save('/1', first);
+  const page = await r.page('/1#order-12136');
+  const detail = id => page.split('class="step" id="' + id + '" tabindex="-1">')[1].split('class="step"')[0];
+  assert.match(page, /href="#orders">Browse by order/);
+  assert.match(detail('orders'), /href="#order-12136">#12136[\s\S]*href="#order-12138">#12138/);
+  assert.match(detail('order-12136'), /href="#a1-e9">propose · call 9 · result 10[\s\S]*Requested · order:12136/);
+  assert.match(detail('a1-e9'), /Order navigation[\s\S]*href="#order-12136"/);
+  assert.match(detail('order-context'), /href="#a1-e4">store_revenue[\s\S]*href="#a1-e11">Proposal · cited pay_CcEzAZhGP2Fxdu[\s\S]*Order link not established/);
+  assert.doesNotMatch(detail('order-12136'), /pay_CcEzAZhGP2Fxdu|store_revenue|data-pin=/);
+  for (const [, id] of page.matchAll(/href="#(order[\w-]*)"/g)) assert.equal(page.split('id="' + id + '"').length, 2);
+  const pin = /<option value="([a-f0-9]{64}:4)"/.exec(page)[1];
+  await r.save('/1', { ...trace, pin });
+  await r.restart();
+  const again = await r.page('/1#order-context');
+  assert.match(again, /id="a1-e4" tabindex="-1"><p class="pinned-by">[\s\S]*href="#order-context"/);
+  assert.match(again, new RegExp('value="' + pin + '"\\s+selected'));
+  assert.equal(fields(again).revision, '2');
+  assert.doesNotMatch(again, hidden);
+});
+
 test('repeated tool calls keep their own results and hostile content stays inert in independent review', async t => {
   const r = await reader(t), rows = events(r.other);
   const hostile = '</pre><img src="https://tracker.invalid/pixel"><script>alert(1)</script>';
@@ -340,8 +367,9 @@ test('the draft and pin survive preview navigation, leaving the page and a faile
   await r.save('/1', first);
   const page = await r.page('/1');
   const hash = /class="turn-steps"><li><a href="(#a1-e9)">propose<small>Successful call/.exec(page)[1];
-  const on = {}, link = { hash, setAttribute(k, v) { this[k] = v; } };
-  const explorer = { querySelectorAll: q => q === '.timeline a' ? [link] : [], classList: { toggle() {} } };
+  const on = {}, link = { hash, setAttribute(k, v) { this[k] = v; }, removeAttribute(k) { delete this[k]; } };
+  const orders = { ...link, hash: '#orders' };
+  const explorer = { querySelectorAll: q => q === '.timeline a' ? [orders, link] : [], classList: { toggle() {} } };
   elements.pin.addEventListener = () => {};
   runInNewContext(traceScript, { ...context, document: { getElementById: () => null,
     querySelector: q => ({ '.explorer': explorer, 'select[name=pin]': elements.pin, 'form.notes': form })[q] },
@@ -349,6 +377,11 @@ test('the draft and pin survive preview navigation, leaving the page and a faile
   context.location.hash = hash;
   on.hashchange();
   assert.equal(link['aria-current'], 'step');
+  for (const fragment of ['#orders', '#order-12136', '#order-context', hash]) {
+    context.location.hash = fragment;
+    on.hashchange();
+    assert.equal((fragment === hash ? link : orders)['aria-current'], 'step');
+  }
   assert.deepEqual([values.observation, values.pin], ['Halfway through', 'h:4']);
   assert.deepEqual(JSON.parse(store.get('draft:/1:b1')), values);
   assert.equal(sent, 0);
@@ -459,6 +492,36 @@ test('a saved pin and its notes link to each other, and selecting another step n
   assert.deepEqual([select.value, pins.map(p => p['aria-pressed'])], ['h:4', ['true', 'false']]);
   pins[1].onclick();
   assert.deepEqual([select.value, pins.map(p => p['aria-pressed'])], ['h:6', ['false', 'true']]);
+});
+
+test('narrow-screen keyboard navigation selects the correct pane and focuses order and event fragments', () => {
+  let focused;
+  const node = id => ({ id, focus() { focused = id; }, setAttribute(k, v) { this[k] = v; },
+    removeAttribute(k) { delete this[k]; }, getAttribute() { return 'pane-' + id; } });
+  const tabs = [0, 1, 2].map(node);
+  const panes = tabs.map((_, i) => ({ ...node('pane-' + i), classList: { toggle() {} }, contains: () => i === 1 }));
+  const links = ['orders', 'a1-e3'].map(id => ({ ...node('link-' + id), hash: '#' + id }));
+  const all = { '[role=tab]': tabs, '.timeline a': links };
+  const explorer = { querySelectorAll: q => all[q] ?? [], classList: { toggle() {} } };
+  const location = { hash: '#order-41' }, on = {};
+  runInNewContext(traceScript, { location, document: { querySelector: q => q === '.explorer' ? explorer : null,
+    getElementById: id => panes.find(p => p.id === id) ?? { ...node(id), classList: { contains: k => k === 'step' } } },
+    matchMedia: () => ({ matches: true, addEventListener() {} }), addEventListener: (k, f) => { on[k] = f; } });
+  assert.equal(focused, 'order-41');
+  assert.equal(tabs[1]['aria-selected'], 'true');
+  assert.equal(panes[1].role, 'tabpanel');
+  assert.equal(links[0]['aria-current'], 'step');
+  tabs[1].onkeydown({ key: 'ArrowLeft', preventDefault() {} });
+  assert.equal(focused, 0);
+  links[1].onkeydown({ key: 'Home', preventDefault() {} });
+  assert.equal(focused, 'link-orders');
+  links[0].onclick();
+  for (const id of ['orders', 'order-41', 'a1-e3', 'order-41']) {
+    location.hash = '#' + id;
+    on.hashchange();
+    assert.equal(focused, id);
+    assert.equal(tabs[1]['aria-selected'], 'true');
+  }
 });
 
 test('no key shortcut can act while typing: only tabs and timeline links handle keys', () => {
