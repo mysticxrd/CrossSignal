@@ -87,8 +87,9 @@ if (explorer) {
   };
   // Open the pane that holds the fragment: a step after a link or Back, the saved notes after the first save.
   const follow = () => {
-    const at = links.find(a => a.hash === location.hash) ?? links[0];
-    links.forEach(a => a === at ? a.setAttribute("aria-current", "step") : a.removeAttribute("aria-current"));
+    // A link to the notes is not a step: leave the current step marked.
+    const at = links.find(a => a.hash === location.hash) ?? (location.hash ? null : links[0]);
+    if (at) links.forEach(a => a === at ? a.setAttribute("aria-current", "step") : a.removeAttribute("aria-current"));
     const target = location.hash && document.getElementById(location.hash.slice(1));
     target?.closest?.("details")?.setAttribute("open", ""); // An earlier saved entry sits in a collapsed list.
     show(Math.max(0, panes.findIndex(p => target && p.contains(target))));

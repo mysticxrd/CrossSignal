@@ -308,9 +308,9 @@ test('the draft and pin survive leaving the page and a failed save, and clear on
   const store = new Map(), listeners = {};
   const values = { binding: 'b1', revision: '1', observation: '', pin: '' };
   const elements = Object.fromEntries(Object.keys(values).map(k => [k, { get value() { return values[k]; }, set value(v) { values[k] = v; } }]));
-  const button = {}, status = {}, flag = { hidden: true }, details = { setAttribute(name) { this[name] = true; } };
+  const button = {}, status = {}, draft = {}, flag = { hidden: true }, details = { setAttribute(name) { this[name] = true; } };
   const form = { elements, action: '/1', closest: () => null,
-    querySelector: q => q === 'output' ? status : q.startsWith('[name=') ? { closest: () => details } : button,
+    querySelector: q => q === 'output[role=alert]' ? status : q === '.draft-note' ? draft : q.startsWith('[name=') ? { closest: () => details } : button,
     addEventListener: (type, f) => { listeners[type] = f; } };
   let response = { ok: false }, sent = 0;
   const context = { document: { querySelector: q => ({ 'form.notes': form, '[data-draft]': flag })[q], addEventListener() {} }, location: { pathname: '/1', href: 'http://x/1' },
@@ -329,22 +329,25 @@ test('the draft and pin survive leaving the page and a failed save, and clear on
   listeners.change();
   // Typing only keeps a local draft and says so. Nothing reaches the reader until Save is pressed.
   assert.equal(sent, 0);
-  assert.match(status.textContent, /^Unsaved draft, kept in this browser only\. Nothing is recorded until you press Save\.$/);
+  assert.match(draft.textContent, /^Unsaved draft, kept in this browser only\. Nothing is recorded until you press Save\.$/);
   assert.equal(flag.hidden, false);
   values.observation = values.pin = '';
   listeners.input(); // Back to the saved values: no draft is left behind.
-  assert.deepEqual([store.size, flag.hidden, status.textContent], [0, true, '']);
+  assert.deepEqual([store.size, flag.hidden, draft.textContent], [0, true, '']);
   values.observation = 'Halfway through';
   values.pin = 'h:4';
   listeners.change();
   values.observation = values.pin = '';
   load(); // Navigating away and back reloads the page and its script.
   assert.deepEqual([values.observation, values.pin], ['Halfway through', 'h:4']);
-  assert.match(status.textContent, /^Restored your unsaved draft\. Unsaved draft, kept/);
+  assert.match(draft.textContent, /^Restored your unsaved draft\. Unsaved draft, kept/);
   assert.equal(flag.hidden, false);
   assert.equal(details.open, true); // A restored value never stays hidden in a closed section.
   await form.onsubmit({ preventDefault() {} });
   assert.match(status.textContent, /Not saved\. The draft is kept/);
+  values.observation = 'Halfway through, edited';
+  listeners.input(); // Typing after a failure keeps the warning in view.
+  assert.match(status.textContent, /copy this draft first/);
   assert.equal(JSON.parse(store.get('draft:/1:b1')).pin, 'h:4');
   response = { ok: true, text: async () => '/2' };
   context.location.assign = () => {};
@@ -357,6 +360,8 @@ test('the draft and pin survive leaving the page and a failed save, and clear on
 test('deferral is optional, counted apart as unresolved, never opens the trace and keeps comparison closed', async t => {
   const r = await reader(t), count = () => { const d = new DatabaseSync(r.db); try { return d.prepare('SELECT count(*) AS n FROM deferrals_v1').get().n; } finally { d.close(); } };
   const control = html => Object.fromEntries(new URLSearchParams(/data-defer="([^"]+)"/.exec(html)[1].replaceAll('&amp;', '&')));
+  assert.equal(await (await r.post('/2/defer', control(await r.page('/2')))).text(), '/1');
+  assert.equal(await (await r.post('/2/defer', control(await r.page('/2')))).text(), '/2'); // Taking a run back stays on it.
   const defer = await r.page('/1');
   assert.match(defer, /Not ready to judge\? Defer this run[\s\S]*<button type="button" class="secondary" data-defer="[^"]+">Defer this run<\/button>/);
   const mark = control(defer);
@@ -367,9 +372,10 @@ test('deferral is optional, counted apart as unresolved, never opens the trace a
   assert.equal(await (await r.post('/1/defer', mark)).text(), '/2'); // Resume moves past a deferred run.
   assert.equal((await r.post('/1/defer', mark)).status, 200); // A retry adds nothing.
   assert.equal((await r.post('/1/defer', { ...mark, deferred: '0' })).status, 409);
-  assert.equal(count(), 1);
+  assert.equal(count(), 3);
   await r.restart();
   const held = await r.page('/1');
+  assert.match(held, />Undo deferral<\/button><output role="alert"><\/output>/); // Its own error line, outside the closed form.
   assert.match(held, /Independent review · 0 of 2 complete · 1 deferred, unresolved/);
   assert.match(held, /Deferred · unresolved[\s\S]*>Undo deferral<\/button>/);
   assert.doesNotMatch(held, /class="explorer"|trace\.js|name="observation"/); // Deferring is not a first impression.
@@ -377,12 +383,16 @@ test('deferral is optional, counted apart as unresolved, never opens the trace a
   assert.equal(await (await r.save('/2', { observation: 'Run ended here' })).text(), '/1'); // Only the deferred run is left.
   assert.match(await r.page('/2'), /1 of 2 complete · 1 deferred, unresolved[\s\S]*1 deferred run is unresolved\. Comparison opens after all runs are reviewed\./);
   assert.equal((await r.get('/compare/1')).status, 403);
+  assert.equal(await (await r.post('/1/defer', control(held))).text(), '/1'); // Taking a run back stays on it.
+  assert.equal(await (await r.post('/1/defer', control(await r.page('/1')))).text(), '/1'); // Deferred again: only run left.
+  const last = control(await r.page('/1')); // Valid until the run is finished.
   await r.save('/1', first);
   await r.save('/1', trace);
   const done = await r.page('/1');
   assert.match(done, /2 of 2 complete<\/div>/);
   assert.doesNotMatch(done, /data-defer|deferred, unresolved/);
-  assert.equal((await r.post('/1/defer', control(held))).status, 409);
+  assert.equal((await r.post('/1/defer', last)).status, 409);
+  assert.equal(count(), 5);
   assert.equal((await r.get('/compare/1')).status, 200);
   assert.equal((await r.post('/compare/1/defer', control(held))).status, 404);
 });
@@ -418,6 +428,8 @@ test('a saved pin and its notes link to each other, and selecting another step n
   location.hash = '#a1-e6';
   on.hashchange();
   links[1].onclick();
+  location.hash = '#note-1'; // A link back to the notes keeps the current step marked.
+  on.hashchange();
   links[1].onkeydown({ key: 'ArrowUp', preventDefault() {} });
   tabs[2].onclick();
   assert.equal(links[1]['aria-current'], 'step');

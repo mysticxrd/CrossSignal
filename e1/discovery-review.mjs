@@ -29,14 +29,15 @@ pre{white-space:pre-wrap;max-height:360px;overflow:auto;font-size:13px}
 // Keep the form mounted on failures, including when the reader has stopped.
 // The draft, pin included, stays in this browser until a save succeeds, so leaving the page loses nothing.
 // A draft is never sent: only pressing Save records a judgment, and only a saved first impression opens the trace.
-export const saveScript = `const form = document.querySelector("form.notes"), out = form.querySelector("output");
+export const saveScript = `const form = document.querySelector("form.notes"), out = form.querySelector("output[role=alert]");
+const note = form.querySelector(".draft-note");
 const flag = document.querySelector("[data-draft]"), snapshot = () => JSON.stringify(Object.fromEntries(new FormData(form)));
 const saved = snapshot();
 const UNSAVED = "Unsaved draft, kept in this browser only. Nothing is recorded until you press Save.";
-// Write the status line only when it changes, so the alert is not announced on every keystroke.
+// The draft notice is a polite status of its own, written only when it changes, so it never hides a save error.
 const mark = (unsaved, text) => {
   if (flag) flag.hidden = !unsaved;
-  if (out.textContent !== text) out.textContent = text;
+  if (note.textContent !== text) note.textContent = text;
 };
 const prefix = "draft:" + location.pathname + ":", key = prefix + form.elements.binding.value;
 try {
@@ -90,13 +91,14 @@ form.onsubmit = async event => {
 document.addEventListener("click", async event => {
   const defer = event.target.closest?.("[data-defer]");
   if (!defer) return;
+  const said = defer.nextElementSibling; // Beside the button: the notes form may be in a closed section.
   defer.disabled = true;
   try {
     const response = await fetch(location.pathname + "/defer", {method:"POST", body:new URLSearchParams(defer.dataset.defer)});
     if (!response.ok) throw Error();
     location.assign(new URL(await response.text(), location.href));
   } catch {
-    out.textContent = "Not deferred. Check the reader and try again.";
+    said.textContent = "Not deferred. Check the reader and try again.";
     defer.disabled = false;
   }
 });`;
@@ -130,7 +132,7 @@ function formFor(n, source, proposed, rows, targets) {
       ${area('problem', 'First observable problem, if known')}${pin}${area('impact', 'Why did it matter?')}`}
     <button>${first ? 'Save and open trace' : 'Save and continue'}</button>
     <noscript>Enable JavaScript to save notes here.</noscript>
-    <output role="alert"></output></form><script src="/save.js"></script></section>`;
+    <output class="draft-note" role="status"></output><output role="alert"></output></form><script src="/save.js"></script></section>`;
   return first ? `<details class="impression"><summary>Record first impression${flag}</summary>${form}</details>` : form;
 }
 
@@ -230,13 +232,14 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
       }
       form = new URLSearchParams(raw);
     }
+    const events = read(source), card = proposed ? decisionCard(source) : null;
+    if (proposed && !card) throw Error('Invalid proposal');
     if (deferring) {
       if (done(key)) throw Error('Already reviewed');
       notes.defer(source, form);
-      return send(200, resume(), 'text/plain');
+      // Deferring moves on. Taking a run back keeps the reader on it.
+      return send(200, form.get('deferred') === '1' ? resume() : `/${n}`, 'text/plain');
     }
-    const events = read(source), card = proposed ? decisionCard(source) : null;
-    if (proposed && !card) throw Error('Invalid proposal');
     const rows = notes.history(source), trace = () => turnHistory(source, previous.get(key));
     if (form) {
       const pins = form.get('pin') ? new Set([...pinTargets(trace()).map(t => t.value), pinValue(rows.at(-1)?.pin)]) : undefined;
@@ -249,7 +252,7 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
     const defer = compare || done(key) ? '' : `<p class="note">${held ? 'Deferred · unresolved. Resume skips this run until you finish it.'
       : 'Not ready to judge? Defer this run and come back to it.'}</p><button type="button" class="secondary" data-defer="${h(String(
         new URLSearchParams({ binding: binding(source, `defer:${marks.length}`), revision: marks.length, deferred: held ? 0 : 1 })))}">${
-        held ? 'Undo deferral' : 'Defer this run'}</button>`;
+        held ? 'Undo deferral' : 'Defer this run'}</button><output role="alert"></output>`;
     const prior = rows.length ? `<section class="saved" id="trace"><h2>${proposed ? 'First impression' : 'First observation'}</h2>
       ${entry(rows[0], targets, 0)}${rows.length > 1 ? `<details><summary>Saved notes and corrections (${rows.length - 1})</summary>
       ${rows.slice(1).map((row, k) => entry(row, targets, k + 1)).join('')}</details>` : ''}</section>` : '';
