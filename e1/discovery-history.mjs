@@ -1,6 +1,7 @@
 // Server-side chronology for a discovery queue entry. Event references are local to an attempt head.
 // Only the investigation loop appends to history. A shortener has its own independent request.
 import { readFileSync } from 'node:fs';
+import { orderAssociations, proposalTargets } from './discovery-associations.mjs';
 import { maskedFields } from './discovery-card.mjs';
 import { recordedInput, recordedOutput } from './discovery-inspector.mjs';
 import { historicalRequests } from './discovery-requests.mjs';
@@ -114,7 +115,7 @@ function deliveries(events, sends, verified) {
   }
 }
 
-function attempt(source, events) {
+function attempt(source, events, targets) {
   const reconstruction = historicalRequests(source);
   if (reconstruction.status === 'verification_failed') throw Error('Changed request');
   const verified = reconstruction.status === 'verified';
@@ -166,8 +167,10 @@ function attempt(source, events) {
   }
   const invocations = [...sends.values()];
   deliveries(events, invocations, verified);
-  const safe = maskedFields(invocations, prefix);
-  if (!safe) throw Error('Unsafe history');
+  const associations = targets.length ? orderAssociations(source.head, targets, invocations) : null;
+  const display = maskedFields({ invocations, associations }, prefix);
+  if (!display) throw Error('Unsafe history');
+  const safe = display.invocations;
   // 02a already masked these copies after verifying their bytes. Keep a withheld body unavailable.
   const requests = new Map(reconstruction.requests?.map(r => [r.recorded.seq, r]));
   for (const send of safe) {
@@ -178,6 +181,7 @@ function attempt(source, events) {
   // The trace stops at the priced proposal. Anything later belongs to the outcome stage.
   const ended = boundary ? 'priced_proposal' : events.at(-1).status ?? null;
   return { head: source.head, attempt: events[0].attempt, requests: reconstruction.status, ended, invocations: safe,
+    associations: display.associations,
     harness_version: events[0].harness_version, prompt_version: reconstruction.prompt_version };
 }
 
@@ -185,8 +189,10 @@ export function turnHistory(source, previous) {
   try {
     const events = read(source), prior = previous && read(previous);
     checkRestart(events, prior, previous);
-    const attempts = prior ? [attempt(previous, prior)] : [];
-    attempts.push(attempt(source, events));
+    const proposal = events.find(e => e.type === 'proposal' || e.type === 'priced_proposal');
+    const targets = proposalTargets(proposal?.type === 'proposal' ? proposal.arguments : null);
+    const attempts = prior ? [attempt(previous, prior, targets)] : [];
+    attempts.push(attempt(source, events, targets));
     return { status: 'recorded', attempts };
   } catch {
     return { status: 'verification_failed' };
