@@ -112,7 +112,7 @@ export function discoveryQueue(folder, batch) {
   const { pin, slots, byId } = plannedRuns(folder, batch);
   const { unassigned, duplicates } = collect(folder, pin, byId);
   const groups = { proposals: [], no_proposal: [], exhausted: [], incomplete: [], unreadable: [] };
-  const sources = new Map(), previous = new Map();
+  const sources = new Map(), previous = new Map(), caseByRun = new Map();
   for (const slot of slots) {
     slot.key = sha256(`discovery-v1|${slot.id}`).slice(0, 24);
     const kind = disposition(slot);
@@ -121,11 +121,12 @@ export function discoveryQueue(folder, batch) {
     const source = slot.attempts.get(restartId(slot.id)) ?? slot.attempts.get(slot.id);
     if (source.restart && slot.attempts.has(slot.id)) previous.set(slot.key, slot.attempts.get(slot.id));
     sources.set(slot.key, { path: source.path, run_id: source.run_id, head: source.head });
+    caseByRun.set(source.run_id, slot.caseId);
   }
   const queue = { planned: slots.length, cases_with_proposals: new Set(groups.proposals.map(s => s.caseId)).size,
     unassigned_files: unassigned, duplicate_files: duplicates,
     ...Object.fromEntries(Object.entries(groups).map(([kind, rows]) => [kind, interleave(rows)])) };
-  return { queue, sources, previous, pin };
+  return { queue, sources, previous, pin, caseByRun };
 }
 
 // The terminal head commits to the restart link. Include the verified predecessor
