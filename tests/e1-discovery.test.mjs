@@ -6,7 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { batchRunId } from '../e1/batch.mjs';
 import { canonicalJson } from '../e1/canonical.mjs';
-import { discoveryQueue } from '../e1/discovery.mjs';
+import { discoveryQueue, reviewCohort } from '../e1/discovery.mjs';
 import { sha256, verifyChain, ZERO } from '../e1/run-log.mjs';
 import { main } from '../scripts/e1-discovery.mjs';
 
@@ -44,6 +44,65 @@ function run(repeat, template, restart = null, caseId = 'dev-05') {
 
 const read = dir => discoveryQueue(dir, pin.batch);
 const cli = dir => main([pin.batch, '--from', dir, '--json']);
+
+test('cohort check binds the plan and exact heads without exposing or modifying the recordings', t => {
+  const dir = folder(t);
+  const first = put(dir, run(1, 'crashed'));
+  const last = put(dir, run(1, proposed, first));
+  put(dir, run(2, noAction));
+  const before = readdirSync(dir).map(f => [f, sha256(readFileSync(join(dir, f)))]);
+  const { runs, digest } = reviewCohort(read(dir));
+  assert.deepEqual(runs[0], { ...last, status: 'proposals', previous: first });
+  const check = (...args) => main([pin.batch, '--from', dir, ...args]);
+  assert.match(digest, /^[a-f0-9]{64}$/);
+  assert.equal(check('--cohort-digest'), digest);
+  assert.equal(check('--check-cohort', digest), digest);
+  assert.throws(() => check('--check-cohort', ''), /usage/);
+  assert.throws(() => check('--cohort-digest', '--review'), /usage/);
+  assert.deepEqual(readdirSync(dir).map(f => [f, sha256(readFileSync(join(dir, f)))]), before);
+
+  const changed = () => check('--check-cohort', digest);
+  writeFileSync(join(dir, 'batch.json'), JSON.stringify({ ...pin, card: { ...pin.card, id: 'other' } }));
+  assert.throws(changed, /does not match/);
+  writeFileSync(join(dir, 'batch.json'), JSON.stringify(pin));
+  const events = run(2, noAction);
+  events[0].extra = 'changed';
+  put(dir, events);
+  assert.throws(changed, /does not match/);
+  put(dir, run(1, 'provider_unavailable'));
+  assert.throws(changed, /damaged/);
+});
+
+test('cohort identity ignores filenames but refuses missing, duplicate and unassigned recordings', t => {
+  const dir = folder(t);
+  const digest = () => main([pin.batch, '--from', dir, '--cohort-digest']);
+  put(dir, proposed, 'a');
+  assert.throws(digest, /Incomplete/);
+  put(dir, noAction, 'b');
+  assert.equal(digest(), main([pin.batch, '--from', fixtures, '--cohort-digest']));
+  put(dir, proposed, 'copy');
+  assert.throws(digest, /ambiguous/);
+  writeFileSync(join(dir, 'copy.jsonl'), 'unknown');
+  assert.throws(digest, /ambiguous/);
+});
+
+test('fictional dev-2 plan requires the agreed distribution even with 48 valid terminal heads', t => {
+  const batch = 'dev-2', cases = Array.from({ length: 16 }, (_, i) => 'dev-' + String(i + 1).padStart(2, '0'));
+  const dir = folder(t, { batch, cases, repeats: 3 });
+  function record(n, template, restart = null) {
+    const caseId = cases[Math.floor(n / 3)], repeat = n % 3 + 1;
+    const events = run(repeat, template, restart, caseId);
+    const id = batchRunId({ batch, caseId, repeat, harness: pin.harness_version });
+    Object.assign(events[0], { batch, run_id: restart ? id + '-a2' : id });
+    return put(dir, events);
+  }
+  for (let n = 0; n < 42; n++) record(n, n < 33 ? proposed : noAction);
+  for (let n = 42; n < 48; n++) record(n, 'crashed', record(n, 'provider_unavailable'));
+  const digest = () => main([batch, '--from', dir, '--cohort-digest']);
+  assert.match(digest(), /^[a-f0-9]{64}$/);
+  record(0, noAction);
+  assert.throws(digest, /Unexpected dev-2/);
+});
 
 test('changing the pinned plan withholds new attempts before the first impression', t => {
   const dir = folder(t);

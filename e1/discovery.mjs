@@ -125,5 +125,25 @@ export function discoveryQueue(folder, batch) {
   const queue = { planned: slots.length, cases_with_proposals: new Set(groups.proposals.map(s => s.caseId)).size,
     unassigned_files: unassigned, duplicate_files: duplicates,
     ...Object.fromEntries(Object.entries(groups).map(([kind, rows]) => [kind, interleave(rows)])) };
-  return { queue, sources, previous };
+  return { queue, sources, previous, pin };
+}
+
+// The terminal head commits to the restart link. Include the verified predecessor
+// explicitly too, so the same plan slot always represents one investigation.
+export function reviewCohort({ queue: q, sources, previous, pin }) {
+  if (q.incomplete.length || q.unreadable.length || q.unassigned_files || q.duplicate_files
+      || sources.size !== q.planned) throw Error('Incomplete, ambiguous or damaged review cohort');
+  if (pin.batch === 'dev-2' && (pin.cases.length !== 16 || pin.repeats !== 3
+      || q.proposals.length !== 33 || q.no_proposal.length !== 9 || q.exhausted.length !== 6))
+    throw Error('Unexpected dev-2 plan or investigation counts');
+
+  const identity = ({ run_id, head }) => ({ run_id, head });
+  const runs = ['proposals', 'no_proposal', 'exhausted'].flatMap(status => q[status].map(key => ({
+    ...identity(sources.get(key)), status, previous: previous.has(key) ? identity(previous.get(key)) : null,
+  })));
+  if (new Set(runs.map(r => r.run_id)).size !== q.planned) throw Error('Duplicate review identity');
+  runs.sort((a, b) => a.run_id < b.run_id ? -1 : 1);
+  const plan = sha256(canonicalJson(pin));
+  const digest = sha256(canonicalJson({ version: 1, plan, runs }));
+  return { plan, runs, digest };
 }
