@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { homedir } from 'node:os';
 import { canonicalJson } from './canonical.mjs';
 import { reviewCohort } from './discovery.mjs';
 import { sha256 } from './run-log.mjs';
 
 const quotas = { proposals: 8, no_proposal: 2, exhausted: 2 };
 const algorithm = 'dev-2-overlap-v1';
+export const overlapRoot = join(homedir(), '.crosssignal', 'review-overlap');
 
 // Match quota slots to distinct cases. A later slot can move earlier picks
 // to another case, so a scarce status never loses coverage to a greedy pick.
