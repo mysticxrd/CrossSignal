@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { NAME } from '../e1/batch.mjs';
-import { discoveryQueue } from '../e1/discovery.mjs';
+import { discoveryQueue, reviewCohort } from '../e1/discovery.mjs';
 import { decisionCard } from '../e1/discovery-card.mjs';
 import { discoveryHtml } from '../e1/discovery-html.mjs';
 import { openNotes } from '../e1/discovery-notes.mjs';
@@ -47,10 +47,13 @@ export function main(args, { notesDir = resolve(root, '../e1-discovery'),
   commitmentsDir = fileURLToPath(new URL('../e1/review-commitments/', import.meta.url)) } = {}) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true,
     options: { from: { type: 'string' }, json: { type: 'boolean' }, serve: { type: 'boolean' }, review: { type: 'boolean' },
-      reviewer: { type: 'string' } } });
+      reviewer: { type: 'string' }, 'cohort-digest': { type: 'boolean' }, 'check-cohort': { type: 'string' } } });
   const [batch] = positionals;
-  if (positionals.length !== 1 || !NAME.test(batch) || [values.serve, values.json, values.review].filter(Boolean).length > 1)
-    throw new Error('usage: node scripts/e1-discovery.mjs <batch> [--from <batch folder>] [--json | --serve | --review [--reviewer <name>]]');
+  const expected = values['check-cohort'];
+  const modes = [values.serve, values.json, values.review, values['cohort-digest'], expected !== undefined];
+  if (positionals.length !== 1 || !NAME.test(batch) || modes.filter(Boolean).length > 1
+      || (expected !== undefined && !/^[a-f0-9]{64}$/.test(expected)))
+    throw new Error('usage: node scripts/e1-discovery.mjs <batch> [--from <batch folder>] [--json | --cohort-digest | --check-cohort <sha256> | --serve | --review [--reviewer <name>]]');
   // Read-only modes disclose nothing, so only review loads the commitment. The reader re-reads it at each disclosure.
   const commitments = () => loadCommitment(commitmentsDir, batch), reviewer = values.reviewer ?? null;
   const commitment = values.review ? commitments() : null;
@@ -60,6 +63,11 @@ export function main(args, { notesDir = resolve(root, '../e1-discovery'),
   const notesFile = name => resolve(notesDir, `${batch}${name ? '.' + name : ''}.sqlite`);
   const folder = resolve(values.from ?? resolve(root, batch));
   const discovery = discoveryQueue(folder, batch);
+  if (values['cohort-digest'] || expected) {
+    const { digest } = reviewCohort(discovery);
+    if (expected && expected !== digest) throw Error('Review cohort does not match the expected digest');
+    return digest;
+  }
   if (values.serve || values.review) return serve(discovery, folder, batch,
     values.review ? openNotes(notesFile(reviewer)) : null,
     { commitments, reviewer, overlap: reviewer ? commitment.overlap.runs : null, notesFile });
