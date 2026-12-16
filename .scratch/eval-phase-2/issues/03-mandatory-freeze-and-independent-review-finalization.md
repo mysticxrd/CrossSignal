@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Preserve impression ordering, direct no-proposal observation, private drafts, pins, retries and immutable history. Keep comparison closed.
-- [ ] Test direct requests, stale commitments, deferrals, incomplete reviews and writes after finalization on fictional data.
+- [x] Preserve impression ordering, direct no-proposal observation, private drafts, pins, retries and immutable history. Keep comparison closed.
+- [x] Test direct requests, stale commitments, deferrals, incomplete reviews and writes after finalization on fictional data.

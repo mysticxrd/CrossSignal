@@ -1,14 +1,13 @@
-import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { discoveryQueue } from '../e1/discovery.mjs';
-import { reviewOverlap } from '../e1/review-overlap.mjs';
+import { overlapRoot, reviewOverlap } from '../e1/review-overlap.mjs';
 
 // Freeze only on explicit owner instruction. Keep the printed commitment
 // separately for verification. Neither mode prints the seed or membership.
 export function main(args, {
   folder = fileURLToPath(new URL('../outputs/e1-runlogs/dev-2/', import.meta.url)),
-  root = join(homedir(), '.crosssignal', 'review-overlap'),
+  root = overlapRoot,
 } = {}) {
   const [mode, expected] = args;
   if (args.length !== 2 || !['--freeze', '--verify'].includes(mode) || !/^[a-f0-9]{64}$/.test(expected))

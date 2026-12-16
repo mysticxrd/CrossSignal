@@ -11,6 +11,7 @@ import { sha256, verifyChain, ZERO } from '../e1/run-log.mjs';
 import { main } from '../scripts/e1-discovery.mjs';
 import { main as overlap } from '../scripts/e1-review-overlap.mjs';
 import { selectOverlap } from '../e1/review-overlap.mjs';
+import { binding, openNotes } from '../e1/discovery-notes.mjs';
 
 const fixtures = fileURLToPath(new URL('./fixtures/e1-runlogs/v1/', import.meta.url));
 const pin = JSON.parse(readFileSync(join(fixtures, 'batch.json'), 'utf8'));
@@ -96,6 +97,12 @@ function fictionalBatch(t) {
     const events = run(repeat, template, restart, caseId);
     const id = batchRunId({ batch, caseId, repeat, harness: pin.harness_version });
     Object.assign(events[0], { batch, run_id: restart ? id + '-a2' : id });
+    const decision = events.find(e => e.type === 'decision');
+    if (decision?.approval) {
+      let prev = ZERO;
+      for (const e of events.slice(0, decision.seq)) prev = sha256(canonicalJson({ ...e, prev }));
+      events[decision.seq] = { ...decision, approval: { ...decision.approval, run_id: events[0].run_id, log_head: prev } };
+    }
     return put(dir, events);
   }
   for (let n = 0; n < 42; n++) record(n, n < 33 ? proposed : noAction);
@@ -169,6 +176,85 @@ test('private dev-2 freeze prints only a commitment, verifies exact membership a
   rmSync(file);
   assert.throws(freeze, /missing/);
   assert.equal(existsSync(file), false);
+});
+
+test('formal owner review verifies the freeze and locks exactly the saved pass across restarts', async t => {
+  let app, db;
+  const close = () => new Promise(resolve => { app.server.close(resolve); app.server.closeAllConnections(); });
+  t.after(async () => { if (app) await close(); db?.close(); });
+  const { batch, dir, record } = fictionalBatch(t);
+  const root = join(dir, 'private'), file = join(root, batch, 'owner.sqlite');
+  const open = (...args) => main([batch, '--from', dir, '--review', ...args], { assignmentDir: root, notesDir: dir });
+  assert.throws(() => open(), /requires owner/);
+  assert.throws(() => open('--commitment', ZERO), /missing/);
+  const discovery = discoveryQueue(dir, batch), { digest, runs } = reviewCohort(discovery);
+  const receipt = overlap(['--freeze', digest], { folder: dir, root });
+  const start = () => open('--commitment', receipt);
+  assert.throws(() => open('--commitment', ZERO), /mismatched/);
+  assert.throws(() => open('--commitment', receipt, '--reviewer', 'ai'), /requires owner/);
+  assert.equal(existsSync(file), false);
+  app = await start();
+  const get = path => fetch(app.url + path);
+  const page = async path => {
+    const res = await get(path);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.doesNotMatch(html, /Action grade|48-hour watch|Simulated decision|\/compare\/|assignment.json|Blind overlap/);
+    assert.ok(!html.includes(receipt));
+    return html;
+  };
+  const post = async (path, data) => (await fetch(app.url + path, { method: 'POST',
+    headers: { Origin: app.url }, body: new URLSearchParams(data) })).status;
+  const first = discovery.sources.get(discovery.queue.proposals[0]);
+  const form = (r, revision, data) => ({ revision, binding: binding(r, revision), ...data });
+  const judgment = { decision: 'yes', impression: 'First view' };
+  const impression = form(first, 0, judgment);
+  assert.doesNotMatch(await page('/1'), /class="explorer"|data-finish/);
+  assert.match(await page('/34'), /What did you observe/);
+  assert.equal(await post('/1/defer', { revision: 0, binding: binding(first, 'defer:0'), deferred: 1 }), 200);
+  assert.match(await page('/1'), /deferred, unresolved/);
+  assert.equal(await post('/finish', { token: ZERO }), 409);
+  const prior = readFileSync(join(root, batch, 'commitment'));
+  writeFileSync(join(root, batch, 'commitment'), ZERO);
+  assert.equal((await get('/1')).status, 409);
+  assert.equal(await post('/1', impression), 409);
+  writeFileSync(join(root, batch, 'commitment'), prior);
+  assert.equal(await post('/1', impression), 200);
+  assert.equal(await post('/1', impression), 200);
+  assert.match(await page('/1'), /class="explorer"/);
+  db = openNotes(file, receipt);
+  for (const r of runs) {
+    if (r.run_id === first.run_id) continue;
+    const proposed = r.status === 'proposals';
+    if (proposed) db.save(r, true, new URLSearchParams(form(r, 0, judgment)));
+    db.save(r, proposed, new URLSearchParams(form(r, Number(proposed),
+      { ...(proposed ? judgment : {}), observation: 'Reviewed' })));
+  }
+  assert.doesNotMatch(await page('/1'), /data-finish/);
+  assert.equal(await post('/finish', { token: ZERO }), 409);
+  const correction = revision => form(first, revision, { ...judgment, observation: 'Observation ' + revision });
+  assert.equal(await post('/1', correction(1)), 200);
+  const token = async () => /data-finish="([a-f0-9]{64})"/.exec(await page('/1'))[1];
+  const stale = await token();
+  assert.equal(await post('/1', correction(2)), 200);
+  assert.equal(await post('/finish', { token: stale }), 409);
+  const finish = { token: await token() };
+  record(0, noAction);
+  assert.equal(await post('/finish', finish), 409);
+  record(0, proposed);
+  assert.equal((await get('/compare/1')).status, 403);
+  assert.equal(await post('/finish', finish), 200);
+  assert.equal(await post('/finish', finish), 200);
+  assert.throws(() => db.save(first, true, new URLSearchParams(correction(3))), /finalized/);
+  await close();
+  app = await start();
+  const locked = await page('/1');
+  assert.match(locked, /Independent review finalized/);
+  assert.doesNotMatch(locked, /form class="notes"|data-finish|data-pin=|data-defer=/);
+  assert.equal(await post('/1', correction(3)), 403);
+  assert.equal(await post('/1/defer', {}), 403);
+  assert.equal((await get('/compare/1')).status, 403);
+  assert.equal(db.history(first).length, 3);
 });
 
 test('changing the pinned plan withholds new attempts before the first impression', t => {

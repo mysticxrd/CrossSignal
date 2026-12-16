@@ -40,7 +40,7 @@ const mark = (unsaved, text) => {
   if (flag) flag.hidden = !unsaved;
   if (note.textContent !== text) note.textContent = text;
 };
-const prefix = "draft:" + location.pathname + ":", key = prefix + form.elements.binding.value;
+const prefix = (form.dataset?.scope || "draft") + ":" + location.pathname + ":", key = prefix + form.elements.binding.value;
 try {
   // A draft written against an older revision can never be restored safely. Drop it.
   for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -90,6 +90,25 @@ form.onsubmit = async event => {
 // Deferring is a button, never a key, so typing in a note can never trigger it. The draft stays where it is.
 // The button may sit below this script, so listen on the document.
 document.addEventListener("click", async event => {
+  const finish = event.target.closest?.("[data-finish]");
+  if (finish) {
+    const message = finish.nextElementSibling;
+    if (snapshot() !== saved) {
+      message.textContent = "Save or discard this correction before finishing.";
+      return;
+    }
+    if (!confirm("Lock all 48 saved reviews? Unsaved drafts are excluded. You cannot edit after finishing.")) return;
+    finish.disabled = true;
+    try {
+      const response = await fetch("/finish", {method:"POST", body:new URLSearchParams({token:finish.dataset.finish})});
+      if (!response.ok) throw Error();
+      location.reload();
+    } catch {
+      message.textContent = "Could not confirm finalization. Reload to check the latest saved reviews.";
+      finish.disabled = false;
+    }
+    return;
+  }
   const defer = event.target.closest?.("[data-defer]");
   if (!defer) return;
   const said = defer.nextElementSibling; // Beside the button: the notes form may be in a closed section.
@@ -107,7 +126,7 @@ document.addEventListener("click", async event => {
 const pinValue = pin => pin ? `${pin.head}:${pin.seq}` : '';
 const flag = '<span class="draft" data-draft hidden>Unsaved draft</span>';
 
-function formFor(n, source, proposed, rows, targets) {
+function formFor(n, source, proposed, rows, targets, scope) {
   const first = proposed && !rows.length, last = rows.at(-1);
   // A saved pin the trace no longer offers stays selectable, so a correction never drops it silently.
   const kept = last?.pin && !targets.some(t => t.value === pinValue(last.pin))
@@ -123,7 +142,7 @@ function formFor(n, source, proposed, rows, targets) {
       ${last?.decision === v ? 'checked' : ''}>${v === 'yes' ? 'Yes' : 'No'}</label>`).join('')}
     <p class="note">A clear reason to reject can count as yes. This cannot approve a fix.</p></fieldset>
     ${area('impression', first ? 'Your first impression' : 'Your assessment', true)}` : '';
-  const form = `<section><form class="notes" action="/${n}" method="post">
+  const form = `<section><form class="notes" action="/${n}" method="post"${scope ? ` data-scope="${scope}"` : ''}>
     <input type="hidden" name="binding" value="${binding(source, rows.length)}">
     <input type="hidden" name="revision" value="${rows.length}">
     <h2>${first ? 'Before opening the trace' : 'Your trace notes' + flag}</h2>
@@ -202,7 +221,8 @@ async function comparison(folder, source, events) {
 }
 
 export function reviewReader({ queue: q, sources, previous }, folder, batch, notes,
-  { commitments = () => null, reviewer = null, overlap = null, notesFile = null } = {}) {
+  { commitments = () => null, reviewer = null, overlap = null, notesFile = null, verify = null } = {}) {
+  if (batch === 'dev-2' && !verify) throw Error('Missing frozen assignment');
   // A blind overlap reviewer sees only the committed overlap runs. No assignment is created.
   const assigned = overlap && new Set(overlap.map(runKey));
   const keys = [...q.proposals, ...q.no_proposal, ...q.exhausted].filter(key => !assigned || assigned.has(runKey(sources.get(key))));
@@ -215,6 +235,7 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
   // Comparison discloses grades, execution and the watch. Recheck every required review here, run by run, on each request:
   // a local count can pass while the frozen cohort differs or a blind overlap review is unfinished.
   const blocked = () => {
+    if (verify) return 'Outcome comparison remains closed.';
     if (reviewer) return 'Comparison stays with the batch owner. Your blind review is kept apart.';
     if (keys.length < q.planned || q.unassigned_files) return 'Check missing or unreadable logs before comparing.';
     const held = keys.filter(deferred).length;
@@ -235,6 +256,24 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
     if (req.url === '/save.js' && req.method === 'GET') return send(200, saveScript, 'text/javascript');
     if (req.url === '/trace.js' && req.method === 'GET') return send(200, traceScript, 'text/javascript');
     if (!keys.length) return send(409, 'No reviewable logs. Check the batch.');
+    let form;
+    if (req.method === 'POST') {
+      let raw = '';
+      req.setEncoding('utf8');
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 262144) return send(413, 'Draft too large');
+      }
+      form = new URLSearchParams(raw);
+    }
+    // Verify after the last await so a slow submission cannot outlive the freeze.
+    const frozen = verify && verify(discoveryQueue(folder, batch));
+    const locked = frozen && notes.finalized(frozen.cohort);
+    if (frozen && req.url === '/finish' && form) {
+      notes.finish(frozen.cohort, form.get('token'));
+      return send(200, 'Finalized', 'text/plain');
+    }
+    if (locked && form) return send(403, 'Independent review finalized.');
     if (req.url === '/' && req.method === 'GET') return send(303, '', 'text/html', resume());
     const match = /^\/(compare\/)?([1-9]\d*)(\/defer)?$/.exec(req.url);
     const compare = Boolean(match?.[1]), n = Number(match?.[2]), key = keys[n - 1], deferring = Boolean(match?.[3]);
@@ -247,16 +286,6 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
       const fresh = discoveryQueue(folder, batch);
       if (fresh.queue.planned !== q.planned || fresh.queue.unassigned_files
           || keys.some(k => fresh.sources.get(k)?.head !== sources.get(k).head)) throw Error('Changed batch');
-    }
-    let form;
-    if (req.method === 'POST') {
-      let raw = '';
-      req.setEncoding('utf8');
-      for await (const chunk of req) {
-        raw += chunk;
-        if (raw.length > 262144) return send(413, 'Draft too large');
-      }
-      form = new URLSearchParams(raw);
     }
     const events = read(source), card = proposed ? decisionCard(source) : null;
     if (proposed && !card) throw Error('Invalid proposal');
@@ -275,7 +304,9 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
     // Build no trace payload until the first impression is saved. A run without a proposal has nothing to judge first.
     const history = proposed && !rows.length ? null : trace(), targets = history ? pinTargets(history) : [];
     const marks = notes.deferrals(source), held = deferred(key);
-    const defer = compare || done(key) ? '' : `<p class="note">${held ? 'Deferred · unresolved. Resume skips this run until you finish it.'
+    const editor = compare || locked ? '' : formFor(n, source, proposed, rows, targets,
+      frozen && sha256('owner-draft:' + frozen.commitment));
+    const defer = compare || locked || done(key) ? '' : `<p class="note">${held ? 'Deferred · unresolved. Resume skips this run until you finish it.'
       : 'Not ready to judge? Defer this run and come back to it.'}</p><button type="button" class="secondary" data-defer="${h(String(
         new URLSearchParams({ binding: binding(source, `defer:${marks.length}`), revision: marks.length, deferred: held ? 0 : 1 })))}">${
         held ? 'Undo deferral' : 'Defer this run'}</button><output role="alert"></output>`;
@@ -285,16 +316,19 @@ export function reviewReader({ queue: q, sources, previous }, folder, batch, not
       ${original ? '<p class="note">Saved before the trace opened.</p>' : ''}${entry(rows[0], targets, 0)}${rows.length > 1
         ? `<details><summary>${compare ? 'Later notes and corrections' : 'Saved notes and corrections'} (${rows.length - 1})</summary>
       ${rows.slice(1).map((row, k) => entry(row, targets, k + 1)).join('')}</details>` : ''}</section>` : '';
+    const token = frozen && !locked && finished === required && notes.snapshot(frozen.cohort);
+    const finish = locked ? '<strong>Independent review finalized. Saved entries are read-only.</strong>'
+      : token ? `<button type="button" data-finish="${token}">Finish independent review</button><output role="alert"></output>` : '';
     const links = `<div class="links">${complete
       ? `<a rel="next" href="/${compare ? '' : 'compare/'}${n}">${compare ? 'Edit notes' : 'Compare outcomes'}</a>`
-      : `<a href="/">Resume review</a><p class="note">${h(reason)}</p>`}</div>${defer}`;
+      : `${locked ? '' : '<a href="/">Resume review</a>'}<p class="note">${h(reason)}</p>${finish}`}</div>${defer}`;
     const title = !proposed ? q.exhausted.includes(key) ? 'Both attempts ended without a usable run' : 'No proposal to decide'
       : compare ? 'Compare your decision with the outcome' : undefined;
     return send(200, discoveryHtml(q, n, card, { total: keys.length, css, title, links, saved: !!rows.length, prefix: compare ? '/compare/' : '/',
       label: `${compare ? 'Comparison' : assigned ? 'Blind overlap review' : 'Independent review'} · ${finished} of ${required} complete`
         + (unresolved ? ` · ${unresolved} deferred, unresolved` : ''),
-      body: !history ? formFor(n, source, proposed, rows, targets)
-        : traceExplorer(history, prior + (compare ? '' : formFor(n, source, proposed, rows, targets)), { pinning: !compare, pinnedBy: pinnedBy(rows, targets) })
+      body: !history ? editor
+        : traceExplorer(history, prior + editor, { pinning: !compare && !locked, pinnedBy: pinnedBy(rows, targets) })
           + (compare ? await comparison(folder, source, events) : '') }));
   };
 }

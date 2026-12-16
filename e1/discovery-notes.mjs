@@ -19,7 +19,7 @@ export function reviewsOpen(file, runs) {
   } catch { return null; } finally { db?.close(); }
 }
 
-export function openNotes(file) {
+export function openNotes(file, receipt = null) {
   mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(`PRAGMA synchronous = FULL;
@@ -75,5 +75,50 @@ export function openNotes(file) {
     } else if (JSON.stringify(rows.at(-1)) !== data) insert.run(source.run_id, source.head, revision, data);
     return first;
   }
-  return { history, save, deferrals, defer, close: () => db.close() };
+  const notes = { history, save, deferrals, defer, close: () => db.close() };
+  if (!receipt) return notes;
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS owner_pass (
+      id INTEGER PRIMARY KEY CHECK(id=1), receipt TEXT NOT NULL, finished TEXT) STRICT`);
+    db.prepare(`INSERT OR IGNORE INTO owner_pass(id,receipt) SELECT 1,?
+      WHERE NOT EXISTS (SELECT 1 FROM notes_v1) AND NOT EXISTS (SELECT 1 FROM deferrals_v1)`).run(receipt);
+    const state = db.prepare('SELECT finished FROM owner_pass WHERE id=1 AND receipt=?');
+    const finalized = runs => {
+      const pass = state.get(receipt);
+      if (!pass) throw Error('Owner review belongs to another commitment');
+      if (runs && pass.finished !== null && pass.finished !== snapshot(runs)) throw Error('Changed finalized review');
+      return pass.finished !== null;
+    };
+    finalized();
+    // Protect against a stale page or another reader process racing the finish.
+    for (const table of ['notes_v1', 'deferrals_v1']) db.exec(`
+      CREATE TRIGGER IF NOT EXISTS lock_${table} BEFORE INSERT ON ${table}
+      WHEN EXISTS (SELECT 1 FROM owner_pass WHERE finished IS NOT NULL)
+      BEGIN SELECT RAISE(ABORT, 'Independent review finalized'); END`);
+
+    function snapshot(runs) {
+      const revisions = [];
+      for (const run of runs) {
+        const rows = history(run);
+        if (rows.at(-1)?.stage !== 'trace' || (run.status === 'proposals' && rows[0].stage !== 'first')) return null;
+        revisions.push([run.run_id, run.head, rows]);
+      }
+      return sha256(JSON.stringify([receipt, revisions]));
+    }
+    function finish(runs, token) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        if (!token || snapshot(runs) !== token) throw Error('Incomplete or changed review');
+        if (!finalized(runs)) db.prepare('UPDATE owner_pass SET finished=? WHERE id=1').run(token);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    }
+    return { ...notes, finalized, snapshot, finish };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }

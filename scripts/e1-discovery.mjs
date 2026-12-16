@@ -1,5 +1,5 @@
-// node scripts/e1-discovery.mjs dev-2 [--from <batch folder>] [--json | --serve | --review [--reviewer <name>]]
-// --serve is read-only. --review saves local notes and grades on demand after the batch is complete.
+// node scripts/e1-discovery.mjs dev-2 --review --commitment <original overlap receipt>
+// The dev-2 owner pass never opens comparison, even after finalization.
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,10 +11,10 @@ import { discoveryHtml } from '../e1/discovery-html.mjs';
 import { openNotes } from '../e1/discovery-notes.mjs';
 import { reviewReader } from '../e1/discovery-review.mjs';
 import { loadCommitment } from '../e1/review-commitment.mjs';
+import { overlapRoot, reviewOverlap } from '../e1/review-overlap.mjs';
 
 const root = fileURLToPath(new URL('../outputs/e1-runlogs/', import.meta.url));
 
-// Pin once. Re-read only the requested log against its original head on every visit.
 async function serve(discovery, folder, batch, notes, options) {
   const { queue, sources } = discovery;
   const review = notes && reviewReader(discovery, folder, batch, notes, options);
@@ -43,17 +43,31 @@ async function serve(discovery, folder, batch, notes, options) {
   return { server, url: `http://127.0.0.1:${server.address().port}` };
 }
 
-export function main(args, { notesDir = resolve(root, '../e1-discovery'),
+export function main(args, { notesDir = resolve(root, '../e1-discovery'), assignmentDir = overlapRoot,
   commitmentsDir = fileURLToPath(new URL('../e1/review-commitments/', import.meta.url)) } = {}) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true,
     options: { from: { type: 'string' }, json: { type: 'boolean' }, serve: { type: 'boolean' }, review: { type: 'boolean' },
-      reviewer: { type: 'string' }, 'cohort-digest': { type: 'boolean' }, 'check-cohort': { type: 'string' } } });
+      reviewer: { type: 'string' }, commitment: { type: 'string' },
+      'cohort-digest': { type: 'boolean' }, 'check-cohort': { type: 'string' } } });
   const [batch] = positionals;
   const expected = values['check-cohort'];
   const modes = [values.serve, values.json, values.review, values['cohort-digest'], expected !== undefined];
   if (positionals.length !== 1 || !NAME.test(batch) || modes.filter(Boolean).length > 1
       || (expected !== undefined && !/^[a-f0-9]{64}$/.test(expected)))
-    throw new Error('usage: node scripts/e1-discovery.mjs <batch> [--from <batch folder>] [--json | --cohort-digest | --check-cohort <sha256> | --serve | --review [--reviewer <name>]]');
+    throw new Error('usage: node scripts/e1-discovery.mjs <batch> [--from <batch folder>] [--json | --cohort-digest | --check-cohort <sha256> | --serve | --review [--reviewer <name> | --commitment <sha256>]]');
+  const folder = resolve(values.from ?? resolve(root, batch));
+  if (batch === 'dev-2' && values.review) {
+    const receipt = values.commitment;
+    if (values.reviewer !== undefined || !/^[a-f0-9]{64}$/.test(receipt ?? ''))
+      throw Error('dev-2 requires owner review with --commitment <original overlap receipt>');
+    const verify = discovery => reviewOverlap(discovery, assignmentDir, { verify: receipt });
+    const discovery = discoveryQueue(folder, batch);
+    verify(discovery);
+    // One durable owner pass across worktrees. Never import pre-freeze notes.
+    const notes = openNotes(resolve(assignmentDir, batch, 'owner.sqlite'), receipt);
+    return serve(discovery, folder, batch, notes, { verify });
+  }
+  if (values.commitment !== undefined) throw Error('--commitment requires dev-2 --review');
   // Read-only modes disclose nothing, so only review loads the commitment. The reader re-reads it at each disclosure.
   const commitments = () => loadCommitment(commitmentsDir, batch), reviewer = values.reviewer ?? null;
   const commitment = values.review ? commitments() : null;
@@ -61,7 +75,6 @@ export function main(args, { notesDir = resolve(root, '../e1-discovery'),
   if (reviewer !== null && (!values.review || reviewer !== commitment?.overlap?.reviewer))
     throw new Error(`No committed blind overlap for reviewer ${reviewer} in ${batch}`);
   const notesFile = name => resolve(notesDir, `${batch}${name ? '.' + name : ''}.sqlite`);
-  const folder = resolve(values.from ?? resolve(root, batch));
   const discovery = discoveryQueue(folder, batch);
   if (values['cohort-digest'] || expected) {
     const { digest } = reviewCohort(discovery);
