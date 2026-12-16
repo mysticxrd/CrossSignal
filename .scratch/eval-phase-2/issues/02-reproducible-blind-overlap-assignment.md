@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Select 8 proposals, 2 without proposals and 2 exhausted, maximizing distinct cases. Bind the private selection to a verifiable commitment.
-- [ ] Fictional tests prove repeatability, privacy, optimal coverage, mismatch rejection and no reroll on retries.
+- [x] Select 8 proposals, 2 without proposals and 2 exhausted, maximizing distinct cases. Bind the private selection to a verifiable commitment.
+- [x] Fictional tests prove repeatability, privacy, optimal coverage, mismatch rejection and no reroll on retries.

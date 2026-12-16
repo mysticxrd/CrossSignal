@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -9,6 +9,8 @@ import { canonicalJson } from '../e1/canonical.mjs';
 import { discoveryQueue, reviewCohort } from '../e1/discovery.mjs';
 import { sha256, verifyChain, ZERO } from '../e1/run-log.mjs';
 import { main } from '../scripts/e1-discovery.mjs';
+import { main as overlap } from '../scripts/e1-review-overlap.mjs';
+import { selectOverlap } from '../e1/review-overlap.mjs';
 
 const fixtures = fileURLToPath(new URL('./fixtures/e1-runlogs/v1/', import.meta.url));
 const pin = JSON.parse(readFileSync(join(fixtures, 'batch.json'), 'utf8'));
@@ -86,7 +88,7 @@ test('cohort identity ignores filenames but refuses missing, duplicate and unass
   assert.throws(digest, /ambiguous/);
 });
 
-test('fictional dev-2 plan requires the agreed distribution even with 48 valid terminal heads', t => {
+function fictionalBatch(t) {
   const batch = 'dev-2', cases = Array.from({ length: 16 }, (_, i) => 'dev-' + String(i + 1).padStart(2, '0'));
   const dir = folder(t, { batch, cases, repeats: 3 });
   function record(n, template, restart = null) {
@@ -98,10 +100,75 @@ test('fictional dev-2 plan requires the agreed distribution even with 48 valid t
   }
   for (let n = 0; n < 42; n++) record(n, n < 33 ? proposed : noAction);
   for (let n = 42; n < 48; n++) record(n, 'crashed', record(n, 'provider_unavailable'));
+  return { batch, dir, record };
+}
+
+test('fictional dev-2 plan requires the agreed distribution even with 48 valid terminal heads', t => {
+  const { batch, dir, record } = fictionalBatch(t);
   const digest = () => main([batch, '--from', dir, '--cohort-digest']);
   assert.match(digest(), /^[a-f0-9]{64}$/);
   record(0, noAction);
   assert.throws(digest, /Unexpected dev-2/);
+});
+
+test('seeded matching reserves scarce cases and repeats only when the maximum is below twelve', () => {
+  for (const count of [8, 12]) {
+    const runs = [], cases = new Map();
+    function add(status, i) {
+      const run_id = status + i;
+      cases.set(run_id, i);
+      runs.push({ status, run_id, head: sha256(run_id) });
+    }
+    for (let i = 0; i < count; i++) add('proposals', i);
+    for (let i = 0; i < 4; i++) add(i < 2 ? 'no_proposal' : 'exhausted', i);
+    if (count === 12) assert.deepEqual(selectOverlap(runs, cases, '0').map(r => cases.get(r.run_id)),
+      [10, 8, 6, 7, 4, 11, 5, 9, 0, 1, 3, 2]);
+    for (let seed = 0; seed < 20; seed++) {
+      const picks = selectOverlap(runs, cases, String(seed));
+      assert.deepEqual(picks, selectOverlap([...runs].reverse(), cases, String(seed)));
+      assert.equal(new Set(picks.map(r => r.run_id)).size, 12);
+      assert.equal(new Set(picks.map(r => cases.get(r.run_id))).size, count);
+    }
+  }
+});
+
+test('private dev-2 freeze prints only a commitment, verifies exact membership and never rerolls', t => {
+  const { dir, batch, record } = fictionalBatch(t);
+  const root = join(dir, 'private'), call = (...args) => overlap(args, { folder: dir, root });
+  const discovery = discoveryQueue(dir, batch), { runs, digest } = reviewCohort(discovery);
+  const freeze = () => call('--freeze', digest);
+  assert.throws(() => call('--freeze'), /usage/);
+  assert.throws(() => call('--freeze', ZERO), /expected digest/);
+  assert.throws(() => call('--verify', ZERO), /missing/);
+  assert.equal(existsSync(root), false);
+  const receipt = freeze();
+  assert.match(receipt, /^[a-f0-9]{64}$/);
+  const file = join(root, batch, 'assignment.json'), original = readFileSync(file, 'utf8');
+  const { seed, overlap: { runs: chosen } } = JSON.parse(original);
+  assert.equal(sha256(original), receipt);
+  assert.deepEqual(chosen, selectOverlap(runs, discovery.caseByRun, seed));
+  assert.notDeepEqual(selectOverlap(runs, discovery.caseByRun, '1'), selectOverlap(runs, discovery.caseByRun, ZERO));
+  const statuses = chosen.map(c => runs.find(r => r.run_id === c.run_id && r.head === c.head).status);
+  assert.deepEqual(['proposals', 'no_proposal', 'exhausted'].map(s => statuses.filter(x => x === s).length), [8, 2, 2]);
+  assert.equal(new Set(chosen.map(r => discovery.caseByRun.get(r.run_id))).size, 12);
+  assert.equal(freeze(), receipt);
+  assert.equal(call('--verify', receipt), receipt);
+  assert.throws(() => call('--verify', ZERO), /mismatched/);
+  record(0, proposed.map(e => e.type === 'stamp' ? { ...e, extra: 1 } : e));
+  const changed = reviewCohort(discoveryQueue(dir, batch)).digest;
+  assert.notEqual(changed, digest);
+  assert.throws(() => call('--freeze', changed), /mismatched/);
+  assert.throws(() => call('--verify', receipt), /mismatched/);
+  assert.equal(readFileSync(file, 'utf8'), original);
+  record(0, proposed);
+  const tampered = original.replace(chosen[0].head, ZERO);
+  writeFileSync(file, tampered);
+  assert.throws(freeze, /mismatched/);
+  writeFileSync(join(root, batch, 'commitment'), sha256(tampered));
+  assert.throws(freeze, /mismatched/);
+  rmSync(file);
+  assert.throws(freeze, /missing/);
+  assert.equal(existsSync(file), false);
 });
 
 test('changing the pinned plan withholds new attempts before the first impression', t => {
