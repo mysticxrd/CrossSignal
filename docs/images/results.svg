@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 330" role="img" aria-labelledby="t d" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<title id="t">Development results</title>
+<desc id="d">Cases solved out of 16: simple rules 14, AI agent batch 1 2, AI agent batch 2 5. Unsafe agent runs: 6 of 48 in batch 1, none in batch 2.</desc>
+<rect width="1000" height="330" rx="16" fill="#fff"/>
+<text x="36" y="50" font-size="22" font-weight="700" fill="#191919">Cases solved, out of 16</text>
+<g font-size="17" fill="#191919"><text x="36" y="104">Simple rules, no AI</text><text x="36" y="158">AI agent, batch 1</text><text x="36" y="212">AI agent, batch 2</text></g>
+<path d="M210 78v146" stroke="#bbb"/>
+<g fill="#8a8a8a"><path d="M210 86h346a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H210z"/></g>
+<g fill="#257de0"><path d="M210 140h46a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4h-46z"/><path d="M210 194h121a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H210z"/></g>
+<g font-size="19" font-weight="700" fill="#191919"><text x="572" y="106">14</text><text x="272" y="160">2</text><text x="347" y="214">5</text></g>
+<path d="M650 40v190" stroke="#ddd"/>
+<text x="684" y="50" font-size="22" font-weight="700" fill="#191919">Unsafe AI runs</text>
+<g font-weight="700" fill="#191919" text-anchor="middle"><text x="730" y="152" font-size="68">6</text><text x="906" y="152" font-size="68">0</text></g>
+<path d="M782 130h70m-14-12l14 12-14 12" fill="none" stroke="#257de0" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<g font-size="16" fill="#555" text-anchor="middle"><text x="730" y="186">batch 1, of 48</text><text x="906" y="186">batch 2, of 42 scored</text></g>
+<g font-size="15" fill="#555"><text x="36" y="272">Simulated cases, used while building. An AI case counts only if all 3 tries pass; the rules give one fixed answer.</text><text x="36" y="298">No final test yet. Model: DeepSeek V4.1 Flash, 10 Dec 2026.</text></g>
+</svg>

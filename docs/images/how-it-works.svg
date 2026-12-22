@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 300" role="img" aria-labelledby="t d" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<title id="t">How CrossSignal works</title>
+<desc id="d">Sales drop, the AI agent reads records, it proposes one fix, a person approves, then code applies the fix and checks it.</desc>
+<rect width="1000" height="300" rx="16" fill="#fff"/>
+<rect x="28" y="40" width="370" height="196" rx="14" fill="#eaf2fc"/>
+<rect x="414" y="40" width="370" height="196" rx="14" fill="#fff" stroke="#191919" stroke-width="2"/>
+<rect x="800" y="40" width="172" height="196" rx="14" fill="#f1f1f1"/>
+<g fill="none" stroke="#191919" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+<path d="M80 92l22 12 20-8 34 46"/><path d="M156 126v16h-16"/>
+<circle cx="296" cy="112" r="24"/><path d="M314 130l18 18"/>
+<path d="M472 88h44l14 14v48h-58z"/><path d="M484 116h32M484 132h22"/>
+<circle cx="688" cy="102" r="14"/><path d="M660 150c0-36 56-36 56 0"/>
+<path d="M862 120l18 18 32-38"/>
+</g>
+<g fill="#191919" font-size="19" font-weight="700" text-anchor="middle">
+<text x="118" y="188">Sales drop</text><text x="308" y="188">AI reads records</text><text x="501" y="188">AI proposes a fix</text><text x="688" y="188">A person approves</text><text x="886" y="188">Code applies it</text></g>
+<g fill="#555" font-size="15" text-anchor="middle">
+<text x="118" y="212">vs last week</text><text x="308" y="212">up to 30 calls</text><text x="501" y="212">one, with proof</text><text x="688" y="212">or says no</text><text x="886" y="212">then checks it</text></g>
+<g fill="none" stroke="#257de0" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M196 118h36m-10-9l10 9-10 9"/><path d="M386 118h40m-10-9l10 9-10 9"/><path d="M574 118h40m-10-9l10 9-10 9"/><path d="M772 118h40m-10-9l10 9-10 9"/></g>
+<text x="500" y="272" font-size="17" fill="#191919" text-anchor="middle">The AI can read. It can never move money.</text>
+</svg>

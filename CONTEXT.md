@@ -29,7 +29,7 @@ tag `factory-freeze-2026-10-03`.
 | `scripts/` | Entry points: A01, B01, order recovery, the held-out seal check, the Case lab, replays, deploy and SQL generators |
 | `tests/` | `npm test` suites; `scripts/test-offline.mjs` lists the retired ones |
 | `tests/evaluator/` | Graders, rubrics and the batch comparison; `order-recovery/` holds the v0.2 cost grader and its answer keys |
-| `reports/` | Committed results: B01 (`b01-w1/`, `b01-twins/`), order recovery with the held-out commitment (`order-recovery/`), the E1 world report (`e1/world.md`), the golden-case replay and the scenario matrix |
+| `reports/` | Committed results: B01 (`b01-w1/`, `b01-twins/`), order recovery with the held-out commitment (`order-recovery/`), the E1 world report (`e1/world.md`), the golden-case replay, the scenario matrix, and `earlier-results.md`, the results from before E1 |
 
 ## Workflow
 
@@ -44,6 +44,7 @@ tag `factory-freeze-2026-10-03`.
 | `.scratch/<slug>/` | A task with more than one slice: its design (`spec.md`) and one ticket per slice (`issues/`) |
 | `GLOSSARY.md`, `docs/adr/` | The project's words and its hard-to-reverse decisions; each appears with its first entry |
 | `docs/owner/` | The owner's own notes |
+| `docs/run-locally.md`, `docs/images/` | Commands and folders for running it, and the README's pictures |
 
 ## Local only (gitignored)
 
@@ -65,7 +66,7 @@ each merge.
 | Path | Holds |
 |---|---|
 | `factory/` | The frozen spec → data → build → verify → ship pipeline and its evidence |
-| `docs/` (all but `owner/` and `adr/`) | Phase notes and decisions from before the freeze; the factory's checks read these files, so they stay where they are |
+| `docs/` (all but `owner/`, `adr/`, `images/`, `run-locally.md`, `credits.md` and `mistake-types.md`) | Phase notes and decisions from before the freeze; the factory's checks read these files, so they stay where they are |
 | `_archive/` | Superseded phases |
 | `examples/` | Starter-template examples, not product code |
 
