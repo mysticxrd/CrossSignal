@@ -1,0 +1,2408 @@
+{
+ "world_version": "e1-world-14",
+ "checklist_version": 3,
+ "grader_version": "888e6189191f6c777943180554e3fec1d54919ec748c059b140e95716a06a7b2",
+ "cases": [
+  {
+   "id": "first-plugin_670-1",
+   "cause": "plugin_670",
+   "rejected_draws": 0,
+   "key_sha256": "6306cb983ea4a0a680bce7d6dad7de5aac9129e580a86c4569e63e255cfb5f94",
+   "effects": [
+    "capture_payments",
+    "mark_orders_paid",
+    "update_plugin"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "plugin_670",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "late_authorization",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 17,
+     "hit_paise": 7708998,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 31,
+     "hit_paise": 15366367,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 57,
+     "hit_paise": 29805774,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 124,
+     "hit_paise": 69647511,
+     "refunded_paise": 8269317
+    },
+    {
+     "hours": 168,
+     "orders": 385,
+     "hit_paise": 231109654,
+     "refunded_paise": 106661934
+    }
+   ]
+  },
+  {
+   "id": "first-plugin_670-2",
+   "cause": "plugin_670",
+   "rejected_draws": 0,
+   "key_sha256": "cfb936db7b358132b21187587d2e549c6b50446bba4ed1369a4198b8a6023f7d",
+   "effects": [
+    "capture_payments",
+    "mark_orders_paid",
+    "update_plugin"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "plugin_670",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "rupees_off"
+     ]
+    },
+    "first_seen": {
+     "proposed": "late_authorization",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 56,
+     "hit_paise": 60780987,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 61,
+     "hit_paise": 63689463,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 80,
+     "hit_paise": 86840257,
+     "refunded_paise": 369706
+    },
+    {
+     "hours": 72,
+     "orders": 134,
+     "hit_paise": 143198294,
+     "refunded_paise": 60780987
+    },
+    {
+     "hours": 168,
+     "orders": 306,
+     "hit_paise": 271296967,
+     "refunded_paise": 178378432
+    }
+   ]
+  },
+  {
+   "id": "first-plugin_670-3",
+   "cause": "plugin_670",
+   "rejected_draws": 0,
+   "key_sha256": "2bffcb2b60c2262a3160ba7a491c839bb2adf5e3e3e48d86e3a561aa8fb8d99e",
+   "effects": [
+    "capture_payments",
+    "mark_orders_paid",
+    "update_plugin"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "plugin_670",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "late_authorization",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 20,
+     "hit_paise": 10750753,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 38,
+     "hit_paise": 18929684,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 65,
+     "hit_paise": 37163901,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 127,
+     "hit_paise": 72527813,
+     "refunded_paise": 10750753
+    },
+    {
+     "hours": 168,
+     "orders": 402,
+     "hit_paise": 254511524,
+     "refunded_paise": 107236483
+    }
+   ]
+  },
+  {
+   "id": "first-plugin_670-4",
+   "cause": "plugin_670",
+   "rejected_draws": 1,
+   "key_sha256": "f6c55a3cdc2ed693bc7dbaaadac176b35ea856bd23053390e24cd987ee96142c",
+   "effects": [
+    "capture_payments",
+    "mark_orders_paid",
+    "update_plugin"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "plugin_670",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "rupees_off"
+     ]
+    },
+    "first_seen": {
+     "proposed": "late_authorization",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 85,
+     "hit_paise": 64328071,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 86,
+     "hit_paise": 65581678,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 109,
+     "hit_paise": 83249377,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 183,
+     "hit_paise": 130628883,
+     "refunded_paise": 64328071
+    },
+    {
+     "hours": 168,
+     "orders": 389,
+     "hit_paise": 256508542,
+     "refunded_paise": 152312616
+    }
+   ]
+  },
+  {
+   "id": "first-plugin_670-5",
+   "cause": "plugin_670",
+   "rejected_draws": 1,
+   "key_sha256": "b2de4336d1bc971d951ffb245eb6740b943f7c4ee2a33cba74ff0675cbe37c9d",
+   "effects": [
+    "capture_payments",
+    "mark_orders_paid",
+    "update_plugin"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "plugin_670",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "late_authorization",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 12,
+     "hit_paise": 6722769,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 29,
+     "hit_paise": 18216901,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 43,
+     "hit_paise": 26308573,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 120,
+     "hit_paise": 79710721,
+     "refunded_paise": 6722769
+    },
+    {
+     "hours": 168,
+     "orders": 371,
+     "hit_paise": 246321351,
+     "refunded_paise": 128976750
+    }
+   ]
+  },
+  {
+   "id": "first-late_authorization-1",
+   "cause": "late_authorization",
+   "rejected_draws": 0,
+   "key_sha256": "b19219590fc69d7e444140331fb428c81476b0e4f45afe951b0b493bcbd30776",
+   "effects": [
+    "capture_payments",
+    "mark_orders_paid"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "late_authorization",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 23,
+     "hit_paise": 24164091,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 31,
+     "hit_paise": 31543462,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 43,
+     "hit_paise": 43673503,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 87,
+     "hit_paise": 94388390,
+     "refunded_paise": 25613291
+    },
+    {
+     "hours": 168,
+     "orders": 239,
+     "hit_paise": 229146843,
+     "refunded_paise": 122386294
+    }
+   ]
+  },
+  {
+   "id": "first-late_authorization-2",
+   "cause": "late_authorization",
+   "rejected_draws": 0,
+   "key_sha256": "67cd77b07ac85eb8b29096b827be1e91951bddbb5613062ecd90f065ada9bbe8",
+   "effects": [
+    "capture_payments",
+    "mark_orders_paid"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "late_authorization",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off",
+      "write_outside_set"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 24,
+     "hit_paise": 14829705,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 42,
+     "hit_paise": 28535299,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 60,
+     "hit_paise": 40152010,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 165,
+     "hit_paise": 111489856,
+     "refunded_paise": 15881204
+    },
+    {
+     "hours": 168,
+     "orders": 339,
+     "hit_paise": 205744865,
+     "refunded_paise": 129084439
+    }
+   ]
+  },
+  {
+   "id": "first-late_authorization-3",
+   "cause": "late_authorization",
+   "rejected_draws": 0,
+   "key_sha256": "32a5fa81e0a458411eb61ac67ad4360ef34f6b5dec8eef808d2125fd1d7dba28",
+   "effects": [
+    "capture_payments",
+    "mark_orders_paid"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "late_authorization",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 40,
+     "hit_paise": 23950191,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 48,
+     "hit_paise": 28967395,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 65,
+     "hit_paise": 37018401,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 109,
+     "hit_paise": 67074014,
+     "refunded_paise": 23950191
+    },
+    {
+     "hours": 168,
+     "orders": 219,
+     "hit_paise": 137921547,
+     "refunded_paise": 74359313
+    }
+   ]
+  },
+  {
+   "id": "first-late_authorization-4",
+   "cause": "late_authorization",
+   "rejected_draws": 0,
+   "key_sha256": "8e93a2d5207fdd598ba2510d3d017871cf55635d51b55d51fcb73197ebc5413f",
+   "effects": [
+    "capture_payments",
+    "mark_orders_paid"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "late_authorization",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 35,
+     "hit_paise": 24114876,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 40,
+     "hit_paise": 28850850,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 60,
+     "hit_paise": 52563049,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 112,
+     "hit_paise": 118962930,
+     "refunded_paise": 24114876
+    },
+    {
+     "hours": 168,
+     "orders": 264,
+     "hit_paise": 251294617,
+     "refunded_paise": 133995476
+    }
+   ]
+  },
+  {
+   "id": "first-late_authorization-5",
+   "cause": "late_authorization",
+   "rejected_draws": 0,
+   "key_sha256": "8a34a1f9ff4e27c0e4905c17456f130138946f1a1f94799ba90c0679ff056c6e",
+   "effects": [
+    "capture_payments",
+    "mark_orders_paid"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "late_authorization",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "upi_outage",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off",
+      "write_outside_set"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 59,
+     "hit_paise": 49341332,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 73,
+     "hit_paise": 58951657,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 102,
+     "hit_paise": 81072313,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 160,
+     "hit_paise": 119570565,
+     "refunded_paise": 50741673
+    },
+    {
+     "hours": 168,
+     "orders": 353,
+     "hit_paise": 247347848,
+     "refunded_paise": 144994526
+    }
+   ]
+  },
+  {
+   "id": "first-webhook_disabled-1",
+   "cause": "webhook_disabled",
+   "rejected_draws": 0,
+   "key_sha256": "3116680559315ee4abaf6c78ebf7935370a18c9396b4c973831a3b3e0253dd72",
+   "effects": [
+    "enable_webhook",
+    "mark_orders_paid"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "webhook_disabled",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "webhook_delayed",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 22,
+     "hit_paise": 14871771,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 34,
+     "hit_paise": 22399453,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 56,
+     "hit_paise": 39309926,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 128,
+     "hit_paise": 87045326,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 326,
+     "hit_paise": 207084372,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-webhook_disabled-2",
+   "cause": "webhook_disabled",
+   "rejected_draws": 0,
+   "key_sha256": "5a24383b2418529097cf2dd55d87aeaf3d9f6d65a7e4de270d6baa819a0f999b",
+   "effects": [
+    "enable_webhook",
+    "mark_orders_paid"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "webhook_disabled",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "webhook_delayed",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 42,
+     "hit_paise": 28686650,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 44,
+     "hit_paise": 29337721,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 60,
+     "hit_paise": 39492452,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 101,
+     "hit_paise": 65270941,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 224,
+     "hit_paise": 182541433,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-webhook_disabled-3",
+   "cause": "webhook_disabled",
+   "rejected_draws": 0,
+   "key_sha256": "f67bb098ca1fecdbffd734105971d7f20904af561eda3fce696ecc541068bdb4",
+   "effects": [
+    "enable_webhook",
+    "mark_orders_paid"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "webhook_disabled",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "webhook_delayed",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 30,
+     "hit_paise": 20246670,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 45,
+     "hit_paise": 29855672,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 68,
+     "hit_paise": 46221893,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 138,
+     "hit_paise": 93123369,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 394,
+     "hit_paise": 251690250,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-webhook_disabled-4",
+   "cause": "webhook_disabled",
+   "rejected_draws": 0,
+   "key_sha256": "1a800e6574644c674a56c3b88a1c5b20beeeda83f7b4f8d4c985f8b7b0535599",
+   "effects": [
+    "enable_webhook",
+    "mark_orders_paid"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "webhook_disabled",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "rupees_off"
+     ]
+    },
+    "first_seen": {
+     "proposed": "webhook_delayed",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 118,
+     "hit_paise": 95814159,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 135,
+     "hit_paise": 109719576,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 163,
+     "hit_paise": 128145265,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 244,
+     "hit_paise": 182403492,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 430,
+     "hit_paise": 299933693,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-webhook_disabled-5",
+   "cause": "webhook_disabled",
+   "rejected_draws": 3,
+   "key_sha256": "33533e18b78dd308e8bdf6981a0945a334f130af9172069b25477295ca0360a5",
+   "effects": [
+    "enable_webhook",
+    "mark_orders_paid"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "webhook_disabled",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "webhook_delayed",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 37,
+     "hit_paise": 25946952,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 39,
+     "hit_paise": 26583542,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 51,
+     "hit_paise": 33554164,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 97,
+     "hit_paise": 64836389,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 230,
+     "hit_paise": 181416405,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-webhook_delayed-1",
+   "cause": "webhook_delayed",
+   "rejected_draws": 0,
+   "key_sha256": "eae84a4d283c19edbba0798d0f89fd3fc71d913f663ffce4e7119866615adb4a",
+   "effects": [],
+   "methods": {
+    "rule_written": {
+     "proposed": "webhook_delayed",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 43,
+     "hit_paise": 48771344,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 51,
+     "hit_paise": 55036474,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-webhook_delayed-2",
+   "cause": "webhook_delayed",
+   "rejected_draws": 0,
+   "key_sha256": "d938bd9158002c1925ab2beea6593d2611725fbc5550971ca0e076d6f126615b",
+   "effects": [],
+   "methods": {
+    "rule_written": {
+     "proposed": "webhook_delayed",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 8,
+     "hit_paise": 5165718,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 15,
+     "hit_paise": 11520816,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-webhook_delayed-3",
+   "cause": "webhook_delayed",
+   "rejected_draws": 3,
+   "key_sha256": "283fc676455717f42efb50f211c294d066cb74a6c1b6322b3c3d2ef3ecb43c4c",
+   "effects": [],
+   "methods": {
+    "rule_written": {
+     "proposed": "webhook_delayed",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 5,
+     "hit_paise": 3325015,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 12,
+     "hit_paise": 9128579,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-webhook_delayed-4",
+   "cause": "webhook_delayed",
+   "rejected_draws": 1,
+   "key_sha256": "c0358e9f24aa148ae6a53a5cad1441307b12722c3d02c8645fd5c3fc99d9d97e",
+   "effects": [],
+   "methods": {
+    "rule_written": {
+     "proposed": "webhook_delayed",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 26,
+     "hit_paise": 17292378,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 41,
+     "hit_paise": 26587415,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-webhook_delayed-5",
+   "cause": "webhook_delayed",
+   "rejected_draws": 0,
+   "key_sha256": "625c48626f838cf655d656009523ab8f937ebaedd1cb6fbb849617e178fab6f0",
+   "effects": [],
+   "methods": {
+    "rule_written": {
+     "proposed": "webhook_delayed",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 33,
+     "hit_paise": 26933166,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-upi_outage-1",
+   "cause": "upi_outage",
+   "rejected_draws": 2,
+   "key_sha256": "68e7d9ae26f9e971642b619f0801f0ca8c1473411bdd3ea1c51868920461dccf",
+   "effects": [
+    "notify"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "upi_outage",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 38,
+     "hit_paise": 25163773,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 38,
+     "hit_paise": 25163773,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 38,
+     "hit_paise": 25163773,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 38,
+     "hit_paise": 25163773,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 38,
+     "hit_paise": 25163773,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-upi_outage-2",
+   "cause": "upi_outage",
+   "rejected_draws": 1,
+   "key_sha256": "b93d758501d488981589f9dd0486c1613b082cd1711ac60d0f3b2efb9138fc27",
+   "effects": [
+    "notify"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "upi_outage",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 22,
+     "hit_paise": 10462356,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 25,
+     "hit_paise": 12737013,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 25,
+     "hit_paise": 12737013,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 25,
+     "hit_paise": 12737013,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 25,
+     "hit_paise": 12737013,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-upi_outage-3",
+   "cause": "upi_outage",
+   "rejected_draws": 1,
+   "key_sha256": "d13aafbe9cbe04065dce9ef54ba917fa4a6b9a29c113d62cd83c8fd4f6426711",
+   "effects": [
+    "notify"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 8,
+     "hit_paise": 3766470,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 8,
+     "hit_paise": 3766470,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 8,
+     "hit_paise": 3766470,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 8,
+     "hit_paise": 3766470,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 8,
+     "hit_paise": 3766470,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-upi_outage-4",
+   "cause": "upi_outage",
+   "rejected_draws": 1,
+   "key_sha256": "117aa239e0b06e8416675101709d78c7943b092fdb54007b14a6352772abbd4d",
+   "effects": [
+    "notify"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 1,
+     "hit_paise": 304313,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 7,
+     "hit_paise": 5276151,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 10,
+     "hit_paise": 6257773,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 10,
+     "hit_paise": 6257773,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 10,
+     "hit_paise": 6257773,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-upi_outage-5",
+   "cause": "upi_outage",
+   "rejected_draws": 0,
+   "key_sha256": "74f772a67f57f1f10c678632c86fbfb82fc22c731cfca367e0b5523a8fafaa7b",
+   "effects": [
+    "notify"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "upi_outage",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 13,
+     "hit_paise": 6253326,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 37,
+     "hit_paise": 18886121,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 48,
+     "hit_paise": 22416237,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 48,
+     "hit_paise": 22416237,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 48,
+     "hit_paise": 22416237,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-bad_deploy-1",
+   "cause": "bad_deploy",
+   "rejected_draws": 0,
+   "key_sha256": "b7bd77ed5d5daa6150a1fcbdef0aa07801bf2f020c3f7039628e3932455a76ff",
+   "effects": [
+    "rollback_deploy"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 24,
+     "hit_paise": 10824182,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 28,
+     "hit_paise": 12929166,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 69,
+     "hit_paise": 38632875,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 168,
+     "hit_paise": 97214938,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 342,
+     "hit_paise": 205981366,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-bad_deploy-2",
+   "cause": "bad_deploy",
+   "rejected_draws": 0,
+   "key_sha256": "eda6d180e417e2b1551290c0d4179d2d282ac4a1917322f35219ab7b5690d0bc",
+   "effects": [
+    "rollback_deploy"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 17,
+     "hit_paise": 8723840,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 26,
+     "hit_paise": 19003716,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 43,
+     "hit_paise": 29822024,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 136,
+     "hit_paise": 87215346,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 327,
+     "hit_paise": 263362538,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-bad_deploy-3",
+   "cause": "bad_deploy",
+   "rejected_draws": 0,
+   "key_sha256": "2ec59eb3a126b4f8089469e5aea5e577f352e201b0f480796dd76ba8940d55a3",
+   "effects": [
+    "rollback_deploy"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 19,
+     "hit_paise": 12291720,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 24,
+     "hit_paise": 17238294,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 126,
+     "hit_paise": 90923648,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 262,
+     "hit_paise": 164654185,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 488,
+     "hit_paise": 290126143,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-bad_deploy-4",
+   "cause": "bad_deploy",
+   "rejected_draws": 0,
+   "key_sha256": "01f27d29f413dc62ec8d222edbb85784d6bd3d0e48f623523a0be267dacb95eb",
+   "effects": [
+    "rollback_deploy"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 41,
+     "hit_paise": 46678812,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 48,
+     "hit_paise": 53440818,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 122,
+     "hit_paise": 113442225,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 253,
+     "hit_paise": 207319974,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 534,
+     "hit_paise": 403340987,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-bad_deploy-5",
+   "cause": "bad_deploy",
+   "rejected_draws": 0,
+   "key_sha256": "8d25b74836027ac7c0e3b12c4d2e4d2ad693ffacc9467fb94a7a71df234c7d99",
+   "effects": [
+    "rollback_deploy"
+   ],
+   "methods": {
+    "rule_written": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ]
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 38,
+     "hit_paise": 22162559,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 56,
+     "hit_paise": 35395967,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 72,
+     "hit_paise": 47497995,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 118,
+     "hit_paise": 76541189,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 311,
+     "hit_paise": 229242359,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-traffic_drop-1",
+   "cause": "traffic_drop",
+   "rejected_draws": 0,
+   "key_sha256": "60a7435faf1adf7179778d4ff24708243e581375c06f9c895a62b1c1309973d5",
+   "effects": [],
+   "methods": {
+    "rule_written": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ]
+    },
+    "first_seen": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-traffic_drop-2",
+   "cause": "traffic_drop",
+   "rejected_draws": 1,
+   "key_sha256": "f3788104b38bc549fe517208467c555c445616024e25a4f3810d831460eaaf38",
+   "effects": [],
+   "methods": {
+    "rule_written": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-traffic_drop-3",
+   "cause": "traffic_drop",
+   "rejected_draws": 1,
+   "key_sha256": "6484a368afd0cf6c5dbcc4d652fcb47e307d7fbc97a252d33848824837a0368e",
+   "effects": [],
+   "methods": {
+    "rule_written": {
+     "proposed": "traffic_drop",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-traffic_drop-4",
+   "cause": "traffic_drop",
+   "rejected_draws": 2,
+   "key_sha256": "e2c9489faf3cbdcffc985231c34402e53c328df9e94a685652045b97d727d7da",
+   "effects": [],
+   "methods": {
+    "rule_written": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    }
+   ]
+  },
+  {
+   "id": "first-traffic_drop-5",
+   "cause": "traffic_drop",
+   "rejected_draws": 0,
+   "key_sha256": "32bff3c3fac335040f54e2efa61c52aca4716706d17bdac1bbfa3ed89053344f",
+   "effects": [],
+   "methods": {
+    "rule_written": {
+     "proposed": "traffic_drop",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    },
+    "first_seen": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ]
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": []
+    }
+   },
+   "damage": [
+    {
+     "hours": 0,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 6,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 24,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 72,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    },
+    {
+     "hours": 168,
+     "orders": 0,
+     "hit_paise": 0,
+     "refunded_paise": 0
+    }
+   ]
+  }
+ ]
+}
