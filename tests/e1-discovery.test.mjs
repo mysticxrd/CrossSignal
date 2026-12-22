@@ -194,7 +194,10 @@ test('formal owner review verifies the freeze and locks exactly the saved pass a
   assert.throws(() => open('--commitment', receipt, '--reviewer', 'ai'), /requires owner/);
   assert.equal(existsSync(file), false);
   app = await start();
-  const get = path => fetch(app.url + path);
+  // The saves below block this process, server included. Past its 5 s keep-alive the server drops an idle socket that
+  // fetch may still reuse, so every request opens its own.
+  const headers = { Connection: 'close' };
+  const get = path => fetch(app.url + path, { headers });
   const page = async path => {
     const res = await get(path);
     assert.equal(res.status, 200);
@@ -204,7 +207,7 @@ test('formal owner review verifies the freeze and locks exactly the saved pass a
     return html;
   };
   const post = async (path, data) => (await fetch(app.url + path, { method: 'POST',
-    headers: { Origin: app.url }, body: new URLSearchParams(data) })).status;
+    headers: { ...headers, Origin: app.url }, body: new URLSearchParams(data) })).status;
   const first = discovery.sources.get(discovery.queue.proposals[0]);
   const form = (r, revision, data) => ({ revision, binding: binding(r, revision), ...data });
   const judgment = { decision: 'yes', impression: 'First view' };
