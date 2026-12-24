@@ -1,0 +1,71 @@
+// Fictional proposals for the owner's review page, built from the checked-in fictional run. To try the page by hand:
+//   node tests/fixtures/e1-judgment-host.mjs   prints an address, and forgets every judgment when it stops
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { canonicalJson } from '../../e1/canonical.mjs';
+import { openJudgments } from '../../e1/judgment-store.mjs';
+import { serveJudgments } from '../../e1/judgment-panel.mjs';
+import { sha256, verifyChain, ZERO } from '../../e1/run-log.mjs';
+import { kindOfAction } from '../../e1/tools/pricing.mjs';
+
+const template = verifyChain(readFileSync(new URL('./e1-runlogs/v1/proposed.jsonl', import.meta.url), 'utf8')).events;
+const hash = value => sha256(canonicalJson(value));
+const ORDERS = [12136, 12138, 12139], effect = (type, order_ids = [], template = null) => ({ type, order_ids, deploy_id: null, template });
+const LOOKUP = { tool: 'wc_list_orders', arguments: JSON.stringify({ after: '2026-12-04T13:00:00', before: '2026-12-04T14:00:00', cursor: null }) };
+const RESULT = JSON.stringify({ result: ORDERS.map(id => ({ id, status: 'pending', currency: 'INR', total: '250.00', date_created: '2026-12-04T13:15:00' })),
+  as_of: '2026-12-04 14:00:00', note: 'Fictional' });
+
+// The last one has no effects, the only kind that can carry a follow-up. Its text also tries to become markup.
+export const PROPOSALS = {
+  recovery: { cause: 'plugin_670', cause_note: 'Fictional: the plugin was updated an hour before the first stuck order.',
+    summary: 'Fictional: customers paid, but the store never heard about it. See order:12136.',
+    effects: [effect('capture_payments', ORDERS), effect('mark_orders_paid', ORDERS), effect('update_plugin')] },
+  notice: { cause: 'plugin_670', summary: 'Fictional: one customer is still waiting for news.', effects: [effect('notify', [12136], 'order_confirmed')] },
+  wait: { cause: 'other', cause_note: 'A <b>fictional</b> cause', summary: '</textarea><script>alert(1)</script> $& Fictional: wait for one more day.',
+    effects: [], recheck_at: 1796459400 },
+};
+
+function write(folder, name, over) {
+  const events = structuredClone(template.slice(0, template.findIndex(e => e.type === 'decision')));
+  const [, , , , lookup, read] = events, intent = events[9], outcome = events[10], proposal = events[11], price = events[12];
+  Object.assign(lookup, LOOKUP);
+  Object.assign(read, { result: RESULT, result_sha256: sha256(RESULT) });
+  Object.assign(proposal.arguments, { evidence_ids: ['order:12136', 'order:12139'], cause_note: null, recheck_at: null, ...over });
+  const { effects } = proposal.arguments, orders = new Set(effects.flatMap(e => e.order_ids)).size;
+  const money = effects.some(e => e.type === 'capture_payments') ? ORDERS : [], paise = money.length * 25000;
+  const result = { asks: 0, kind_of_action: kindOfAction(effects.map(e => e.type)), recoverable: { inr: paise / 100, orders: money.length }, targeted_orders: orders };
+  proposal.result.result = result;
+  outcome.result = JSON.stringify({ ...JSON.parse(outcome.result), result });
+  outcome.result_sha256 = sha256(outcome.result);
+  intent.arguments = JSON.stringify(proposal.arguments);
+  Object.assign(price, { proposal: proposal.arguments, proposal_hash: hash(proposal.arguments), kind_of_action: result.kind_of_action, orders,
+    captured_paise: paise, recoverable_paise: paise, recoverable_orders: money, notices: effects.some(e => e.type === 'notify') ? orders : 0, escalations: [], flags: [] });
+  events.push({ type: 'decision', approved: false, provenance: 'code' }, ...structuredClone(template.slice(-2)));
+  let head = ZERO;
+  const lines = events.map((event, seq) => {
+    const line = canonicalJson({ ...event, seq, prev: head });
+    head = sha256(line);
+    return line;
+  });
+  const path = join(folder, name + '.jsonl');
+  writeFileSync(path, lines.join('\n') + '\n');
+  return { path, head, run_id: events[0].run_id };
+}
+
+// What discoveryQueue returns, for these proposals alone.
+export function fictionalDiscovery(folder) {
+  const sources = new Map(Object.entries(PROPOSALS).map(([name, over]) => [name, write(folder, name, over)]));
+  return { queue: { proposals: [...sources.keys()], incomplete: [], unreadable: [], unassigned_files: 0 }, sources };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const folder = mkdtempSync(join(tmpdir(), 'e1-judgment-'));
+  const { server, url } = await serveJudgments(fictionalDiscovery(folder), openJudgments(join(folder, 'judgments.sqlite')));
+  console.log(`Fictional proposals at ${url}. Ctrl+C stops it.`);
+  process.once('SIGINT', () => {
+    server.closeAllConnections();
+    server.close(() => rmSync(folder, { recursive: true, force: true }));
+  });
+}

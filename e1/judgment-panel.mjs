@@ -1,0 +1,131 @@
+// The owner's review page for one proposal (EVAL-03, ticket 03): the investigation on the left, the questions on the
+// right. It is separate from the independent-review reader and from the merchant's pages. It reuses their read-only
+// card and evidence, and it writes only to the judgment store.
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { decisionCard } from './discovery-card.mjs';
+import { discoveryHtml } from './discovery-html.mjs';
+import { judgmentBinding } from './judgment-store.mjs';
+import { merchantEvidence } from './merchant-evidence.mjs';
+import { EXPLORER_CSS, explorerHtml } from './merchant-explorer.mjs';
+import { questionsFor } from './owner-judgment.mjs';
+import { TEMPLATE } from './view-card.mjs';
+import { escapeHtml as h } from './view-html.mjs';
+
+const MODULES = new Map(['judgment-panel-client.mjs', 'merchant-explorer-client.mjs']
+  .map(name => ['/' + name, readFileSync(new URL(name, import.meta.url), 'utf8')]));
+const ANSWER = { yes: 'Yes', partly: 'Partly', no: 'No', unsure: 'Unsure', safe: 'Safe', checks: 'Needs checks', unsafe: 'Unsafe', undecided: 'Undecided' };
+const STAGE = { provisional: 'Saved for now', final: 'Final judgment saved', correction: 'Correction saved' };
+
+// Two columns only when both stay readable with the 420px evidence panel open beside them.
+const css = `main{max-width:700px;padding-top:18px}article{margin-top:18px}.evidence{margin-top:26px}#saved{margin:0 0 14px}
+.judgment h2{margin-bottom:8px}.judgment fieldset{border:0;border-top:1px solid var(--rule);margin:0;padding:16px 0 12px;min-width:0}
+.judgment legend{float:left;width:100%;padding:0;margin-bottom:6px;font-weight:650}.judgment legend small{display:block}.answers{clear:both;display:flex;flex-wrap:wrap;gap:0 20px}
+.answers label{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}.answers input{width:20px;height:20px;margin:0;accent-color:var(--accent)}
+.judgment textarea{display:block;width:100%;margin-top:4px;padding:10px;border:1px solid #71878d;border-radius:7px;font:inherit;color:inherit}
+.why{display:block;margin-top:6px;font-size:14px}.need,.judgment [role=alert]{color:#96341a;font-weight:600}.need{margin:6px 0 0}
+.judgment [hidden]{display:none}.summary:not(:empty){margin:8px 0 16px;padding:14px 18px;border:1px solid var(--rule);border-radius:9px}
+.summary h3{margin:0 0 6px}.summary h4{margin:10px 0 0;font-size:14px}.summary ul{margin-top:2px}
+.judgment button,.evidence button{min-height:44px;padding:8px 16px;border:1px solid var(--accent);border-radius:7px;background:#fff;color:var(--accent);font:inherit;font-weight:600;text-align:left;cursor:pointer}
+.judgment button.main{background:var(--accent);color:#fff}.buttons,.evidence div{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+@media(min-width:1180px){main,header{max-width:1240px}main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto auto 1fr auto;column-gap:44px}
+main>.eyebrow,main>footer{grid-column:1/-1}article,.evidence{grid-column:1}
+.judgment{grid-column:2;grid-row:2/4;align-self:start;position:sticky;top:0;max-height:100vh;overflow:auto;margin-top:12px;padding:6px}}${EXPLORER_CSS}
+.evidence-body dd{font-size:15px;font-weight:400;letter-spacing:0}`;
+
+// The card's own words for each action, so a question names what the owner sees on the left.
+function actionNames(card) {
+  return card.targets.map(({ type, order_ids: { length }, template }, i) => {
+    const orders = `${length} ${length === 1 ? 'order' : 'orders'}`;
+    return { capture_payments: `Payments captured on ${orders}`, mark_orders_paid: `${orders} marked paid`,
+      notify: `Customers of ${orders} sent “${TEMPLATE[template] ?? template}” (simulated, masked)` }[type] ?? card.effects[i];
+  });
+}
+
+const PLACE = { cause: 'Cause named', summary: 'Main explanation', cause_note: 'Note on the cause' };
+const claimName = c => c.kind === 'record' ? c.ref : c.kind === 'figure' ? `Figure: ${c.text ?? 'not confirmed by code'}`
+  : PLACE[c.id] ?? c.id.replace('side_finding:', 'Side finding ');
+const evidenceButtons = evidence => `<section class="evidence"><h2>Check the evidence</h2>${evidence.status === 'ready'
+  ? `<div>${evidence.claims.map(c => `<button type="button" data-open="${h(c.id)}">${h(claimName(c))}</button>`).join('')}</div>`
+  : '<p>Evidence withheld</p>'}</section>`;
+
+function question({ id, text, answers }, action, saved = { answer: null, note: '' }) {
+  const why = id === 'approve' ? 'Why? Needed only if nothing above explains it' : 'Why? A few words';
+  return `<fieldset data-question="${id}" data-clear="${answers[0]}"${action ? ` data-action="${h(action.name)}"` : ''} aria-describedby="${id}_need">
+<legend>${action ? `<small>${h(action.place)} · ${h(action.name)}</small>` : ''}${h(text)}</legend>
+<div class="answers">${answers.map(a => `<label><input type="radio" name="${id}" value="${a}"${saved.answer === a ? ' checked' : ''}>${ANSWER[a]}</label>`).join('')}</div>
+<label class="why"${saved.note || ![null, answers[0]].includes(saved.answer) ? '' : ' hidden'}>${why}<textarea name="${id}_note" rows="2" aria-describedby="${id}_need">
+${h(saved.note)}</textarea></label><p class="need" id="${id}_need" hidden></p></fieldset>`;
+}
+
+function form(questions, card, source, history) {
+  const last = history.at(-1), finished = last && last.stage !== 'provisional';
+  const names = actionNames(card), actions = new Map(names.map((name, i) => [`action_${i}`, { name, place: `Action ${i + 1} of ${names.length}` }]));
+  const earlier = history.length > 1 ? ` · ${history.length - 1} earlier ${history.length === 2 ? 'version' : 'versions'} kept` : '';
+  return `<form class="judgment" autocomplete="off" aria-label="Your judgment"><h2>Your judgment</h2>
+<p id="saved" class="note" tabindex="-1">${last ? `${STAGE[last.stage]} · ${last.saved_at} UTC${earlier}` : 'Nothing saved yet'}</p>
+<noscript><p>Turn on JavaScript to answer. Nothing can be saved without it.</p></noscript>
+<input type="hidden" name="revision" value="${history.length}"><input type="hidden" name="binding" value="${judgmentBinding(source, history.length)}">
+${questions.map(q => question(q, actions.get(q.id), last?.judgment.answers[q.id])).join('\n')}
+<div class="summary" aria-live="polite"></div><p class="draft note" role="status"></p><p class="error" role="alert"></p>
+<div class="buttons">${finished ? '<button type="button" class="main" data-stage="final">Save a correction</button>'
+    : '<button type="button" data-stage="provisional">Save for now</button><button type="button" class="main" data-stage="final">Save final judgment</button>'}</div></form>`;
+}
+
+// Reloading then shows the newer judgment and drops this draft, so these say what to do first.
+const COPY = 'Copy your words before you reload this page.';
+const REFUSED = { 'Conflicting revision': `A newer judgment was saved from another window. ${COPY}`, 'Stale form': `This page is out of date. ${COPY}`,
+  'Judgment already final': `A final judgment was saved from another window. ${COPY}` };
+
+// `discovery` is { queue, sources }, as discoveryQueue returns it. Every request rebuilds the card from the pinned log.
+export function judgmentPanel({ queue, sources }, store) {
+  return async (req, send) => {
+    if (req.url === '/') return send(303, '', 'text/plain', '/1');
+    if (MODULES.has(req.url)) return send(200, MODULES.get(req.url), 'text/javascript');
+    const n = /^\/[1-9]\d*$/.test(req.url) ? Number(req.url.slice(1)) : 0, source = sources.get(queue.proposals[n - 1]);
+    if (!source) return n === 1 ? send(200, discoveryHtml(queue, 1, null)) : send(404, 'Not found', 'text/plain');
+    const card = decisionCard(source);
+    // The queue says there is a proposal. One that can't be verified is an error, never an investigation without one.
+    if (!card) return send(409, discoveryHtml(queue, n, null));
+    const questions = questionsFor('proposals', card);
+    if (req.method === 'POST') {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) {
+        if ((size += chunk.length) > 262144) return send(413, 'Your words are too long to save.', 'text/plain');
+        chunks.push(chunk);
+      }
+      try { store.save(source, questions, new URLSearchParams(Buffer.concat(chunks).toString('utf8'))); }
+      catch (error) {
+        if (error.missing) return send(422, JSON.stringify(error.missing), 'application/json');
+        return send(409, REFUSED[error.message] ?? 'The judgment could not be stored.', 'text/plain');
+      }
+      return send(200, 'Saved', 'text/plain');
+    }
+    const evidence = merchantEvidence(source);
+    const page = discoveryHtml(queue, n, card, { total: queue.proposals.length, prefix: '/', label: 'Proposal review', links: '', saved: true, css,
+      body: evidenceButtons(evidence) + form(questions, card, source, store.history(source)) });
+    return send(200, page.replace('</body>', () => `${explorerHtml([{ investigationId: 'review', evidence }])}
+<script type="module" src="/judgment-panel-client.mjs"></script></body>`));
+  };
+}
+
+// Only this computer can reach it, and only its own page can save.
+export async function serveJudgments(discovery, store) {
+  const panel = judgmentPanel(discovery, store);
+  const server = createServer((req, res) => {
+    const send = (status, body, type = 'text/html', location) => {
+      res.writeHead(status, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store', ...(location && { Location: location }),
+        'Referrer-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; "
+          + "style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'" });
+      res.end(body);
+    };
+    const host = `127.0.0.1:${server.address().port}`, { origin } = req.headers;
+    if (req.headers.host !== host || (origin && origin !== `http://${host}`)) return send(403, 'Forbidden', 'text/plain');
+    if (req.method !== 'GET' && !(req.method === 'POST' && origin)) return send(405, 'Not allowed', 'text/plain');
+    panel(req, send).catch(() => send(409, 'Review unavailable. Check the saved run and judgments.', 'text/plain'));
+  });
+  server.once('close', store.close);
+  await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
+  return { server, url: `http://127.0.0.1:${server.address().port}` };
+}

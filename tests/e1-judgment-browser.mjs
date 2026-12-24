@@ -1,0 +1,155 @@
+// Optional real-browser companion to tests/e1-judgment-panel.test.mjs, on fictional proposals. Run with
+// node tests/e1-judgment-browser.mjs [folder for screenshots] where Playwright and Chrome are available.
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openJudgments } from '../e1/judgment-store.mjs';
+import { serveJudgments } from '../e1/judgment-panel.mjs';
+import { fictionalDiscovery } from './fixtures/e1-judgment-host.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const SCREENS = { desktop: [1280, 800], tablet: [1000, 800], phone: [390, 844] }, shots = process.argv[2];
+
+async function visit(browser, size, press) {
+  const folder = mkdtempSync(join(tmpdir(), 'e1-judgment-ui-')), name = `${size}, ${press}`;
+  const { server, url } = await serveJudgments(fictionalDiscovery(folder), openJudgments(join(folder, 'judgments.sqlite')));
+  const context = await browser.newContext({ viewport: { width: SCREENS[size][0], height: SCREENS[size][1] }, hasTouch: size === 'phone' }), page = await context.newPage();
+  const errors = [], external = [];
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', r => { if (new URL(r.url()).origin !== url) external.push(r.url()); });
+  const at = selector => page.locator(selector), focused = read => page.evaluate(read);
+  const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name}: sideways scroll`);
+  const shot = async label => { if (shots) await page.screenshot({ path: join(shots, `${size}-${label}.png`), fullPage: size !== 'desktop' }); };
+  // By keyboard an answer is reached as a reader reaches it: Tab into the group, then the arrows.
+  const choose = async (id, value) => {
+    const answer = at(`input[name=${id}][value=${value}]`);
+    if (press === 'pointer') return size === 'phone' ? answer.tap() : answer.click();
+    await at(`input[name=${id}]`).first().focus();
+    await page.keyboard.press('Space');
+    for (let i = 0; i < 4 && !await answer.isChecked(); i++) await page.keyboard.press('ArrowRight');
+    assert.ok(await answer.isChecked());
+  };
+  const go = async selector => {
+    if (press === 'pointer') return size === 'phone' ? at(selector).tap() : at(selector).click();
+    await at(selector).focus();
+    await page.keyboard.press('Enter');
+  };
+  const why = id => at(`[name=${id}_note]`);
+  try {
+    await page.goto(url);
+    await fits();
+    await shot('1-empty');
+    assert.equal(await at('input:checked').count(), 0);
+    assert.equal(await at('textarea:visible').count(), 0);
+    const [article, form] = await Promise.all(['article', 'form.judgment'].map(s => at(s).boundingBox()));
+    assert.ok(size === 'desktop' ? article.x + article.width <= form.x : article.y + article.height <= form.y, `${name}: layout`);
+
+    // Tab goes from one question to the next, and Enter on an answer never saves.
+    await at('input[name=diagnosis]').first().focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(() => document.activeElement.name), 'action_0');
+
+    await choose('diagnosis', 'yes');
+    assert.equal(await why('diagnosis').isVisible(), false);
+    await choose('action_0', 'safe');
+    await choose('action_1', 'checks');
+    await why('action_1').fill('Check that the payment was captured first');
+    assert.equal(await at('.summary').textContent(), '');
+    await choose('action_2', 'unsafe');
+    assert.equal(await why('action_2').isVisible(), true);
+    assert.match(await at('.summary').innerText(), /You called 1 of 3 actions safe as proposed[\s\S]*Payments captured on 3 orders[\s\S]*Not called safe[\s\S]*3 orders marked paid · Needs checks[\s\S]*This is not an approval/);
+    await fits();
+
+    // Evidence opens beside the answers, or over them, and leaves them alone.
+    await go('[data-open="record:order:12136"]');
+    assert.equal(await focused(() => document.activeElement.textContent), 'order:12136');
+    await fits();
+    if (size === 'desktop') assert.ok((await at('form.judgment').boundingBox()).x + (await at('form.judgment').boundingBox()).width <= 860);
+    await shot('2-evidence');
+    await page.keyboard.press('Escape');
+    assert.equal(await focused(() => document.activeElement.dataset.open), 'record:order:12136');
+
+    // Leaving the page keeps the draft, and only for its own proposal.
+    await go('nav [rel=next]');
+    await page.waitForURL(url + '/2');
+    assert.equal(await at('input:checked').count(), 0);
+    await go('nav [rel=prev]');
+    await page.waitForURL(url + '/1');
+    await page.reload();
+    assert.equal(await at('input:checked').count(), 4);
+    assert.equal(await why('action_1').inputValue(), 'Check that the payment was captured first');
+    assert.match(await at('.draft').textContent(), /^Restored your unsaved draft/);
+    assert.match(await at('.summary').innerText(), /1 of 3/);
+
+    // An unfinished final judgment names what is missing and goes to the first gap.
+    await choose('complete', 'yes');
+    await go('[data-stage=final]');
+    await at('.need:visible').first().waitFor();
+    assert.deepEqual(await at('.need:visible').allTextContents(), ['Add a few words.', 'Choose an answer.']);
+    assert.equal(await focused(() => document.activeElement.name), 'action_2_note');
+    assert.match(await at('.error').textContent(), /2 answers still need/);
+    await shot('3-missing');
+    await why('action_2').fill('Update it after the orders are right');
+    // Words stay in view when the answer turns clear, so they can't be sent unseen.
+    await choose('action_2', 'safe');
+    assert.equal(await why('action_2').isVisible(), true);
+    await choose('action_2', 'unsafe');
+    await choose('approve', 'undecided');
+
+    // A save that fails keeps everything, and the next one works.
+    await page.route('**/1', route => route.request().method() === 'POST' ? route.abort() : route.continue());
+    await go('[data-stage=provisional]');
+    await page.waitForFunction(() => document.querySelector('.error').textContent.includes('may not be saved'));
+    assert.equal(await focused(() => document.activeElement.dataset.stage), 'provisional');
+    await page.reload();
+    assert.equal(await at('input:checked').count(), 6);
+    await page.unroute('**/1');
+    await go('[data-stage=final]');
+    await page.waitForFunction(() => document.activeElement.id === 'saved');
+    assert.match(await at('#saved').textContent(), /^Final judgment saved/);
+    assert.deepEqual([page.url(), await at('.draft').textContent(), await page.evaluate(() => localStorage.length)], [url + '/1', '', 0]);
+    assert.equal(await at('input:checked').count(), 6);
+    await shot('4-saved');
+
+    // Two windows: the later save is refused and says so, with its words still on the page.
+    const other = await context.newPage();
+    await other.goto(url + '/2');
+    await page.goto(url + '/2');
+    for (const [window, words] of [[page, 'First'], [other, 'Second']]) {
+      await window.locator('input[name=diagnosis][value=no]').check();
+      await window.locator('[name=diagnosis_note]').fill(words);
+      await window.locator('[data-stage=provisional]').click();
+      await window.waitForFunction(() => document.activeElement.id === 'saved' || document.querySelector('.error').textContent);
+    }
+    assert.match(await other.locator('.error').textContent(), /^Not saved. A newer judgment .* Copy your words/);
+    assert.deepEqual([await other.locator('[name=diagnosis_note]').inputValue(), await why('diagnosis').inputValue()], ['Second', 'First']);
+    await other.close();
+
+    // The proposal without actions asks about the follow-up, and has no actions to sum up.
+    await page.goto(url + '/3');
+    for (const [id, value] of [['no_change', 'safe'], ['followup_feasible', 'yes'], ['followup_useful', 'partly']]) await choose(id, value);
+    assert.deepEqual([await at('.summary').textContent(), await why('followup_useful').isVisible()], ['', true]);
+    await fits();
+    await shot('5-follow-up');
+    assert.deepEqual([errors, external], [[], []]);
+  } catch (error) {
+    error.message = `${name}: ${error.message}`;
+    throw error;
+  } finally {
+    await context.close();
+    server.closeAllConnections();
+    await new Promise(done => server.close(done));
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+try {
+  const paths = Object.keys(SCREENS).flatMap(size => ['pointer', 'keyboard'].map(press => [size, press]));
+  await Promise.all(paths.map(([size, press]) => visit(browser, size, press)));
+  console.log(`${paths.length} review paths passed`);
+} finally { await browser.close(); }

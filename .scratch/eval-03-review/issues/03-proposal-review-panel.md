@@ -4,8 +4,8 @@
 
 **Blocked by:** 02 (Private adjudication history)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Nothing is preselected. A field for words appears with an exception, and the draft survives leaving the page.
-- [ ] The summary separates supported actions from the others, never suggests an approval and never implies that an action can run alone.
-- [ ] It works by keyboard and on a narrow screen.
+- [x] Nothing is preselected. A field for words appears with an exception, and the draft survives leaving the page.
+- [x] The summary separates supported actions from the others, never suggests an approval and never implies that an action can run alone.
+- [x] It works by keyboard and on a narrow screen.
