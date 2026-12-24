@@ -1,6 +1,6 @@
 # 08: EVAL-03c — Cohort completion and outcome authorization
 
-**What to build:** Open the existing outcome comparison only after all 12 adjudications and separate owner approval.
+**What to build:** Deferred with 04 to 07. Open the existing outcome comparison only after all 12 adjudications and separate owner approval.
 
 **Blocked by:** 07
 
