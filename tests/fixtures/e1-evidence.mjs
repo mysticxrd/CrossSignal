@@ -3,7 +3,9 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { renderProposal } from '../../e1/render.mjs';
 import { closeNotRun, createRunLog, sha256 } from '../../e1/run-log.mjs';
+import { resolveProposalClaims } from '../../e1/toolset-v4.mjs';
 
 const id = (prefix, letter) => prefix + '_' + letter.repeat(14);
 export const PAY = id('pay', 'a'), PAY2 = id('pay', 'b'), RAZORPAY_ORDER = id('order', 'c'), REFUND = id('rfnd', 'd');
@@ -30,7 +32,18 @@ export const CALLS = [
     { id: 8, description: 'Hotfix asked for by Peregrine', creator: { login: 'ops-marlow', type: 'User' }, created_at: '2026-12-04T05:30:00Z' }] },
 ];
 
-export function investigation(t, { calls = CALLS, cite = [PAY, 'order:41', 'deploy:7', 'deploy:8'], side = [], propose = true } = {}) {
+// A payment outcomes report, and a claim on it in the shape propose takes.
+const outcome = (status, now, before) => ({ method: 'upi', status, window: { count: now, inr: now * 100 }, week_before: { count: before, inr: before * 100 } });
+export const REPORT = { tool: 'payment_outcomes', args: { from: 1796286600, to: 1796373000 }, at: '2026-12-04 14:00:00', result: {
+  window: { from: '2026-12-03 14:00:00', to: '2026-12-04 14:00:00' }, week_before: { from: '2026-11-26 14:00:00', to: '2026-11-27 14:00:00' },
+  rows: [outcome('captured', 60, 100), outcome('failed', 30, 5)] } };
+export const claim = (id, status = 'captured', over = {}) => ({ id, measure: 'count', unit: 'payments', source: { tool: REPORT.tool, ...REPORT.args },
+  filters: [{ key: 'status', value: status }], period: 'window', operation: 'change', whole: null, precision: 0, ...over });
+
+// `side` holds each side finding's citations, or { summary, evidence_ids }. `claims` makes a version 4 proposal,
+// written by code as the loop writes it; `tamper` edits what the log then records.
+export function investigation(t, { calls = CALLS, cite = [PAY, 'order:41', 'deploy:7', 'deploy:8'], side = [], propose = true,
+  summary = 'A fictional explanation', cause = 'bad_deploy', cause_note = null, claims, tamper = made => made } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'e1-evidence-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const path = join(folder, 'run.jsonl'), run_id = 'fictional-run';
@@ -43,9 +56,13 @@ export function investigation(t, { calls = CALLS, cite = [PAY, 'order:41', 'depl
     if (outcome) log.append('call_outcome', { intent: call.seq, ran, shown: true, result: text, result_sha256: sha256(text) });
   }
   if (propose) {
-    const final = { summary: 'A fictional explanation', evidence_ids: cite, side_findings: side.map(evidence_ids => ({ summary: 's', evidence_ids })) };
+    const asked = { cause, cause_note, summary, evidence_ids: cite, ...(claims && { claims }),
+      side_findings: side.map(s => Array.isArray(s) ? { summary: 's', evidence_ids: s } : s) };
+    const shown = calls.map(c => ({ tool: c.tool, arguments: JSON.stringify(c.args), text: JSON.stringify(c.envelope ?? { result: c.result, note: 'n', as_of: c.at }) }));
+    const resolved = claims && resolveProposalClaims(claims, shown), made = claims && renderProposal(asked, resolved);
+    const { final, ...written } = tamper({ final: made ? made.proposal : asked, ...(made && { claims: resolved, rendering: made.rendering }) });
     const call = log.append('call_intent', { turn: 2, tool: 'propose', arguments: JSON.stringify(final) });
-    log.append('proposal', { turn: 2, intent: call.seq, arguments: final });
+    log.append('proposal', { turn: 2, intent: call.seq, arguments: final, ...written });
     log.append('priced_proposal', { grade: 'PRIVATE-GRADE' });
     log.append('decision', { approved: false, approver: 'PRIVATE-APPROVER' });
   }
