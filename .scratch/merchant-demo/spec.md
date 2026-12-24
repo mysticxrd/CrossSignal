@@ -10,7 +10,14 @@ This is a hiring demo, so it must be understood quickly and must never overstate
 2. The investigation is replayed progressively, with "Skip to findings".
 3. Two contrasting incidents: one justified fix, one no change. The second is offered after the first.
 4. What follows a decision is prepared in the simulator beforehand and chosen by the visitor's decision.
-5. The investigation is a genuine recorded AI investigation. Making the recordings (ticket 10) and the simulator branches (ticket 11) each needs the owner's separate word. Until then every screen uses fictional examples that say so.
+5. The investigation is a genuine recorded AI investigation. Making the recordings (tickets 10 and 13) and the simulator branches (tickets 11 and 14) each needs the owner's separate word. Until then every screen uses fictional examples that say so.
+6. The first incident is finished and ready to share before the second is started, and its AI investigation is recorded right after ticket 04 (2026-12-25).
+
+## Build order
+
+01 to 04, then 10 (the first recording), 05 to 08, 11 (its simulator branches) and 12 (ready to share). Then the second incident: 09, 13, 14 and 15. Numbers are kept from before the order changed.
+
+The recording comes early because a real investigation may not fit screens built on made-up data. If work stops after 12, the demo is complete but does not show the investigator choosing to do nothing, and it must not suggest that it does.
 
 ## Journey
 
@@ -40,10 +47,10 @@ The numbers above are fictional.
 | Part | Done by |
 |---|---|
 | Noticing the drop, and every figure | Code |
-| Investigation and recommendation | A recorded AI investigation (fictional until ticket 10) |
+| Investigation and recommendation | A recorded AI investigation (fictional until tickets 10 and 13) |
 | Whether a finding is confirmed, likely or unknown | Code, from the evidence |
 | Approve or reject | The visitor |
-| What was applied, and whether revenue recovered | Prepared beforehand in the simulator (fictional until ticket 11); code gives the verdict |
+| What was applied, and whether revenue recovered | Prepared beforehand in the simulator (fictional until tickets 11 and 14); code gives the verdict |
 
 ## When things go wrong
 
