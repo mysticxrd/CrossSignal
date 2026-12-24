@@ -1,6 +1,6 @@
 # 07: EVAL-03b — Evidence-based human adjudication
 
-**What to build:** Let the owner record supported findings, assisted discoveries and unresolved differences separately.
+**What to build:** Record the 12 real judgments with the panel built in `.scratch/eval-03-review`. The panel itself is built and tested there on fictional reviews.
 
 **Blocked by:** 06
 

@@ -1,8 +1,8 @@
 # 06: EVAL-03a — Side-by-side reviewer comparison
 
-**What to build:** Show paired original reviews and their supporting evidence after owner permission.
+**What to build:** Open the comparison built in `.scratch/eval-03-review` on the real paired reviews, after owner permission.
 
-**Blocked by:** 05
+**Blocked by:** 05, and ticket 07 of `.scratch/eval-03-review`
 
 **Status:** ready-for-agent
 

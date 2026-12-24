@@ -1,5 +1,7 @@
 # Phase 2 — Independent human discovery and AI comparison
 
+The owner's comparison and judgment screens are designed in `.scratch/eval-03-review/spec.md` and are built first, on fictional reviews. The isolated AI reviewer (tickets 04 and 05) waits for them. The formal requirements below still hold.
+
 The owner reviews all 48 investigations first. An isolated subscription agent later reviews 12 blind. This measures additional discoveries and disagreements. It cannot establish human inter-rater reliability or qualify an automated judge.
 
 ## Before the audit
