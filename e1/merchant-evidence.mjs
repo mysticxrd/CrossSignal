@@ -4,6 +4,7 @@
 import { orderAssociations, orderLinks } from './discovery-associations.mjs';
 import { maskedFields } from './discovery-card.mjs';
 import { read, toolCall } from './discovery-history.mjs';
+import { proposalClaims } from './merchant-claims.mjs';
 import { ist } from './tools/core.mjs';
 
 // A field reader answers the value to show, null when the source recorded none, or undefined when it cannot read it.
@@ -85,7 +86,7 @@ function relation(a, b, link) {
   return [[a, b], [b, a]].some(([from, to]) => from.links.size > 1 && [...from.links].some(l => to.refs.has(l))) ? 'uncertain' : 'linked';
 }
 
-function prepare(proposal, calls) {
+function prepare(proposal, calls, prefix) {
   const final = proposal.arguments;
   const found = orderAssociations(null, [], [{ seq: 0, calls, notes: [{ type: 'proposal', seq: 0, call: 0 }], proposal: { final } }]);
   const link = orderLinks(found.calls.flatMap(c => c.records));
@@ -116,19 +117,24 @@ function prepare(proposal, calls) {
   // "This order has no payments" is evidence, not a lost record.
   const noPayments = ref => found.calls.some(call => call.tool === 'fetch_order_payments' && call.status === 'ran'
     && !call.records.length && call.requested.some(r => r.ref === ref));
+  const locate = ref => {
+    const which = has => [...records.values()].filter(has).map(r => r.id);
+    const returned = which(r => r.refs.has(ref)), named_by = returned.length ? [] : which(r => r.links.has(ref));
+    const state = returned.length ? 'found' : noPayments(ref) ? 'no_payments' : unanswered(ref) ? 'unavailable' : 'missing';
+    return { state, records: returned, named_by };
+  };
   const sources = [final, ...final.side_findings];
   const citations = sources.flatMap((source, i) => source.evidence_ids.map((ref, index) => {
     // The associations drop an ID in no known form. Refuse it rather than show one citation fewer.
     if (!found.citations.some(c => c.side === (i ? i - 1 : null) && c.index === index && c.ref === ref)) throw Error('Unknown citation');
-    const which = has => [...records.values()].filter(has).map(r => r.id);
-    const cited = which(r => r.refs.has(ref)), named_by = cited.length ? [] : which(r => r.links.has(ref));
-    const state = cited.length ? 'found' : noPayments(ref) ? 'no_payments' : unanswered(ref) ? 'unavailable' : 'missing';
-    return { ref, side_finding: i ? i - 1 : null, state, records: cited, named_by };
+    return { ref, side_finding: i ? i - 1 : null, ...locate(ref) };
   }));
+  const shown = calls.filter(c => c.added_to_history).map(c => ({ tool: c.tool, arguments: c.arguments, text: c.result }));
+  const claims = proposalClaims(proposal, shown, prefix, { citations, locate });
 
-  const cited = new Set(citations.flatMap(c => [...c.records, ...c.named_by])), kept = new Set(cited);
-  for (const ref of cited) for (const other of records.values()) if (relation(records.get(ref), other, link)) kept.add(other.id);
-  return { citations, records: [...kept].map(ref => {
+  const named = new Set(claims.filter(c => c.kind === 'record').flatMap(c => [...c.records, ...c.named_by])), kept = new Set(named);
+  for (const ref of named) for (const other of records.values()) if (relation(records.get(ref), other, link)) kept.add(other.id);
+  return { citations, claims, records: [...kept].map(ref => {
     const record = records.get(ref), { order, uncertain } = link(ref);
     return { id: ref, kind: record.kind, source: KINDS[record.kind].source, order, uncertain, observations: record.observations,
       related: [...kept].flatMap(other => {
@@ -138,7 +144,7 @@ function prepare(proposal, calls) {
   }) };
 }
 
-// { status: 'ready', citations, records }, 'no_proposal' for a run that ended without one, or 'withheld'. A failure
+// { status: 'ready', citations, claims, records }, 'no_proposal' for a run that ended without one, or 'withheld'. A failure
 // never says why, since the reason could quote what it is hiding.
 export function merchantEvidence(source) {
   try {
@@ -147,7 +153,7 @@ export function merchantEvidence(source) {
     const prefix = events.slice(0, proposal.seq);
     const outcomes = new Map(prefix.filter(e => e.type === 'call_outcome').map(e => [e.intent, e]));
     const calls = prefix.filter(e => e.type === 'call_intent' && e.seq !== proposal.intent).map(e => toolCall(e, outcomes.get(e.seq)));
-    const evidence = maskedFields(prepare(proposal, calls), prefix);
+    const evidence = maskedFields(prepare(proposal, calls, prefix), prefix);
     return evidence ? { status: 'ready', ...evidence } : { status: 'withheld' };
   } catch {
     return { status: 'withheld' };

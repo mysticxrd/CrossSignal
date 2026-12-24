@@ -15,6 +15,9 @@ Someone reading a merchant investigation selects a claim, sees the records behin
 
 - A citation means the investigation named a record. It does not mean the record proves the claim. There is no universal verified badge.
 - Labels: **Recorded** (a system returned it), **Calculated** (code worked it out from a report), **Inferred** (the agent's explanation), **Unchecked** (no code backs it), **Unknown** (the evidence is missing).
+- A label says how a claim was made, never what it cites. An explanation is always Inferred. A figure is Calculated only when code works it out again from the reports the run was shown. A figure the investigation typed is Unchecked, even when a report holds the same number.
+- Explanations are named, not quoted: their words can hold a person's name, and the page the reader came from already shows them. The named cause is shown in code's own words.
+- A record the text names by its full ID is selectable, and says when it was not cited. `#41` is not, since it could be an order or an issue. The reasons for asking the merchant about an order belong with the decision controls, so they are not selectable here.
 - Citations belong to the whole proposal or to one side finding. Without a more precise relationship they stay labelled as investigation context. A number never belongs to a report because its value matches.
 - A cited record is found, missing (no lookup returned it) or unavailable (a lookup that could have held it gave no usable answer). A Razorpay order looked up and found to have no payments says that instead.
 - Records linked by conflicting identifiers read "Relationship uncertain". No order is chosen.

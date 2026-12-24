@@ -4,8 +4,8 @@
 
 **Blocked by:** 01 (Prepare safe, readable evidence)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] An inferred explanation never appears verified just because it has citations.
-- [ ] Missing evidence is disclosed explicitly.
-- [ ] Proposal-wide citations stay labelled as investigation context.
+- [x] An inferred explanation never appears verified just because it has citations.
+- [x] Missing evidence is disclosed explicitly.
+- [x] Proposal-wide citations stay labelled as investigation context.
