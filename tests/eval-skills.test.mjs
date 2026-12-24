@@ -89,6 +89,7 @@ test("build unlocks only the named change, never protected evidence or spend", (
   for (const item of ["live or paid calls", "private reviews", "held-out or one-time cases", "saved runs or reviews",
     "reveals", "deployment", "failure categories"]) {
     assert.ok(never.includes(item), item);
+    assert.ok(!lifts.includes(item), item);
   }
 });
 
