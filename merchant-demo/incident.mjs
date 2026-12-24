@@ -1,0 +1,230 @@
+// The merchant demo's data format, and the one way in: a screen gets an incident from readIncident or not at all. The
+// file holds facts. Every label, total and verdict is worked out here, and a file that carries one is refused, so an
+// example written by hand cannot call itself confirmed, recovered or a recorded AI investigation.
+//
+// It checks that an incident agrees with itself. It cannot know that a recording's details are true (that needs the
+// run log, ticket 10) or that the words beside a claim are fair to it (a person reads those).
+import { watchVerdict } from '../e1/watch.mjs';
+
+export const FORMAT = 'crosssignal-merchant-demo-v1';
+const DAY = 86400, WEEK = 7 * DAY;
+
+// How a claim was made (e1/merchant-claims.mjs), in the merchant's words. A finding with no claim is unknown.
+const STANDING = { recorded: 'confirmed', calculated: 'confirmed', inferred: 'likely', unchecked: 'unknown', unknown: 'unknown' };
+
+const need = (ok, reason) => { if (!ok) throw new Error(`merchant incident: ${reason}`); };
+const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isTime = v => Number.isSafeInteger(v) && v > 0;
+const isPaise = v => Number.isSafeInteger(v) && v >= 0;
+const isId = v => typeof v === 'string' && /^[a-z][a-z0-9-]{0,59}$/.test(v);
+const isDate = v => typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
+// Store time as the evidence writes it: IST, which sorts as text.
+const storeTime = unix => new Date((unix + 19800) * 1000).toISOString().slice(0, 19).replace('T', ' ');
+const sum = list => list.reduce((total, n) => total + n, 0);
+const unique = (list, what) => need(new Set(list).size === list.length, `${what} is repeated`);
+
+// Exactly these fields: a missing one is incomplete, and an extra one is something no screen knows to show.
+function fields(value, names, where) {
+  need(isObject(value), `${where} is not an object`);
+  for (const name of names) need(Object.hasOwn(value, name), `${where} has no ${name}`);
+  for (const name of Object.keys(value)) need(names.includes(name), `${where} has an unknown field ${name}`);
+}
+function list(value, where, least = 1) {
+  need(Array.isArray(value) && value.length >= least, `${where} needs ${least} or more`);
+  return value;
+}
+const words = (value, where) => need(typeof value === 'string' && value.trim() !== '', `${where} has no words`);
+
+// What each part of an incident is. Only a recording names a model, a date and its log, and it must name all three.
+const INVESTIGATION = { fictional: [], recorded: ['model', 'recorded_on', 'log_sha256'] };
+const CONSEQUENCES = { fictional: [], simulated: ['world_version'] };
+function kindOf(value, kinds, where) {
+  need(isObject(value) && Object.hasOwn(kinds, value.kind), `${where} is neither ${Object.keys(kinds).join(' nor ')}`);
+  fields(value, ['kind', ...kinds[value.kind]], where);
+  return value.kind;
+}
+function disclosureOf(source) {
+  fields(source, ['investigation', 'consequences'], 'source');
+  const { investigation, consequences } = source;
+  const recorded = kindOf(investigation, INVESTIGATION, 'source.investigation') === 'recorded';
+  if (recorded) {
+    words(investigation.model, 'source.investigation.model');
+    need(isDate(investigation.recorded_on), 'source.investigation.recorded_on is not a date');
+    need(/^[0-9a-f]{64}$/.test(investigation.log_sha256), 'source.investigation.log_sha256 is not a sha256');
+  }
+  const simulated = kindOf(consequences, CONSEQUENCES, 'source.consequences') === 'simulated';
+  if (simulated) words(consequences.world_version, 'source.consequences.world_version');
+  return {
+    store: 'Simulated store',
+    investigation: recorded ? `AI investigation by ${investigation.model}, recorded ${investigation.recorded_on}` : 'Example investigation written by hand. No AI ran.',
+    consequences: simulated ? 'What follows each decision was prepared in a simulator' : 'What follows each decision was written by hand',
+    visitor: 'Your choices affect this demonstration only. No real money moves.',
+  };
+}
+
+// The trigger's own record (e1/trigger.mjs triggerRecord), with its figures worked out again.
+function checkAlert(alert) {
+  fields(alert, ['now', 'dip_window', 'dip_revenue_paise', 'comparison_window', 'comparison_revenue_paise', 'gap_paise', 'gap_pct', 'threshold_pct'], 'alert');
+  const { now, dip_window: dip, comparison_window: before, dip_revenue_paise: paise, comparison_revenue_paise: usual } = alert;
+  fields(dip, ['from', 'to'], 'alert.dip_window');
+  fields(before, ['from', 'to'], 'alert.comparison_window');
+  need(isTime(now) && dip.to === now && dip.from === now - DAY, 'alert.dip_window is not the 24 hours before now');
+  need(before.from === dip.from - WEEK && before.to === dip.to - WEEK, 'alert.comparison_window is not the same hours a week earlier');
+  need(isPaise(paise) && isPaise(usual) && usual > 0, 'alert revenue is not whole paise');
+  need(alert.gap_paise === usual - paise, 'alert.gap_paise is not the difference in revenue');
+  need(alert.gap_pct === Math.round((usual - paise) * 10000 / usual) / 100, 'alert.gap_pct does not match the revenue');
+  need(alert.threshold_pct > 0 && paise * 100 <= usual * (100 - alert.threshold_pct), 'alert is not below its threshold');
+}
+
+// What the evidence explorer prepared (e1/merchant-evidence.mjs), whole. Returns its claims by id.
+function claimsOf(evidence) {
+  need(evidence?.status === 'ready', `evidence is ${evidence?.status ?? 'missing'}`);
+  fields(evidence, ['status', 'citations', 'claims', 'records'], 'evidence');
+  // An investigation can rest on report figures alone, with no single record cited.
+  for (const name of ['citations', 'claims', 'records']) list(evidence[name], `evidence.${name}`, name === 'claims' ? 1 : 0);
+  unique(evidence.claims.map(c => c.id), 'an evidence claim id');
+  // A record that is named but lost would leave a confirmed finding with nothing to open.
+  const held = new Set(evidence.records.map(r => r.id)), holds = ({ records, named_by }) => [...records, ...named_by].every(id => held.has(id));
+  for (const r of evidence.records) need(r.observations.length > 0 && r.related.every(({ id }) => held.has(id)), `evidence record ${r.id} is incomplete`);
+  for (const c of evidence.citations) need(holds(c), `evidence citation ${c.ref} names a record that is not there`);
+  for (const c of evidence.claims) {
+    need(Object.hasOwn(STANDING, c.label), `evidence claim ${c.id} has an unknown label`);
+    if (c.kind !== 'record') need(c.context.every(i => i < evidence.citations.length), `evidence claim ${c.id} names a citation that is not there`);
+    // "This order has no payments" is recorded with no record to show.
+    else need(holds(c) && (c.label === 'recorded') === (c.state === 'no_payments' || c.records.length > 0), `evidence claim ${c.id} names a record that is not there`);
+  }
+  return new Map(evidence.claims.map(c => [c.id, c]));
+}
+
+// Paid revenue in the evidence, over the alert's own windows, must agree with the alert: the two are shown side by side.
+// A figure read from paid orders of one status holds a part of it, which can only be checked for being too much.
+function checkRevenue(alert, claims) {
+  const expected = { window: [alert.dip_window, alert.dip_revenue_paise], week_before: [alert.comparison_window, alert.comparison_revenue_paise] };
+  for (const { id, report, working } of claims.values()) {
+    if (report !== 'store_revenue' || working?.measure !== 'inr') continue;
+    const isPaid = ({ key, value }) => key === 'orders' && value === 'paid';
+    const whole = (working.whole ?? working.filters).every(isPaid), rows = working.rows.filter(r => r.group.some(isPaid));
+    working.periods.forEach(({ name, from, to }, i) => {
+      const [span, paise] = expected[name];
+      if (from !== storeTime(span.from) || to !== storeTime(span.to)) return;
+      const shown = sum(rows.map(r => Math.round(Number(r.values[i].replace(/[₹,]/g, '')) * 100)));
+      need(whole ? shown === paise : shown <= paise, `alert revenue is not what evidence claim ${id} says`);
+    });
+  }
+}
+
+// Whether a payment was captured in [from, to), as the trigger counts revenue (e1/trigger.mjs): true, false, or null
+// when the evidence cannot say. Razorpay's payment tells when it was created, never when it was captured. Two webhook
+// events do: payment.captured, about the payment, and order.paid, about its Razorpay order (the one the simulated store
+// sends, e1/webhook.mjs). Without one time they agree on, capture lies between the last look that found it not captured
+// (or its creation) and the first that found it captured.
+function capturedWithin({ from, to }, payment, records) {
+  const start = storeTime(from), end = storeTime(to), looks = payment.observations, first = looks.findIndex(o => o.fields.captured === true);
+  const about = { 'payment.captured': payment.id, 'order.paid': looks.at(-1).fields.razorpay_order };
+  const told = new Set(records.filter(r => r.kind === 'webhook').map(r => r.observations.at(-1).fields)
+    .filter(f => f.about && f.about === about[f.event] && f.created_at).map(f => f.created_at));
+  if (told.size === 1) return [...told].every(at => at >= start && at < end);
+  // A look that could not read the flag says nothing. One made as the window closed saw only what came before it.
+  const after = looks.slice(0, first).findLast(o => o.fields.captured === false && o.at)?.at ?? looks[first].fields.created_at, before = looks[first].at;
+  if (after && before && after >= start && before <= end) return true;
+  return (before && before < start) || (after && after >= end) ? false : null;
+}
+
+// The one kind of fix the demo can show so far: marking an order paid, which is right only for an order still pending
+// whose own payment was captured and kept. Both are read from the latest the evidence saw.
+function readProposal(proposal, evidence, { gap_paise: gap, dip_window: dip }) {
+  if (proposal === null) return null;
+  fields(proposal, ['action', 'orders'], 'proposal');
+  need(proposal.action === 'mark_orders_paid', `proposal.action ${proposal.action} is not one the demo can show`);
+  const latest = id => evidence.records.find(r => r.id === id)?.observations.at(-1).fields;
+  let explained = 0, untimed = 0;
+  for (const o of list(proposal.orders, 'proposal.orders')) {
+    fields(o, ['id', 'paise'], 'proposal order');
+    need(isTime(o.id), `order ${o.id} is not an order number`);
+    const record = evidence.records.find(r => r.id === `order:${o.id}`), seen = latest(record?.id);
+    need(seen, `order ${o.id} has no evidence`);
+    need(seen.status === 'pending', `order ${o.id} is ${seen.status} in the evidence, not pending`);
+    need(isPaise(o.paise) && seen.amount_paise === o.paise, `order ${o.id} is worth a different amount in the evidence`);
+    const payment = record.related.filter(r => r.id.startsWith('pay_') && !r.uncertain).find(({ id }) => {
+      const p = latest(id);
+      return p.status === 'captured' && p.captured === true && p.refunded_paise === 0 && p.amount_paise === o.paise;
+    });
+    need(payment, `order ${o.id} has no captured payment of its amount in the evidence`);
+    // Only money paid during the dip can be part of the gap. An older stuck order is worth fixing but explains none of it.
+    const during = capturedWithin(dip, evidence.records.find(r => r.id === payment.id), evidence.records);
+    if (during) explained += o.paise;
+    else if (during === null) untimed += o.paise;
+  }
+  unique(proposal.orders.map(o => o.id), 'a proposal order');
+  // The gap in three parts: what these orders explain, what they may explain, and what they do not.
+  const rest = Math.max(0, gap - explained), untimed_paise = Math.min(rest, untimed);
+  return { ...proposal, recoverable_paise: sum(proposal.orders.map(o => o.paise)), untimed_paise, unexplained_paise: rest - untimed_paise };
+}
+
+// One decision's prepared branch, or null when none was prepared. `applied` holds the orders really changed. `windows`
+// are the two 24-hour checks the session's watch makes (e1/watch.mjs), whose rule gives the verdict here too.
+function readBranch(branch, name, { orders, now }) {
+  if (branch === null) return null;
+  const where = `branches.${name}`;
+  fields(branch, ['applied', 'windows'], where);
+  const { applied, windows } = branch;
+  unique(list(applied, `${where}.applied`, 0), `${where}.applied`);
+  need(name === 'approve' || applied.length === 0, `${where} changes orders nobody approved`);
+  for (const id of applied) need(orders.some(o => o.id === id), `${where} changes order ${id}, which was not proposed`);
+  const recovered = sum(orders.filter(o => applied.includes(o.id)).map(o => o.paise));
+  need(Array.isArray(windows) && windows.length === (name === 'reject' ? 0 : 2), `${where} needs ${name === 'reject' ? 'no follow-up: rejecting closes the incident' : 'two follow-up windows'}`);
+  windows.forEach((w, i) => {
+    fields(w, ['from', 'to', 'revenue_paise', 'sale_week', 'weeks'], `${where} window ${i + 1}`);
+    need(isTime(w.from) && w.to === w.from + DAY && (i ? w.from === windows[0].to : w.from >= now && w.from <= now + DAY),
+      `${where} window ${i + 1} is not ${i ? 'the 24 hours after the first' : '24 hours starting within a day of the alert'}`);
+    need(isPaise(w.revenue_paise) && typeof w.sale_week === 'boolean', `${where} window ${i + 1} has no revenue or sale week`);
+    need(Array.isArray(w.weeks) && w.weeks.length <= 3, `${where} window ${i + 1} has no earlier weeks to compare with`);
+    w.weeks.forEach((week, k) => {
+      fields(week, ['from', 'revenue_paise'], `${where} earlier week`);
+      const back = (w.from - week.from) / WEEK;
+      need(Number.isInteger(back) && back > 0 && (!k || week.from < w.weeks[k - 1].from) && isPaise(week.revenue_paise), `${where} earlier week is not the same hours in an earlier week`);
+    });
+  });
+  // An order marked paid counts as revenue at the hour it is marked, so the first window holds it.
+  need(!windows.length || windows[0].revenue_paise >= recovered, `${where} recovers more than its first window earned`);
+  const changed = applied.length === 0 ? 'none' : applied.length === orders.length ? 'all' : 'some';
+  return { ...branch, changed, recovered_paise: recovered, revenue: windows.length ? watchVerdict(windows) : null };
+}
+
+// The incident a screen shows: `raw` with its disclosure, each finding's standing, the proposal's totals and each
+// branch's results. Throws, naming the first thing wrong.
+export function readIncident(raw) {
+  fields(raw, ['format', 'id', 'title', 'source', 'alert', 'steps', 'findings', 'evidence', 'proposal', 'branches'], 'incident');
+  need(raw.format === FORMAT, `format is not ${FORMAT}`);
+  need(isId(raw.id), 'id is not a short name');
+  words(raw.title, 'title');
+  const disclosure = disclosureOf(raw.source);
+  checkAlert(raw.alert);
+  const claims = claimsOf(raw.evidence);
+  checkRevenue(raw.alert, claims);
+
+  for (const step of list(raw.steps, 'steps')) {
+    fields(step, ['id', 'checked', 'why', 'learned', 'claims'], 'step');
+    need(isId(step.id), 'a step id is not a short name');
+    for (const name of ['checked', 'why', 'learned']) words(step[name], `step ${step.id} ${name}`);
+    for (const id of list(step.claims, `step ${step.id} claims`)) need(claims.has(id), `step ${step.id} points at no claim ${id}`);
+    // A step says what was learned, so a record or a report has to stand behind it.
+    need(step.claims.some(id => STANDING[claims.get(id).label] === 'confirmed'), `step ${step.id} has no record or report behind it`);
+  }
+  unique(raw.steps.map(s => s.id), 'a step id');
+
+  const findings = list(raw.findings, 'findings').map(finding => {
+    fields(finding, ['id', 'text', 'claim'], 'finding');
+    need(isId(finding.id), 'a finding id is not a short name');
+    words(finding.text, `finding ${finding.id}`);
+    need(finding.claim === null || claims.has(finding.claim), `finding ${finding.id} points at no claim ${finding.claim}`);
+    return { ...finding, standing: finding.claim === null ? 'unknown' : STANDING[claims.get(finding.claim).label] };
+  });
+  unique(findings.map(f => f.id), 'a finding id');
+
+  const proposal = readProposal(raw.proposal, raw.evidence, raw.alert);
+  fields(raw.branches, proposal ? ['approve', 'reject'] : ['monitor'], 'branches');
+  const at = { orders: proposal?.orders ?? [], now: raw.alert.now };
+  const branches = Object.fromEntries(Object.entries(raw.branches).map(([name, branch]) => [name, readBranch(branch, name, at)]));
+  return { ...raw, disclosure, findings, proposal, branches };
+}
