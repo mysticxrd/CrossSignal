@@ -31,6 +31,14 @@ Someone reading a merchant investigation selects a claim, sees the records behin
 
 The display parts are read-only and separate from navigation, so the merchant explorer and EVAL-03 can each use them. The proposed host interface is `openEvidence({ investigationId, claimId, returnTo })`. The merchant demo has not approved it. Navigation state lives in browser memory. No database is added.
 
+- Every view is prepared with the page, so opening one asks the server for nothing.
+- A record a view names is selectable there. One that was neither cited nor named by its full ID says so, and that it is shown because identifiers connect it to one that was. The text may still mean it by "#41", so the view never says the investigation did not name it.
+- The panel stands beside the page from 900 px wide and fills the screen below that. When it covers the page, keyboard focus cannot leave it.
+- Back undoes one step, with the place inside the panel. From the first view it returns to the page. Close and Escape return from any depth.
+- Returning puts back the page's scroll, its open sections and the keyboard focus, even when the reader moved the page meanwhile. The selected words keep their height on the screen when the panel narrows the page and its text wraps again, inside a scrolling box too. If the screen turned and that height is no longer on it, they come to the nearest edge.
+- A page that draws itself again while the panel is open passes `returnTo` as an id, and gives its sections ids if they should reopen.
+- Selecting another claim beside an open panel starts a new path from there.
+
 Rejected: reusing the whole reviewer trace. It shows reasoning and delivery, and it is organised by turn rather than by claim.
 
 ## Proof bars

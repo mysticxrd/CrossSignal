@@ -4,8 +4,8 @@
 
 **Blocked by:** 03 (Explain figures and time windows)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Follow an explanation to an order and its payment, go back, and resume exactly where you left off.
-- [ ] The same path works by keyboard and on a mobile screen.
-- [ ] Opening evidence makes no provider call and changes no review or decision.
+- [x] Follow an explanation to an order and its payment, go back, and resume exactly where you left off.
+- [x] The same path works by keyboard and on a mobile screen.
+- [x] Opening evidence makes no provider call and changes no review or decision.
