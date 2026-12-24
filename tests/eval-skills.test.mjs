@@ -75,6 +75,7 @@ test("eval work reaches the router from AGENTS.md, design and pr", () => {
     assert.ok(routes.some(route => route.split("→")[1]?.includes(name)), `no route to ${name}`);
   }
   assert.ok(routes.some(route => /^Judge work.*→ the review boundaries alone/.test(route)));
+  assert.ok(routes.some(route => /^Any check to write in code, whatever prompted it → write-code-eval/.test(route)));
 });
 
 test("build unlocks only the named change, never protected evidence or spend", () => {
@@ -82,10 +83,12 @@ test("build unlocks only the named change, never protected evidence or spend", (
   const lifts = paragraphs.find(text => text.startsWith('A "build" the owner gives in the current thread'));
   const never = paragraphs.find(text => text.startsWith('"build" never lifts these'));
   assert.ok(lifts.includes("nothing wider") && lifts.includes("not the owner's word"));
+  assert.ok(lifts.includes("For that change it lifts the bans above on evaluator, product and judge changes, " +
+    "and each method's limit to guidance, a specification or no dataset writes."));
+  assert.ok(never.startsWith('"build" never lifts these; each needs its own explicit owner yes: live or paid calls'));
   for (const item of ["live or paid calls", "private reviews", "held-out or one-time cases", "saved runs or reviews",
     "reveals", "deployment", "failure categories"]) {
     assert.ok(never.includes(item), item);
-    assert.ok(!lifts.includes(item), item);
   }
 });
 

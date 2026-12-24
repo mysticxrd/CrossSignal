@@ -103,10 +103,13 @@ conventions below.
 
 Eval work changes what decides a result: graders, judges, answer keys, test
 cases, scoring, or how people review and label runs. It also covers working
-out why runs failed. The test: with CrossSignal's agent unchanged, could this
-alter a score, a label or what a reviewer sees? The evidence explorer, the
-merchant demo and that agent's prompt or tools are not eval work, and neither
-is running a benchmark to prove a change to them.
+out why the agent got a run wrong; a run that crashed, timed out or hit a
+provider error is ordinary debugging. The test: with CrossSignal's agent
+unchanged, could this alter a score, a label or what a reviewer sees? The
+evidence explorer, the merchant demo and that agent's prompt or tools are not
+eval work, and neither is running a benchmark to prove a change to them. If a
+change to them also alters a score or the reviewer's screen, that part is eval
+work.
 
 Before designing, building or reviewing eval work, read
 `.claude/skills/evals-start/SKILL.md` and follow the method it routes to. Say

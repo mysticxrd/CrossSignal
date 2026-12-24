@@ -27,8 +27,9 @@ Routes:
 - Independent reading pending → error-discovery for human instructions only.
 - Analysis permitted under the review boundaries → error-discovery for coding,
   recoding and prioritization. If confirmation on current main is missing, wait.
-- Confirmed objective issue, or a written rule to check in code →
-  write-code-eval. Leave interpretation to humans.
+- Any check to write in code, whatever prompted it → write-code-eval, which
+  asks the owner when no confirmed failure or written rule backs it. Leave
+  interpretation to humans.
 - Judge work, or no route fits → the review boundaries alone. Say so.
 - After an approved change, recommend fresh independent review and re-audit.
 
