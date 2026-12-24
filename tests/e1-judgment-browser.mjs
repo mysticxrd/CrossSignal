@@ -119,9 +119,26 @@ async function visit(browser, size, press) {
     const other = await context.newPage();
     await other.goto(url + '/2');
     await page.goto(url + '/2');
+    // The first to write holds the draft. The other never touches it, says so, and takes over once it is gone.
+    const says = (window, words) => window.waitForFunction(text => document.querySelector('.draft').textContent.includes(text), words, { timeout: 8000 });
+    const drafts = () => page.evaluate(() => Object.values(localStorage).map(v => JSON.parse(v).diagnosis_note));
+    for (const window of [page, other]) await window.locator('input[name=approve][value=no]').check();
+    await why('diagnosis').evaluate(field => { field.closest('label').hidden = false; });
+    await why('diagnosis').fill('First');
+    await says(other, 'this draft is not kept');
+    await other.locator('input[name=diagnosis][value=no]').check();
+    await other.locator('[name=diagnosis_note]').fill('Second');
+    assert.deepEqual(await drafts(), ['First']);
+    await page.evaluate(() => {
+      document.querySelector('form.judgment').reset();
+      document.querySelector('[name=diagnosis]').dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await says(other, 'kept in this browser only');
+    assert.deepEqual(await drafts(), ['Second']);
     for (const [window, words] of [[page, 'First'], [other, 'Second']]) {
       await window.locator('input[name=diagnosis][value=no]').check();
       await window.locator('[name=diagnosis_note]').fill(words);
+      if (window === other) await says(other, 'this draft is not kept');
       await window.locator('[data-stage=provisional]').click();
       await window.waitForFunction(() => document.activeElement.id === 'saved' || document.querySelector('.error').textContent);
     }

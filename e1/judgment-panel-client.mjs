@@ -43,16 +43,30 @@ function start() {
 
   const answers = () => Object.fromEntries([...new FormData(form)].filter(([name, value]) => value && !['revision', 'binding'].includes(name)));
   const prefix = `judgment:${location.pathname}:`, key = prefix + form.elements.binding.value, saved = JSON.stringify(answers());
+  // Two windows on one proposal share a draft. A window replaces or removes only what it last read or wrote itself
+  // (`kept`), and says so when its own words are not the ones kept. After a save, every draft for that revision is
+  // retired: the 'null' tells the other window that its form is `outdated` before the draft goes.
+  let kept = null, outdated = false;
+  const retire = name => {
+    localStorage.setItem(name, 'null');
+    localStorage.removeItem(name);
+  };
   const keep = () => {
-    const now = JSON.stringify(answers());
-    try { if (now === saved) localStorage.removeItem(key); else localStorage.setItem(key, now); }
-    catch { return say(part('.draft'), now === saved ? '' : 'Unsaved. This browser cannot keep a draft, so save before you leave.'); }
-    say(part('.draft'), now === saved ? '' : UNSAVED);
+    const now = JSON.stringify(answers()), unsaved = now !== saved;
+    let text = UNSAVED;
+    try {
+      const stored = localStorage.getItem(key);
+      if (outdated || (stored !== null && stored !== kept)) text = 'Unsaved. Another window is also reviewing this proposal, so this draft is not kept. Save before you leave.';
+      else if (unsaved) localStorage.setItem(key, kept = now);
+      else localStorage.removeItem(key);
+    } catch { text = 'Unsaved. This browser cannot keep a draft, so save before you leave.'; }
+    say(part('.draft'), unsaved ? text : '');
   };
   try {
     // A draft written against an older revision can never be restored safely. Drop it.
-    for (const old of Object.keys(localStorage)) if (old.startsWith(prefix) && old !== key) localStorage.removeItem(old);
-    const draft = JSON.parse(localStorage.getItem(key));
+    for (const old of Object.keys(localStorage)) if (old.startsWith(prefix) && old !== key) retire(old);
+    kept = localStorage.getItem(key);
+    const draft = JSON.parse(kept);
     if (draft) {
       for (const f of fieldsets) {
         for (const input of f.querySelectorAll('input')) input.checked = draft[input.name] === input.value;
@@ -84,7 +98,7 @@ function start() {
     let response = null;
     try { response = await fetch(location.pathname, { method: 'POST', body }); } catch { /* The reader has stopped. */ }
     if (response?.ok) {
-      try { localStorage.removeItem(key); } catch { /* Nothing was kept. */ }
+      try { retire(key); } catch { /* Nothing was kept. */ }
       history.replaceState(null, '', '#saved');
       return location.reload();
     }
@@ -101,6 +115,11 @@ function start() {
     need(f, '');
     showNotes();
     showSummary();
+    keep();
+  });
+  addEventListener('storage', event => {
+    if (event.key !== key) return;
+    outdated ||= event.newValue === 'null';
     keep();
   });
   form.addEventListener('focusout', () => setTimeout(showNotes));
