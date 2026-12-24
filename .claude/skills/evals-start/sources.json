@@ -3,12 +3,12 @@
   "version": "0.3.1",
   "commit": "80d5f7b0127c7572ed9e9339937adbfd7240ffeb",
   "adaptations": {
-    "evals-start": 1,
-    "eval-audit": 1,
-    "error-discovery": 1,
-    "build-review-interface": 1,
-    "generate-synthetic-data": 1,
-    "write-code-eval": 1
+    "evals-start": 2,
+    "eval-audit": 2,
+    "error-discovery": 2,
+    "build-review-interface": 2,
+    "generate-synthetic-data": 2,
+    "write-code-eval": 2
   },
   "sha256": {
     "skills/evals-start/SKILL.md": "d035307708a8feded6eb52a03048146a34b506049a242f6fcc7eb3e2a4511097",

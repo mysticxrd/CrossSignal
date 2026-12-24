@@ -1,6 +1,6 @@
 interface:
   display_name: "Write Code Eval"
-  short_description: "Specify one observed objective rule with counterexamples."
+  short_description: "Specify one objective rule, observed or written, with counterexamples."
   default_prompt: "Use $write-code-eval for CrossSignal."
 policy:
   allow_implicit_invocation: false

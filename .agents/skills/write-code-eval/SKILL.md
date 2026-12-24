@@ -1,6 +1,6 @@
 ---
 name: write-code-eval
-description: "Specify one observed objective rule with counterexamples."
+description: "Specify one objective rule, observed or written, with counterexamples."
 ---
 
 Read and follow `.claude/skills/write-code-eval/SKILL.md` in this repository.
