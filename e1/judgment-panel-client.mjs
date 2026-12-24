@@ -58,7 +58,10 @@ function start() {
       const stored = localStorage.getItem(key);
       if (outdated || (stored !== null && stored !== kept)) text = 'Unsaved. Another window is also reviewing this proposal, so this draft is not kept. Save before you leave.';
       else if (unsaved) localStorage.setItem(key, kept = now);
-      else localStorage.removeItem(key);
+      else {
+        localStorage.removeItem(key);
+        kept = null; // No longer this window's draft, even if the other window now keeps the same words.
+      }
     } catch { text = 'Unsaved. This browser cannot keep a draft, so save before you leave.'; }
     say(part('.draft'), unsaved ? text : '');
   };

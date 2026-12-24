@@ -119,6 +119,10 @@ async function visit(browser, size, press) {
     const other = await context.newPage();
     await other.goto(url + '/2');
     await page.goto(url + '/2');
+    const clear = () => {
+      document.querySelector('form.judgment').reset();
+      document.querySelector('[name=diagnosis]').dispatchEvent(new Event('input', { bubbles: true }));
+    };
     // The first to write holds the draft. The other never touches it, says so, and takes over once it is gone.
     const says = (window, words) => window.waitForFunction(text => document.querySelector('.draft').textContent.includes(text), words, { timeout: 8000 });
     const drafts = () => page.evaluate(() => Object.values(localStorage).map(v => JSON.parse(v).diagnosis_note));
@@ -129,12 +133,16 @@ async function visit(browser, size, press) {
     await other.locator('input[name=diagnosis][value=no]').check();
     await other.locator('[name=diagnosis_note]').fill('Second');
     assert.deepEqual(await drafts(), ['First']);
-    await page.evaluate(() => {
-      document.querySelector('form.judgment').reset();
-      document.querySelector('[name=diagnosis]').dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await page.evaluate(clear);
     await says(other, 'kept in this browser only');
     assert.deepEqual(await drafts(), ['Second']);
+    // Both windows now show that one draft. Clearing it in the first leaves it to the other, and the two settle.
+    await page.reload();
+    assert.equal(await why('diagnosis').inputValue(), 'Second');
+    await page.evaluate(() => { window.changes = 0; addEventListener('storage', () => { window.changes++; }); });
+    await page.evaluate(clear);
+    await page.waitForTimeout(400);
+    assert.deepEqual([await drafts(), await page.evaluate(() => window.changes)], [['Second'], 1]);
     for (const [window, words] of [[page, 'First'], [other, 'Second']]) {
       await window.locator('input[name=diagnosis][value=no]').check();
       await window.locator('[name=diagnosis_note]').fill(words);
