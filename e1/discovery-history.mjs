@@ -8,7 +8,7 @@ import { historicalRequests } from './discovery-requests.mjs';
 import { cardinality, sha256, verifyChain, VOID_STATUSES, ZERO } from './run-log.mjs';
 import { restartId } from './run.mjs';
 
-function read(source) {
+export function read(source) {
   const chain = verifyChain(readFileSync(source.path, 'utf8'));
   if (!chain.ok || chain.head !== source.head || cardinality(chain.events).length) throw Error('Invalid attempt');
   const header = chain.events[0];
@@ -76,7 +76,7 @@ function resultStatus(tool, outcome) {
   return facts ? { status: 'ran', ...facts } : unknown;
 }
 
-function toolCall(intent, outcome) {
+export function toolCall(intent, outcome) {
   const returned = typeof outcome?.result === 'string';
   if (outcome && (typeof outcome.shown !== 'boolean' || typeof outcome.ran !== 'boolean'
       || (!returned && (outcome.shown || outcome.harness_error == null)))) throw Error('Incomplete outcome');

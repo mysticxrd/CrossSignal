@@ -1,0 +1,43 @@
+# Interactive evidence explorer
+
+Someone reading a merchant investigation selects a claim, sees the records behind it, the figures, time windows and gaps, and returns to the same place. The view says what was recorded, calculated, inferred, unchecked or unknown. It never implies that every claim was verified. The merchant-facing demo owns the surrounding journey and the decision controls. The reviewer workflow stays separate.
+
+## Owner's decisions
+
+1. Figures, record references and explanations are selectable, not every sentence.
+2. Cited records come first. "What else was checked?" expands to the wider coverage.
+3. A figure shows its calculation, the grouped report rows, filters and windows. There is no drill-down to the orders behind a total.
+4. Evidence opens in a panel with its own Back and Close, beside the page on desktop and full screen on mobile. Closing restores scroll, expanded sections and focus.
+5. Only discrepancies code can establish are highlighted, by one narrow rule. The conclusion is never reassessed.
+6. The core comes first (tickets 01 to 04). Coverage detail and discrepancies (05 and 06) are deferred.
+
+## Rules
+
+- A citation means the investigation named a record. It does not mean the record proves the claim. There is no universal verified badge.
+- Labels: **Recorded** (a system returned it), **Calculated** (code worked it out from a report), **Inferred** (the agent's explanation), **Unchecked** (no code backs it), **Unknown** (the evidence is missing).
+- Citations belong to the whole proposal or to one side finding. Without a more precise relationship they stay labelled as investigation context. A number never belongs to a report because its value matches.
+- A cited record is found, missing (no lookup returned it) or unavailable (a lookup that could have held it gave no usable answer). A Razorpay order looked up and found to have no payments says that instead.
+- Records linked by conflicting identifiers read "Relationship uncertain". No order is chosen.
+- Every observation keeps its own time. A repeated observation is one record, seen again.
+- Each record type names the fields it may show. Names, contact details, customer messages, order notes, staff accounts and free-form deploy or issue text are left out, and the view says so. A plugin update in its fixed form is shown. Shown text is masked too.
+- If integrity or masking fails, all the evidence is withheld with no detail.
+- Preparing or opening evidence makes no provider call, writes nothing and changes no decision. Reasoning, delivery, grades, run identity, decisions and outcomes never enter the prepared data.
+
+The display parts are read-only and separate from navigation, so the merchant explorer and EVAL-03 can each use them. The proposed host interface is `openEvidence({ investigationId, claimId, returnTo })`. The merchant demo has not approved it. Navigation state lives in browser memory. No database is added.
+
+Rejected: reusing the whole reviewer trace. It shows reasoning and delivery, and it is organised by turn rather than by claim.
+
+## Proof bars
+
+| Measure | Bar | What could mislead |
+|---|---|---|
+| Citation accuracy | 100% | Testing only records that exist. Include missing and conflicting identifiers |
+| Calculations | Match the selected rows | A figure that is right by coincidence. Change rows and check which figures move |
+| Time windows | All correct | Skipping cut-off windows and absent history |
+| Coverage counts | Exact | Counting a repeated observation as a second record |
+| Discrepancies | Zero false warnings | Testing only true conflicts |
+| Privacy | Zero forbidden fields or seeded values | Checking visible text instead of the complete prepared data |
+| Navigation | Returns to the exact place | Testing only a mouse on desktop |
+| Independence | Zero provider calls, reviewer writes or decision changes | |
+
+Fictional examples only: no frozen run logs, private review data, held-out or one-time cases, grades or outcomes.
