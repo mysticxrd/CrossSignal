@@ -1,6 +1,7 @@
-// The public deploy (npm run deploy:replay) serves only the recorded-run replays: no sign-in, no database, no
-// server action. The rest of the app trusts sign-in headers that only the ChatGPT Sites proxy sets, so a public
-// Worker must never reach it. Returns the response to send, or null to hand the request to the app.
+// The public deploy (npm run deploy:replay) serves only what is under /runs/, the recorded-run replays and the
+// merchant demo (app/runs/merchant): no sign-in, no database, no server action. The rest of the app trusts sign-in
+// headers that only the ChatGPT Sites proxy sets, so a public Worker must never reach it. Returns the response to
+// send, or null to hand the request to the app.
 export const DEMO_RUN_ID = 'r_c72728d0a839';
 
 export function publicReplayGate(request) {
