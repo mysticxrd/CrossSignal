@@ -113,17 +113,19 @@ function checkRevenue(alert, claims) {
   }
 }
 
-// Whether a payment was captured within a window: true, false, or null when the evidence cannot say. Razorpay's payment
-// tells when it was created, never when it was captured. Two webhook events do: payment.captured, about the payment, and
-// order.paid, about its Razorpay order (the one the simulated store sends, e1/webhook.mjs). Without one time they agree
-// on, capture lies between the last look that found it not captured (or its creation) and the first that found it captured.
+// Whether a payment was captured in [from, to), as the trigger counts revenue (e1/trigger.mjs): true, false, or null
+// when the evidence cannot say. Razorpay's payment tells when it was created, never when it was captured. Two webhook
+// events do: payment.captured, about the payment, and order.paid, about its Razorpay order (the one the simulated store
+// sends, e1/webhook.mjs). Without one time they agree on, capture lies between the last look that found it not captured
+// (or its creation) and the first that found it captured.
 function capturedWithin({ from, to }, payment, records) {
   const start = storeTime(from), end = storeTime(to), looks = payment.observations, first = looks.findIndex(o => o.fields.captured === true);
   const about = { 'payment.captured': payment.id, 'order.paid': looks.at(-1).fields.razorpay_order };
   const told = new Set(records.filter(r => r.kind === 'webhook').map(r => r.observations.at(-1).fields)
     .filter(f => f.about && f.about === about[f.event] && f.created_at).map(f => f.created_at));
-  const event = told.size === 1 ? [...told][0] : undefined;
-  const after = event ?? looks[first - 1]?.at ?? looks[first].fields.created_at, before = event ?? looks[first].at;
+  if (told.size === 1) return [...told].every(at => at >= start && at < end);
+  // A look that could not read the flag says nothing. One made as the window closed saw only what came before it.
+  const after = looks.slice(0, first).findLast(o => o.fields.captured === false && o.at)?.at ?? looks[first].fields.created_at, before = looks[first].at;
   if (after && before && after >= start && before <= end) return true;
   return (before && before < start) || (after && after >= end) ? false : null;
 }

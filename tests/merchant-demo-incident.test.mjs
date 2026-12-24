@@ -68,11 +68,16 @@ test('an order counts toward the gap by when its payment was captured, not creat
     assert.deepEqual(split(events([event, about, during])), [1200000, 0, 2000000], `${event} says during`);
     assert.deepEqual(split(events([event, about, before])), [1200000, 0, 2150000], `${event} says before`);
   }
+  const paidAt = at => split(events(['order.paid', ORDER, at]));
+  assert.deepEqual([paidAt('2026-12-03 14:00:00')[2], paidAt('2026-12-04 13:59:59')[2], paidAt('2026-12-04 14:00:00')[2]], [2000000, 2000000, 2150000], 'the window holds its start and not its end');
   for (const sent of [[['payment.authorized', PAY, during]], [['payment.captured', 'pay_Example0000002', during]], [['order.paid', ORDER, during], ['payment.captured', PAY, before]]]) {
     assert.deepEqual(split(events(...sent)), [1200000, 150000, 2000000], `${JSON.stringify(sent)} settles nothing`);
   }
   assert.deepEqual(split(looks(['2026-12-04 16:00:00', true])), [1200000, 150000, 2000000], 'first seen captured after the dip');
   assert.deepEqual(split(looks(['2026-12-04 14:00:00', false], ['2026-12-04 16:00:00', true])), [1200000, 0, 2150000], 'still not captured when the dip ended');
+  const lookedDuring = captured => split(raw => { paymentOf(raw).created_at = early; looks(['2026-12-04 09:00:00', captured], ['2026-12-04 14:00:00', true])(raw); });
+  assert.deepEqual(lookedDuring(false), [1200000, 0, 2000000], 'seen not captured during the dip, then captured');
+  assert.deepEqual(lookedDuring(undefined), [1200000, 150000, 2000000], 'a look that could not read the flag settles nothing');
 });
 
 test('a revenue figure for one status is a part of the alert, and may be smaller but never larger', () => {
