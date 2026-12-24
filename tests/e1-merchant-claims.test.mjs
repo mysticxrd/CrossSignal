@@ -37,7 +37,7 @@ test('a figure is calculated only when code can work it out, and one the investi
   assert.deepEqual([fell.report, fell.within], ['payment_outcomes', ['summary', 'side_finding:1']]);
   assert.deepEqual(['typed:1', 'typed:2'].map(id => [pick(evidence, id).text, pick(evidence, id).within]), [['45%', ['summary']], ['12', ['side_finding:1']]]);
   assert.match(claimHtml(evidence, 'c1'), /<strong>Calculated<\/strong>[\s\S]*Read from the payment outcomes report/);
-  assert.match(claimHtml(evidence, 'c2'), /could not confirm[\s\S]*<strong>Unknown<\/strong> · The evidence for this is missing/);
+  assert.match(claimHtml(evidence, 'c2'), /could not confirm[\s\S]*<strong>Unknown<\/strong> · Code could not work this figure out\. No row in the report matches/);
   assert.match(claimHtml(evidence, 'typed:1'), /<strong>Unchecked<\/strong> · .*No code backs it/);
   // A version 3 proposal carries no claims, so every figure in it was typed, even one that matches a report's row.
   const old = merchantEvidence(investigation(t, { calls, summary: 'Captures fell to 60.' }));

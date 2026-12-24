@@ -61,6 +61,45 @@ const REPORT = { store_revenue: 'store revenue', payment_outcomes: 'payment outc
 const PLACE = { cause: 'Cause named', summary: 'Main explanation', cause_note: 'Note on the cause' };
 const place = where => PLACE[where] ?? `Side finding ${where.slice(13)}`;
 
+const WHY = { not_defined: 'The text points to a figure the investigation never defined.',
+  not_read: 'The investigation never read the report this figure names.',
+  not_started: 'The report covers a period that had not started, so nothing in it had happened yet. That is not a zero.',
+  no_answer: 'The report gave no usable answer.', no_history: 'The report has no week before. That history is missing, not zero.',
+  zero_before: 'The week before came to zero, so there is no percentage change to give.',
+  zero_whole: 'The wider total is zero, so there is no share to give.', no_row: 'No row in the report matches what the investigation asked for.',
+  not_usable: 'The investigation asked for this figure in a way the report cannot answer.' };
+const MEASURE = { inr: 'Rupees', delivered_first_try: 'Deliveries that succeeded first try',
+  delivered_after_retries: 'Deliveries that succeeded after retries', not_delivered: 'Deliveries that never succeeded' };
+const KEY = { woocommerce_status: 'store status' };
+const group = pairs => pairs.map(({ key, value }) => `${KEY[key] ?? plain(key)} ${value ?? '(not shown)'}`).join(', ') || 'every row';
+const span = ({ from, to }) => from && to ? `${from} to ${to} IST` : 'No record';
+
+// The periods, rows, filters and sum behind one figure. The result is read from the phrase code wrote, so it is rounded once.
+function workingHtml({ text, why, working: w }) {
+  const amount = v => v ?? 'No record';
+  const compared = w.operation === 'change', [now, before] = w.totals, [first] = w.periods;
+  const comparison = compared && w.has_history ? `${span(w.periods[1])}, the same hours a week earlier`
+    : w.has_history ? 'Nothing: this figure covers one period' : 'Nothing: the report has no week before. That history is missing, not zero';
+  const facts = [[first.name === 'window' ? 'Period' : 'Period (the week before)', span(first)], ['Compared with', comparison],
+    ['Counted as of', w.as_of ? `${w.as_of} IST` : 'Not recorded'], ['Unit', MEASURE[w.measure] ?? label(w.unit)], ['Rows counted', group(w.filters)],
+    ...(w.whole ? [['Share of', group(w.whole)]] : [])];
+  const line = (name, values, tag) => `<tr><th scope="row">${h(name)}</th>${values.map(v => `<td>${h(amount(v))}</td>`).join('')}${tag}</tr>`;
+  const mark = yes => w.whole ? `<td>${yes ? 'Yes' : 'No'}</td>` : '';
+  const result = text && /held level|(?:(?:fell|rose) (?:less than )?)?[\d.]+%|(?<=came to )\S+/.exec(text)?.[0];
+  const sum = compared ? `(${amount(now)} − ${amount(before)}) ÷ ${amount(before)}: ${result}`
+    : w.whole ? `${amount(now)} ÷ ${amount(w.whole_totals[0])}: ${result}` : `The counted rows add up to ${amount(now)}${result === now ? '' : `, written as ${result}`}`;
+  return `<h3>How it was worked out</h3>
+<dl>${facts.map(([name, value]) => `<dt>${h(name)}</dt><dd>${h(value)}</dd>`).join('')}</dl>
+${w.cut_off ? `<p>Incomplete period: the report was asked for records up to ${h(w.asked_to)} IST but was run before then, so it stops early.${
+    w.has_history && w.periods.some(p => p.name === 'week_before') ? ' The week before stops at the same hour.' : ''}</p>` : ''}
+<table><caption>Rows from the report</caption><thead><tr><th scope="col">Group</th>${w.periods.map(p =>
+    `<th scope="col">${p.name === 'window' ? 'This period' : 'Week before'}</th>`).join('')}${w.whole ? '<th scope="col">Counted</th>' : ''}</tr></thead>
+<tbody>${w.rows.map(r => line(group(r.group), r.values, mark(r.counted))).join('')}</tbody>
+<tfoot>${line('Total counted', w.totals, mark(true))}${w.whole ? line('Total of all rows shown', w.whole_totals, '<td></td>') : ''}</tfoot></table>
+${w.left_out ? `<p class="muted">Other rows in this report, not used: ${w.left_out}</p>` : ''}
+${why ? '' : `<p>Calculation: ${h(sum)}</p>`}`;
+}
+
 function title({ id, kind, ref, text }) {
   if (kind === 'record') return ref;
   if (kind === 'figure') return text ?? 'A figure code could not confirm from the records';
@@ -86,11 +125,13 @@ export function claimHtml(evidence, id) {
   const claim = evidence.claims.find(c => c.id === id);
   if (!claim) return '<p>That claim is not part of this investigation.</p>';
   const { kind, label: made, within } = claim, isRecord = kind === 'record';
+  const meaning = claim.why ? `Code could not work this figure out. ${WHY[claim.why]}` : MEANING[made];
   const records = isRecord ? evidence.records.filter(r => [...claim.records, ...claim.named_by].includes(r.id)) : [];
   return `<section aria-label="Evidence for the selected claim"><h2>${h(title(claim))}</h2>
-<p><strong>${h(made[0].toUpperCase() + made.slice(1))}</strong> · ${h(MEANING[made])}</p>
+<p><strong>${h(made[0].toUpperCase() + made.slice(1))}</strong> · ${h(meaning)}</p>
 ${kind === 'explanation' || !within.length ? '' : `<p class="muted">Appears in: ${h(within.map(place).join(', '))}</p>`}
 ${claim.report ? `<p>Read from the ${h(REPORT[claim.report])} report.</p>` : ''}
+${claim.working ? workingHtml(claim) : ''}
 ${isRecord ? `<p>${located(claim)}</p>${claim.cited ? '' : '<p>Named in the text, but not cited as evidence.</p>'}
 ${records.map(recordHtml).join('\n')}` : contextHtml(evidence, claim)}</section>`;
 }
