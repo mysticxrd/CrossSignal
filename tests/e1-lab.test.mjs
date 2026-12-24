@@ -32,13 +32,16 @@ function folder(t) {
 async function lab({ dir, labs }) {
   const opened = await openLab({ caseId: capture.id, policy: 'oracle', dir, lockPath: join(dir, 'batch.lock'), watch });
   labs.push(opened);
+  // A run blocks this process, server included. Past its 5 s keep-alive the server drops an idle socket that fetch may
+  // still reuse, so every request opens its own.
+  const own = { connection: 'close' };
   const post = async (path, fields, origin = opened.url) => {
     const body = new URLSearchParams(fields);
-    const res = await fetch(`${opened.url}${path}`, { method: 'POST', body, redirect: 'manual', headers: { origin } });
+    const res = await fetch(`${opened.url}${path}`, { method: 'POST', body, redirect: 'manual', headers: { ...own, origin } });
     await opened.idle();
     return res;
   };
-  const get = async () => (await fetch(`${opened.url}/`, { headers: { origin: opened.url } })).text();
+  const get = async () => (await fetch(`${opened.url}/`, { headers: { ...own, origin: opened.url } })).text();
   return { ...opened, post, get };
 }
 const of = (events, type) => events.filter(e => e.type === type);

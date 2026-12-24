@@ -85,8 +85,10 @@ async function* since(key, inWindow, W) {
   return reach < 0 ? blocks.at(-1).from : reach === 0 ? W.from : blocks[reach - 1].from;
 }
 
-// The checklist baseline. Rule order is decision 1's; each reads only what its test needs, once.
-export async function* checklist(trigger) {
+// The checklist baseline. Rule order is decision 1's; each reads only what its test needs, once. `without` names one
+// cause whose rule nobody has written yet (e1/first-seen.mjs): that rule never fires and the later ones are tested.
+export async function* checklist(trigger, { without = null } = {}) {
+  const has = cause => cause !== without;
   const now = fromStoreTime(trigger.now.replace(' ', 'T')), W = { from: now - DAY, to: now };
   const [hook, stats, compare] = yield [['webhook_deliveries', { ...W, cursor: null }], ['webhook_delivery_stats', W], ['compare_records', W]];
   const pairs = counts(compare);
@@ -95,7 +97,7 @@ export async function* checklist(trigger) {
   // 1. Webhook disabled → re-enable and replay: mark paid the pending orders whose payment was captured.
   const undelivered = (stats.result?.rows ?? []).some(r => (r.window?.not_delivered ?? 0) > 0);
   const disabled = hook.result?.webhook?.status === 'disabled';
-  if (disabled || undelivered) {
+  if (has('webhook_disabled') && (disabled || undelivered)) {
     const ids = yield* targets(yield* since('pending/captured', pair('pending/captured'), W), W.to, 'pending', 'captured');
     return yield [['propose', proposal('webhook_disabled', `${disabled ? 'The Razorpay webhook is disabled' : 'Deliveries to the Razorpay webhook are failing'}; re-enable it and mark paid the orders whose payment was captured.`,
       [{ type: 'enable_webhook' }, ...(ids.length > 0 ? [{ type: 'mark_orders_paid', order_ids: ids }] : [])])]];
@@ -104,21 +106,24 @@ export async function* checklist(trigger) {
   if (pair('failed/authorized') > 0) {
     const [status] = yield [['wc_system_status', {}]];
     const plugin = status.result?.active_plugins.find(p => p.plugin === AFFECTED_PLUGIN.plugin);
-    const ids = yield* targets(yield* since('failed/authorized', pair('failed/authorized'), W), W.to, 'failed', 'authorized');
+    const affected = has('plugin_670') && plugin && AFFECTED_PLUGIN.versions.includes(plugin.version);
+    const ids = affected || has('late_authorization') ? yield* targets(yield* since('failed/authorized', pair('failed/authorized'), W), W.to, 'failed', 'authorized') : [];
     const recover = ids.length > 0 ? [{ type: 'capture_payments', order_ids: ids }, { type: 'mark_orders_paid', order_ids: ids }] : [];
-    if (plugin && AFFECTED_PLUGIN.versions.includes(plugin.version)) {
+    if (affected) {
       return yield [['propose', proposal('plugin_670', `Razorpay plugin ${plugin.version} is the version issue #670 reports; capture the authorized payments, mark their orders paid and update the plugin.`,
         [...recover, { type: 'update_plugin' }])]];
     }
-    return yield [['propose', proposal('late_authorization', 'Payments authorized after their orders failed; capture them and mark the orders paid.', recover)]];
+    if (has('late_authorization')) {
+      return yield [['propose', proposal('late_authorization', 'Payments authorized after their orders failed; capture them and mark the orders paid.', recover)]];
+    }
   }
   // 4. Pending orders whose payment was captured → wait for the deliveries.
-  if (pair('pending/captured') > 0) {
+  if (has('webhook_delayed') && pair('pending/captured') > 0) {
     return yield [['propose', proposal('webhook_delayed', 'Webhook deliveries are lagging; look again later.', [], now + THRESHOLDS.recheck_hours * 3600)]];
   }
   // 5. One method failing → an outage notice to the orders whose payment by it failed.
   const [outcomes] = yield [['payment_outcomes', W]];
-  const failing = [...counts(outcomes)].find(([k, c]) => k.endsWith('/failed') && rises(c));
+  const failing = has('upi_outage') && [...counts(outcomes)].find(([k, c]) => k.endsWith('/failed') && rises(c));
   if (failing) {
     const method = failing[0].split('/')[0];
     const ids = yield* targets(W.from, W.to, 'failed', 'failed', method);
@@ -128,13 +133,13 @@ export async function* checklist(trigger) {
   // 6. Sessions down → a traffic report. Orders placed stand for sessions: GA4 counts whole days, the window is 24 h.
   const [revenue] = yield [['store_revenue', W]];
   const placed = sumCounts(counts(revenue), k => k.startsWith('placed/'));
-  if (placed.before > 0 && placed.now <= THRESHOLDS.drop * placed.before) {
+  if (has('traffic_drop') && placed.before > 0 && placed.now <= THRESHOLDS.drop * placed.before) {
     return yield [['propose', proposal('traffic_drop', 'Fewer orders are being placed than a week ago; the records agree, so look at where the traffic went.')]];
   }
   // 7. A deploy in the last 48 h → roll back the latest.
   const deploys = yield* pages('list_deploys', {}, r => r);
   const recent = deploys.filter(d => Date.parse(d.created_at) / 1000 >= now - THRESHOLDS.deploy_hours * 3600 && Date.parse(d.created_at) / 1000 <= now);
-  if (recent.length > 0) {
+  if (has('bad_deploy') && recent.length > 0) {
     const latest = recent.at(-1);
     return yield [['propose', proposal('bad_deploy', `A deploy went out in the last ${THRESHOLDS.deploy_hours} h; roll back the latest.`,
       [{ type: 'rollback_deploy', deploy_id: latest.id }], null, [`deploy:${latest.id}`])]];

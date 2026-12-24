@@ -84,6 +84,10 @@ _Avoid_: distractor, red herring, noise
 A real problem the agent notices that did not cause the dip, reported apart from the cause.
 _Avoid_: secondary cause, bonus finding
 
+**First seen**:
+A cause met before anyone has written its rule or named it: the checklist baseline runs without that cause's rule, and an answer is scored on its fix, not on the cause's name.
+_Avoid_: zero-day, unknown, novel
+
 **Answer key**:
 A case's correct cause, affected orders, rupee impact, the kinds of action it accepts and decisive evidence, fixed when the case is made and before any run.
 _Avoid_: label, ground truth, gold
