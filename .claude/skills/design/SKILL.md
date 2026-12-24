@@ -18,6 +18,10 @@ Read the files on the path from trigger to stored result, and cite `file:line`.
 If a recent `docs/owner/` note covers this area, read it too: it shows how the
 owner pictures it now.
 
+For eval work (`AGENTS.md`, Eval work), read its method now. The design and its
+tickets name the method, any unmet prerequisite, and the evaluator, test cases
+or review screen that "build" will unlock.
+
 ## 2. Brainstorm
 
 Ask the questions whose answers would change the design, one at a time,

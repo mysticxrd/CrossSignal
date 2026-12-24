@@ -46,6 +46,8 @@ exists.
    branch. Codex: read `git diff origin/main...HEAD` as a strict reviewer
    hunting bugs. Fix each real finding. Remove dead code, unused exports,
    debug output, comments that repeat the code and changes outside the slice.
+   If the diff is eval work (`AGENTS.md`, Eval work), read its method and check
+   the diff against it.
 3. If the slice has a ticket in `.scratch/<slug>/issues/`, tick its acceptance
    criteria and set its `Status:` to `done`.
 4. Run `npm test`, `npm run lint` and `npm run typecheck`, the three checks CI
@@ -58,7 +60,8 @@ exists.
      numbers from the benchmark the change touches (B01, or the
      order-recovery reports) with run id, date and model; what the runs read
      as well as what they scored; the prediction written before the runs; how
-     to see the change.
+     to see the change. For eval work, add `Eval methods: <names>; from: <the
+     confirmed failure or written rule>; unmet: <prerequisites, or none>`.
    - **Assumptions**: what the proof depends on, one line each, with the one
      that no test or run checks marked "untested". Reviewers check these, not
      only the diff.

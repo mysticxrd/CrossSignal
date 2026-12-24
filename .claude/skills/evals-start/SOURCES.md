@@ -1,8 +1,10 @@
 # Evaluation skills
 
-Start explicitly with `$evals-start` or `/evals-start`. These instructions
-guide agents. They do not enforce access control, reviewer isolation or
-runtime behavior. Verify actual protections separately.
+The owner types `$evals-start` or `/evals-start`; on eval work, agents reach
+the same files by path from AGENTS.md, design and pr. The skills stay switched
+off for automatic invocation. These instructions guide agents. They do not
+enforce access control, reviewer isolation or runtime behavior. Verify actual
+protections separately.
 
 CrossSignal adapted [Shreya Shankar and Hamel Husain's evals-skills](https://github.com/ai-evals-course/evals-skills/tree/80d5f7b0127c7572ed9e9339937adbfd7240ffeb)
 under [Apache 2.0](LICENSE). [sources.json](sources.json) records upstream
