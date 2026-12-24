@@ -1,6 +1,6 @@
 # 05: EVAL-02e — Hybrid evidence inspection and submission
 
-**What to build:** Expose the neutral timeline and on-demand details and persist one independent AI observation.
+**What to build:** Deferred until `.scratch/eval-03-review` is done and the owner asks. Expose the neutral timeline and on-demand details and persist one independent AI observation.
 
 **Blocked by:** 04
 

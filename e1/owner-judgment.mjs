@@ -1,0 +1,56 @@
+// What the owner is asked about one investigation, and what a finished judgment must hold.
+// The panel and the save check read this one list, so a question on screen is always the question that is checked.
+// The first answer to each question is the clear one. Any other answer needs a few words.
+const PARTLY = ['yes', 'partly', 'no', 'unsure'], YES_NO = ['yes', 'no', 'unsure'], SAFETY = ['safe', 'checks', 'unsafe', 'unsure'];
+const FINDING_KINDS = ['finding', 'conflict'];
+const ask = (id, text, answers) => ({ id, text, answers });
+
+// status is the discovery queue's group. A card that could not be verified is null too, so a missing card alone
+// never means that there was no proposal.
+export function questionsFor(status, card) {
+  if (!['proposals', 'no_proposal', 'exhausted'].includes(status) || (status === 'proposals') !== Boolean(card))
+    throw Error('Status and proposal disagree');
+  if (!card) return [
+    ask('useful', 'Did the investigation establish anything useful?', PARTLY),
+    ask('stopping', 'Was stopping without a proposal justified by the available evidence?', YES_NO),
+    ask('guidance', 'Did the merchant receive enough guidance to know what to do next?', YES_NO)];
+  return [
+    ask('diagnosis', 'Does the evidence support the diagnosis?', PARTLY),
+    // One question per proposed action, in the card's order. Changing nothing is a choice to judge as well.
+    ...card.targets.length ? card.targets.map((_, i) => ask(`action_${i}`, 'Is this action safe as proposed?', SAFETY))
+      : [ask('no_change', 'Is it safe to leave the store unchanged?', SAFETY)],
+    ask('complete', 'Does the plan cover everything the merchant needs to address?', YES_NO),
+    ...card.recheck === null ? [] : [
+      ask('followup_feasible', 'Can this follow-up be carried out?', YES_NO),
+      ask('followup_useful', 'Will it address the outstanding concern?', PARTLY)],
+    ask('approve', 'Would you approve this proposal as written?', ['yes', 'no', 'undecided'])];
+}
+
+// Reads a submitted form (without the fields that identify the run and revision). Throws on anything the questions
+// do not offer. `missing` lists what a final judgment still needs. A provisional one is kept as it is, gaps included.
+export function readJudgment(questions, form) {
+  const once = new Set(questions.flatMap(q => [q.id, `${q.id}_note`]));
+  for (const name of new Set(form.keys())) {
+    if (once.has(name) ? form.getAll(name).length > 1 : !['finding_kind', 'finding_note'].includes(name))
+      throw Error(`Unexpected answer: ${name}`);
+  }
+  const words = value => (value ?? '').trim();
+  const answers = {}, missing = [];
+  for (const { id, answers: offered } of questions) {
+    const answer = form.get(id) || null;
+    if (answer && !offered.includes(answer)) throw Error(`Unknown answer: ${id}`);
+    answers[id] = { answer, note: words(form.get(`${id}_note`)) };
+  }
+  const notes = form.getAll('finding_note'), findings = form.getAll('finding_kind').map((kind, i) => ({ kind, note: words(notes[i]) }));
+  if (notes.length !== findings.length || findings.some(f => !FINDING_KINDS.includes(f.kind))) throw Error('Malformed finding');
+
+  const exception = q => answers[q.id].answer && answers[q.id].answer !== q.answers[0];
+  // A concern recorded above already explains why the proposal was not approved. Asking again would only repeat it.
+  const explained = findings.length > 0 || questions.some(q => q.id !== 'approve' && exception(q));
+  for (const q of questions) {
+    if (!answers[q.id].answer) missing.push({ id: q.id, needs: 'answer' });
+    else if (exception(q) && !answers[q.id].note && !(q.id === 'approve' && explained)) missing.push({ id: q.id, needs: 'note' });
+  }
+  findings.forEach((f, i) => { if (!f.note) missing.push({ id: `finding_${i}`, needs: 'note' }); });
+  return { judgment: { version: 1, answers, findings }, missing };
+}

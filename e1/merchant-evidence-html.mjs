@@ -1,5 +1,6 @@
-// Read-only display of prepared evidence (e1/merchant-evidence.mjs). No links, controls or judgments, so any page can
-// place it: the host owns the navigation. Every value is escaped here.
+// Read-only display of prepared evidence (e1/merchant-evidence.mjs). No controls or judgments, so any page can place
+// it. Navigation is the caller's: `link(claimId, text)` writes a reference to another record, plain text unless given.
+// Every value is escaped here.
 import { rupees } from './render.mjs';
 import { escapeHtml as h } from './view-html.mjs';
 
@@ -27,16 +28,18 @@ const observation = ({ at, fields, unreadable, withheld }) => `<div class="obser
     `<dt>${h(label(name))}</dt><dd>${h(shown(name, value, fields.currency))}</dd>`).join('')}</dl>
 ${unreadable.length ? `<p>Could not be read: ${h(names(unreadable))}</p>` : ''}${withheld.length ? `<p class="muted">Not shown: ${h(names(withheld))}</p>` : ''}</div>`;
 
-export const recordHtml = record => `<article class="evidence-record"><h3>${h(KIND[record.kind])} ${h(record.id)}</h3>
+const still = (_, text) => h(text);
+
+export const recordHtml = (record, link = still) => `<article class="evidence-record"><h3>${h(KIND[record.kind])} ${h(record.id)}</h3>
 <p class="muted">Recorded by ${h(record.source)}</p>
 ${record.uncertain ? '<p>Relationship uncertain: its identifiers point to more than one record.</p>' : ''}
 ${record.observations.map(observation).join('')}
 ${record.related.length ? `<p>Related records</p><ul>${record.related.map(r =>
-    `<li>${h(r.id)}${r.uncertain ? ' · Relationship uncertain' : ''}</li>`).join('')}</ul>` : ''}</article>`;
+    `<li>${link(`record:${r.id}`, r.id)}${r.uncertain ? ' · Relationship uncertain' : ''}</li>`).join('')}</ul>` : ''}</article>`;
 
 const STATE = { found: 'Record located', no_payments: 'Looked up: this order has no payments', missing: 'Record could not be located',
   unavailable: 'Record unavailable: a lookup that could have held it gave no usable answer' };
-const located = c => `${h(STATE[c.state])}${c.named_by.length ? ` · named by ${h(c.named_by.join(', '))}` : ''}`;
+const located = (c, link = still) => `${h(STATE[c.state])}${c.named_by.length ? ` · named by ${c.named_by.map(id => link(`record:${id}`, id)).join(', ')}` : ''}`;
 
 export function evidenceHtml(evidence) {
   if (evidence.status === 'no_proposal') return '<p>This investigation ended without a proposal.</p>';
@@ -48,8 +51,8 @@ export function evidenceHtml(evidence) {
 <p class="muted">The investigation named these records. That does not verify its explanation.</p>
 ${evidence.citations.length ? `<ul>${evidence.citations.map(c => `<li>${h(c.ref)} · ${located(c)} · ${
     c.side_finding === null ? 'whole investigation' : `side finding ${c.side_finding + 1}`}</li>`).join('')}</ul>` : '<p>No records were cited.</p>'}
-${evidence.records.filter(isCited).map(recordHtml).join('\n')}</section>${
-    others.length ? `\n<section aria-label="Uncited records"><h2>Named in the text, not cited</h2>${others.map(recordHtml).join('\n')}</section>` : ''}`;
+${evidence.records.filter(isCited).map(r => recordHtml(r)).join('\n')}</section>${
+    others.length ? `\n<section aria-label="Uncited records"><h2>Named in the text, not cited</h2>${others.map(r => recordHtml(r)).join('\n')}</section>` : ''}`;
 }
 
 const MEANING = { recorded: 'A system returned this during the investigation. That does not verify the explanation.',
@@ -108,21 +111,25 @@ function title({ id, kind, ref, text }) {
 
 // Citations beside a claim that is not itself a record. They were made for the whole investigation or one side
 // finding, so they are called context, and every one without a record is counted and named.
-function contextHtml(evidence, { kind, label: made, context }) {
+function contextHtml(evidence, { kind, label: made, context }, link) {
   const cited = context.map(i => evidence.citations[i]), gone = cited.filter(c => ['missing', 'unavailable'].includes(c.state));
   const shownRecords = kind === 'explanation' ? evidence.records.filter(r => cited.some(c => [...c.records, ...c.named_by].includes(r.id))) : [];
   return `<h3>Investigation context</h3>
 ${cited.length ? `<p class="muted">The investigation cited these records without saying which statement each one supports.</p>
-<ul>${cited.map(c => `<li>${h(c.ref)} · ${located(c)} · cited for ${c.side_finding === null ? 'the whole investigation' : `side finding ${c.side_finding + 1}`}</li>`).join('')}</ul>`
+<ul>${cited.map(c => `<li>${link(`record:${c.ref}`, c.ref)} · ${located(c, link)} · cited for ${c.side_finding === null ? 'the whole investigation' : `side finding ${c.side_finding + 1}`}</li>`).join('')}</ul>`
     : `<p>${made === 'calculated' ? 'No individual record was cited beside this figure.' : 'Missing evidence: no record was cited.'}</p>`}
 ${gone.length ? `<p>Missing evidence: ${gone.length} of ${cited.length} citations have no record to show (${h(gone.map(c => c.ref).join(', '))}).</p>` : ''}
-${shownRecords.map(recordHtml).join('\n')}`;
+${shownRecords.map(r => recordHtml(r, link)).join('\n')}`;
 }
 
-// The evidence for the one claim a reader selected, by its id in `evidence.claims`.
-export function claimHtml(evidence, id) {
+// A record no citation or text names is here only because its identifiers tie it to one that is.
+const linked = (evidence, id) => evidence.records.filter(r => `record:${r.id}` === id).map(r => (
+  { id, kind: 'record', label: 'recorded', ref: r.id, linked: true, within: [], state: 'found', records: [r.id], named_by: [] }))[0];
+
+// The evidence for the one claim a reader selected, by its id in `evidence.claims`, or `record:<id>` for any record.
+export function claimHtml(evidence, id, link = still) {
   if (evidence.status !== 'ready') return evidenceHtml(evidence);
-  const claim = evidence.claims.find(c => c.id === id);
+  const claim = evidence.claims.find(c => c.id === id) ?? linked(evidence, id);
   if (!claim) return '<p>That claim is not part of this investigation.</p>';
   const { kind, label: made, within } = claim, isRecord = kind === 'record';
   const meaning = claim.why ? `Code could not work this figure out. ${WHY[claim.why]}` : MEANING[made];
@@ -132,6 +139,6 @@ export function claimHtml(evidence, id) {
 ${kind === 'explanation' || !within.length ? '' : `<p class="muted">Appears in: ${h(within.map(place).join(', '))}</p>`}
 ${claim.report ? `<p>Read from the ${h(REPORT[claim.report])} report.</p>` : ''}
 ${claim.working ? workingHtml(claim) : ''}
-${isRecord ? `<p>${located(claim)}</p>${claim.cited ? '' : '<p>Named in the text, but not cited as evidence.</p>'}
-${records.map(recordHtml).join('\n')}` : contextHtml(evidence, claim)}</section>`;
+${isRecord ? `<p>${located(claim, link)}</p>${claim.cited ? '' : `<p>${claim.linked ? 'Not cited, and not named by its full ID in the text. It is shown because identifiers connect it to a record that was.' : 'Named in the text, but not cited as evidence.'}</p>`}
+${records.map(r => recordHtml(r, link)).join('\n')}` : contextHtml(evidence, claim, link)}</section>`;
 }
