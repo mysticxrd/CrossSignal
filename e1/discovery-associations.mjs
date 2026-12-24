@@ -75,7 +75,8 @@ function records(call) {
 
 // A WooCommerce order anchors external IDs. Stop at each anchor so a
 // conflicting identifier cannot carry a link through to another transaction.
-function ownership(rows) {
+// An ID several orders claim is uncertain. One that no order claims is not.
+export function orderLinks(rows) {
   const edges = new Map(), owners = new Map(), mentions = new Map();
   function connect(a, b) {
     if (!edges.has(a)) edges.set(a, new Set());
@@ -102,17 +103,16 @@ function ownership(rows) {
       if (next.startsWith('order:')) anchors.add(next);
       else group.add(next);
     }
-    const owner = anchors.size === 1 ? [...anchors][0] : null;
-    for (const id of group) owners.set(id, owner);
+    const link = { order: anchors.size === 1 ? [...anchors][0] : null, uncertain: anchors.size > 1 };
+    for (const id of group) owners.set(id, link);
   }
-  function owner(ref) {
-    if (ref.startsWith('order:')) return ref;
+  return function link(ref) {
+    if (ref.startsWith('order:')) return { order: ref, uncertain: false };
     // The only chain of mentions is event -> refund -> payment.
     const links = mentions.get(ref);
-    if (links) return links.size === 1 ? owner([...links][0]) : null;
-    return owners.get(ref) ?? null;
-  }
-  return owner;
+    if (links) return links.size === 1 ? link([...links][0]) : { order: null, uncertain: links.size > 1 };
+    return owners.get(ref) ?? { order: null, uncertain: false };
+  };
 }
 
 export function orderAssociations(head, targets, invocations) {
@@ -121,7 +121,7 @@ export function orderAssociations(head, targets, invocations) {
     requested: unique(requested(call)), aggregate: aggregate.has(call.tool),
     records: records(call), delivery: call.delivery, included_in: call.included_in, replies: call.replies,
   })));
-  const owner = ownership(calls.flatMap(c => c.records));
+  const link = orderLinks(calls.flatMap(c => c.records)), owner = ref => link(ref).order;
   const associate = ref => ({ ref, order: owner(ref) });
   for (const call of calls) {
     call.requested = call.requested.map(associate);
