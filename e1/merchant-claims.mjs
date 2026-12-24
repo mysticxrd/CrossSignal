@@ -4,6 +4,7 @@
 import { canonicalJson } from './canonical.mjs';
 import { maskedFields } from './discovery-card.mjs';
 import { maskString } from './export.mjs';
+import { whyNot, workingOf } from './merchant-figures.mjs';
 import { CAUSE } from './notices.mjs';
 import { renderProposal } from './render.mjs';
 import { REF } from './tools/propose.mjs';
@@ -42,10 +43,13 @@ function figures(proposal, shown, prefix) {
   const holding = id => texts.filter(([, text]) => text.includes(`{${id}}`)).map(([where]) => where);
   const phrases = [...rendering.phrases.filter(p => !rendering.unused.includes(p.id)), ...rendering.unknown.map(id => ({ id, text: null }))];
   return [...phrases.map(({ id, text }) => {
-    const at = resolved.findIndex(r => r.ok && r.id === id);
-    return at < 0 ? { id, kind: 'figure', label: 'unknown', text: null, report: null, within: holding(id) }
-      : { id, kind: 'figure', label: 'calculated', text, report: claims[at].source.tool, within: holding(id) };
-  }), ...typedFigures.map((f, i) => ({ id: `typed:${i + 1}`, kind: 'figure', label: 'unchecked', text: f.text, report: null, within: [f.where] }))];
+    // An id used twice: a claim that is wrong in itself never hides the reason of one a report could have answered.
+    const good = resolved.findIndex(r => r.ok && r.id === id), tries = claims.flatMap((c, i) => c.id === id ? [i] : []);
+    const at = good < 0 ? tries.find(i => whyNot(claims[i], resolved[i]) !== 'not_usable') ?? tries[0] ?? -1 : good;
+    const working = at < 0 ? null : workingOf(claims[at], resolved[at], shown), within = holding(id);
+    return good < 0 ? { id, kind: 'figure', label: 'unknown', text: null, report: working && claims[at].source.tool, why: whyNot(claims[at], resolved[at]), working, within }
+      : { id, kind: 'figure', label: 'calculated', text, report: claims[at].source.tool, why: null, working, within };
+  }), ...typedFigures.map((f, i) => ({ id: `typed:${i + 1}`, kind: 'figure', label: 'unchecked', text: f.text, report: null, why: null, working: null, within: [f.where] }))];
 }
 
 // Records the texts name, each with where. An ID written any other way ("#41") could be an order or an issue.
@@ -56,7 +60,7 @@ function mentions(final) {
 }
 
 // [{ id, kind, label, within }] and by kind: a record's { ref, cited, state, records, named_by }; a figure's { text,
-// report, context }; an explanation's { text, context }. `context` holds places in `citations`: cited for the whole
+// report, why, working, context }; an explanation's { text, context }. `context` holds places in `citations`: cited for the whole
 // investigation or the side finding the claim sits in, and never evidence for this claim in particular.
 export function proposalClaims(proposal, shown, prefix, { citations, locate }) {
   const final = proposal.arguments, named = mentions(final);

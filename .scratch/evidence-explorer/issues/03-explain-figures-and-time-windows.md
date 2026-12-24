@@ -4,8 +4,8 @@
 
 **Blocked by:** 02 (Make claims inspectable)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Changing a contributing row changes the calculation correctly, and changing another row does not.
-- [ ] Missing historical data never appears as zero.
-- [ ] A cut-off window says so.
+- [x] Changing a contributing row changes the calculation correctly, and changing another row does not.
+- [x] Missing historical data never appears as zero.
+- [x] A cut-off window says so.
