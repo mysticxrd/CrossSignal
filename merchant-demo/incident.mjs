@@ -83,21 +83,49 @@ function claimsOf(evidence) {
   // An investigation can rest on report figures alone, with no single record cited.
   for (const name of ['citations', 'claims', 'records']) list(evidence[name], `evidence.${name}`, name === 'claims' ? 1 : 0);
   unique(evidence.claims.map(c => c.id), 'an evidence claim id');
-  for (const c of evidence.claims) need(Object.hasOwn(STANDING, c.label), `evidence claim ${c.id} has an unknown label`);
+  // A record that is named but lost would leave a confirmed finding with nothing to open.
+  const held = new Set(evidence.records.map(r => r.id)), holds = ({ records, named_by }) => [...records, ...named_by].every(id => held.has(id));
+  for (const r of evidence.records) need(r.observations.length > 0 && r.related.every(({ id }) => held.has(id)), `evidence record ${r.id} is incomplete`);
+  for (const c of evidence.citations) need(holds(c), `evidence citation ${c.ref} names a record that is not there`);
+  for (const c of evidence.claims) {
+    need(Object.hasOwn(STANDING, c.label), `evidence claim ${c.id} has an unknown label`);
+    if (c.kind !== 'record') need(c.context.every(i => i < evidence.citations.length), `evidence claim ${c.id} names a citation that is not there`);
+    // "This order has no payments" is recorded with no record to show.
+    else need(holds(c) && (c.label === 'recorded') === (c.state === 'no_payments' || c.records.length > 0), `evidence claim ${c.id} names a record that is not there`);
+  }
   return new Map(evidence.claims.map(c => [c.id, c]));
 }
 
-// A figure for all paid revenue over the alert's own windows must be the alert's: the two are shown side by side.
+// Paid revenue in the evidence, over the alert's own windows, must agree with the alert: the two are shown side by side.
+// A figure read from paid orders of one status holds a part of it, which can only be checked for being too much.
 function checkRevenue(alert, claims) {
   const expected = { window: [alert.dip_window, alert.dip_revenue_paise], week_before: [alert.comparison_window, alert.comparison_revenue_paise] };
   for (const { id, report, working } of claims.values()) {
-    if (report !== 'store_revenue' || working?.measure !== 'inr' || working.filters.length !== 1 || working.filters[0].value !== 'paid') continue;
+    if (report !== 'store_revenue' || working?.measure !== 'inr') continue;
+    const isPaid = ({ key, value }) => key === 'orders' && value === 'paid';
+    const whole = (working.whole ?? working.filters).every(isPaid), rows = working.rows.filter(r => r.group.some(isPaid));
     working.periods.forEach(({ name, from, to }, i) => {
       const [span, paise] = expected[name];
       if (from !== storeTime(span.from) || to !== storeTime(span.to)) return;
-      need(Math.round(Number(working.totals[i].replace(/[₹,]/g, '')) * 100) === paise, `alert revenue is not what evidence claim ${id} says`);
+      const shown = sum(rows.map(r => Math.round(Number(r.values[i].replace(/[₹,]/g, '')) * 100)));
+      need(whole ? shown === paise : shown <= paise, `alert revenue is not what evidence claim ${id} says`);
     });
   }
+}
+
+// Whether a payment was captured within a window: true, false, or null when the evidence cannot say. Razorpay's payment
+// tells when it was created, never when it was captured. Two webhook events do: payment.captured, about the payment, and
+// order.paid, about its Razorpay order (the one the simulated store sends, e1/webhook.mjs). Without one time they agree
+// on, capture lies between the last look that found it not captured (or its creation) and the first that found it captured.
+function capturedWithin({ from, to }, payment, records) {
+  const start = storeTime(from), end = storeTime(to), looks = payment.observations, first = looks.findIndex(o => o.fields.captured === true);
+  const about = { 'payment.captured': payment.id, 'order.paid': looks.at(-1).fields.razorpay_order };
+  const told = new Set(records.filter(r => r.kind === 'webhook').map(r => r.observations.at(-1).fields)
+    .filter(f => f.about && f.about === about[f.event] && f.created_at).map(f => f.created_at));
+  const event = told.size === 1 ? [...told][0] : undefined;
+  const after = event ?? looks[first - 1]?.at ?? looks[first].fields.created_at, before = event ?? looks[first].at;
+  if (after && before && after >= start && before <= end) return true;
+  return (before && before < start) || (after && after >= end) ? false : null;
 }
 
 // The one kind of fix the demo can show so far: marking an order paid, which is right only for an order still pending
@@ -107,7 +135,7 @@ function readProposal(proposal, evidence, { gap_paise: gap, dip_window: dip }) {
   fields(proposal, ['action', 'orders'], 'proposal');
   need(proposal.action === 'mark_orders_paid', `proposal.action ${proposal.action} is not one the demo can show`);
   const latest = id => evidence.records.find(r => r.id === id)?.observations.at(-1).fields;
-  let explained = 0;
+  let explained = 0, untimed = 0;
   for (const o of list(proposal.orders, 'proposal.orders')) {
     fields(o, ['id', 'paise'], 'proposal order');
     need(isTime(o.id), `order ${o.id} is not an order number`);
@@ -115,14 +143,20 @@ function readProposal(proposal, evidence, { gap_paise: gap, dip_window: dip }) {
     need(seen, `order ${o.id} has no evidence`);
     need(seen.status === 'pending', `order ${o.id} is ${seen.status} in the evidence, not pending`);
     need(isPaise(o.paise) && seen.amount_paise === o.paise, `order ${o.id} is worth a different amount in the evidence`);
-    const paid = record.related.filter(r => r.id.startsWith('pay_') && !r.uncertain).map(r => latest(r.id))
-      .find(p => p?.status === 'captured' && p.captured === true && p.refunded_paise === 0 && p.amount_paise === o.paise);
-    need(paid, `order ${o.id} has no captured payment of its amount in the evidence`);
+    const payment = record.related.filter(r => r.id.startsWith('pay_') && !r.uncertain).find(({ id }) => {
+      const p = latest(id);
+      return p.status === 'captured' && p.captured === true && p.refunded_paise === 0 && p.amount_paise === o.paise;
+    });
+    need(payment, `order ${o.id} has no captured payment of its amount in the evidence`);
     // Only money paid during the dip can be part of the gap. An older stuck order is worth fixing but explains none of it.
-    if (paid.created_at >= storeTime(dip.from) && paid.created_at < storeTime(dip.to)) explained += o.paise;
+    const during = capturedWithin(dip, evidence.records.find(r => r.id === payment.id), evidence.records);
+    if (during) explained += o.paise;
+    else if (during === null) untimed += o.paise;
   }
   unique(proposal.orders.map(o => o.id), 'a proposal order');
-  return { ...proposal, recoverable_paise: sum(proposal.orders.map(o => o.paise)), unexplained_paise: Math.max(0, gap - explained) };
+  // The gap in three parts: what these orders explain, what they may explain, and what they do not.
+  const rest = Math.max(0, gap - explained), untimed_paise = Math.min(rest, untimed);
+  return { ...proposal, recoverable_paise: sum(proposal.orders.map(o => o.paise)), untimed_paise, unexplained_paise: rest - untimed_paise };
 }
 
 // One decision's prepared branch, or null when none was prepared. `applied` holds the orders really changed. `windows`

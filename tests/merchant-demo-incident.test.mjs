@@ -48,13 +48,49 @@ test('an incident with no proposal only monitors, and a branch not prepared read
   assert.equal(read(raw => { raw.branches.approve = null; }).branches.approve, null);
 });
 
-test('an order paid before the dip is worth fixing but explains none of the gap', () => {
-  const { proposal } = read(raw => { paymentOf(raw).created_at = '2026-11-20 10:00:00'; });
-  assert.deepEqual([proposal.recoverable_paise, proposal.unexplained_paise], [1200000, 2150000]);
+test('an order counts toward the gap by when its payment was captured, not created', () => {
+  const PAY = 'pay_Example0000001', ORDER = 'order_Example0000001', early = '2026-12-03 13:59:00'; // a minute before the dip
+  const split = edit => { const { proposal: p } = read(edit); return [p.recoverable_paise, p.untimed_paise, p.unexplained_paise]; };
+  const events = (...sent) => raw => {
+    paymentOf(raw).created_at = early;
+    sent.forEach(([event, about, created_at], i) => raw.evidence.records.push({ id: `evt_Example000000${i}`, kind: 'webhook', related: [],
+      observations: [{ at: '2026-12-04 14:00:00', fields: { event, about, created_at } }] }));
+  };
+  const looks = (...seen) => raw => {
+    const { observations } = raw.evidence.records.find(r => r.id === PAY), [look] = observations;
+    observations.splice(0, 1, ...seen.map(([at, captured]) => ({ ...look, at, fields: { ...look.fields, captured } })));
+  };
+  assert.deepEqual(split(), [1200000, 0, 2000000]);
+  assert.deepEqual(split(raw => { paymentOf(raw).created_at = early; }), [1200000, 150000, 2000000], 'created before, captured at an unknown time');
+  assert.deepEqual(split(raw => { delete paymentOf(raw).created_at; }), [1200000, 150000, 2000000], 'no time at all');
+  const during = '2026-12-03 14:01:00', before = '2026-12-03 13:59:30';
+  for (const [event, about] of [['payment.captured', PAY], ['order.paid', ORDER]]) {
+    assert.deepEqual(split(events([event, about, during])), [1200000, 0, 2000000], `${event} says during`);
+    assert.deepEqual(split(events([event, about, before])), [1200000, 0, 2150000], `${event} says before`);
+  }
+  for (const sent of [[['payment.authorized', PAY, during]], [['payment.captured', 'pay_Example0000002', during]], [['order.paid', ORDER, during], ['payment.captured', PAY, before]]]) {
+    assert.deepEqual(split(events(...sent)), [1200000, 150000, 2000000], `${JSON.stringify(sent)} settles nothing`);
+  }
+  assert.deepEqual(split(looks(['2026-12-04 16:00:00', true])), [1200000, 150000, 2000000], 'first seen captured after the dip');
+  assert.deepEqual(split(looks(['2026-12-04 14:00:00', false], ['2026-12-04 16:00:00', true])), [1200000, 0, 2150000], 'still not captured when the dip ended');
+});
+
+test('a revenue figure for one status is a part of the alert, and may be smaller but never larger', () => {
+  const processing = (raw, dip) => {
+    raw.evidence.claims.find(c => c.id === 'c1').working.filters.push({ key: 'woocommerce_status', value: 'processing' });
+    Object.assign(raw.alert, { dip_revenue_paise: dip, gap_paise: 10000000 - dip, gap_pct: (10000000 - dip) / 100000 });
+  };
+  assert.equal(read(raw => processing(raw, 7000000)).alert.gap_pct, 30);
+  assert.throws(() => read(raw => processing(raw, 1000000)), /not what evidence claim c1 says/);
 });
 
 test('an investigation resting on report figures alone is accepted', () => {
-  const figuresOnly = raw => { noChange(raw); raw.evidence.citations = []; raw.evidence.records = []; };
+  const figuresOnly = raw => {
+    noChange(raw);
+    raw.steps.shift(); // the traffic step rests on two records
+    const claims = raw.evidence.claims.filter(c => c.kind !== 'record').map(c => ({ ...c, context: [] }));
+    Object.assign(raw.evidence, { citations: [], records: [], claims });
+  };
   assert.equal(read(figuresOnly).evidence.records.length, 0);
 });
 
@@ -86,6 +122,17 @@ const REFUSED = [
   ['withheld evidence', raw => { raw.evidence = { status: 'withheld' }; }, /evidence is withheld/],
   ['no evidence', raw => { raw.evidence = null; }, /evidence is missing/],
   ['revenue the evidence contradicts', raw => { Object.assign(raw.alert, { dip_revenue_paise: 1000000, gap_paise: 9000000, gap_pct: 90 }); }, /not what evidence claim c1 says/],
+  ['a share whose whole the alert contradicts', raw => {
+    const { working } = raw.evidence.claims.find(c => c.id === 'c1');
+    Object.assign(working, { whole: working.filters, filters: [...working.filters, { key: 'woocommerce_status', value: 'processing' }] });
+    Object.assign(raw.alert, { dip_revenue_paise: 7000000, gap_paise: 3000000, gap_pct: 30 });
+  }, /not what evidence claim c1 says/],
+  ['a lost record', raw => { raw.evidence.records = raw.evidence.records.filter(r => r.kind !== 'traffic_day'); }, /names a record that is not there/],
+  ['a lost record only a claim names', raw => { raw.evidence.citations.pop(); raw.evidence.records.pop(); }, /evidence claim .* that is not there/],
+  ['a record claim emptied of its record', raw => { raw.evidence.claims.at(-1).records = []; }, /evidence claim record:\S+ names a record/],
+  ['a record never observed', raw => { raw.evidence.records.at(-1).observations = []; }, /is incomplete/],
+  ['a related record that is lost', raw => { raw.evidence.records[0].related.push({ id: 'pay_Lost0000000001', uncertain: false }); }, /is incomplete/],
+  ['a lost citation', raw => { raw.evidence.citations.pop(); }, /names a citation that is not there/],
   ['no steps', raw => { raw.steps = []; }, /steps needs 1/],
   ['a step nothing backs', raw => { raw.steps[0].claims = []; }, /traffic claims needs 1/],
   ['a step backed by no known claim', raw => { raw.steps[0].claims = ['c9']; }, /points at no claim c9/],
