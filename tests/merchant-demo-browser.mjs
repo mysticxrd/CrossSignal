@@ -40,6 +40,8 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await seen(check(1, 'Website visits and checkouts'), 'previous');
   await go('findings');
   await seen(findings, 'skipped');
+  const amounts = await page.locator('[data-screen=findings] .figures b').evaluateAll(all => all.map(b => [b.textContent, getComputedStyle(b).fontSize, b.getBoundingClientRect().bottom <= innerHeight]));
+  assert.deepEqual(amounts, [['₹12,000', '26px', true], ['₹20,000', '26px', true]], `${size}: both parts of the gap, as large as each other and seen without scrolling`);
   await shot('findings');
   // The browser's own Back and Forward move between screens and never leave the demo.
   await page.goBack();

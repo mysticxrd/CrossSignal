@@ -15,8 +15,8 @@ const paymentOf = raw => raw.evidence.records.find(r => r.id === 'pay_Example000
 
 test('the fictional incident reads as designed, and its committed file is what the evidence code makes', () => {
   assert.equal(exampleText(), committed);
-  const { alert, findings, proposal, disclosure } = read();
-  assert.deepEqual([alert.gap_paise, proposal.recoverable_paise, proposal.unexplained_paise], [3200000, 1200000, 2000000]);
+  const { alert, findings, gap, proposal, disclosure } = read();
+  assert.deepEqual([alert.gap_paise, proposal.recoverable_paise, gap.unexplained_paise], [3200000, 1200000, 2000000]);
   assert.equal(alert.gap_pct, gapPct({ comparisonPaise: alert.comparison_revenue_paise, dipPaise: alert.dip_revenue_paise }));
   assert.deepEqual(findings.map(f => f.standing), ['confirmed', 'confirmed', 'likely', 'unknown']);
   assert.match(disclosure.investigation, /written by hand\. No AI ran/);
@@ -42,15 +42,18 @@ test('applying the fix and revenue recovering are separate results', () => {
 });
 
 test('an incident with no proposal only monitors, and a branch not prepared reads as null', () => {
-  const { proposal, branches } = read(noChange);
+  const { gap, proposal, branches } = read(noChange);
   assert.equal(proposal, null);
+  assert.deepEqual(gap, { explained_paise: 0, untimed_paise: 0, unexplained_paise: 3200000 });
   assert.deepEqual([Object.keys(branches), branches.monitor.changed], [['monitor'], 'none']);
   assert.equal(read(raw => { raw.branches.approve = null; }).branches.approve, null);
 });
 
 test('an order counts toward the gap by when its payment was captured, not created', () => {
   const PAY = 'pay_Example0000001', ORDER = 'order_Example0000001', early = '2026-12-03 13:59:00'; // a minute before the dip
-  const split = edit => { const { proposal: p } = read(edit); return [p.recoverable_paise, p.untimed_paise, p.unexplained_paise]; };
+  const split = edit => { const { proposal, gap } = read(edit);
+    assert.equal(gap.explained_paise + gap.untimed_paise + gap.unexplained_paise, 3200000);
+    return [proposal.recoverable_paise, gap.untimed_paise, gap.unexplained_paise]; };
   const events = (...sent) => raw => {
     paymentOf(raw).created_at = early;
     sent.forEach(([event, about, created_at], i) => raw.evidence.records.push({ id: `evt_Example000000${i}`, kind: 'webhook', related: [],
