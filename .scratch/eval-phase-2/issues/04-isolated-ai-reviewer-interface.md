@@ -1,10 +1,11 @@
 # 04: EVAL-02d — Isolated AI reviewer interface
 
-**What to build:** Deferred until `.scratch/eval-03-review` is done and the owner asks. Limit a fresh subscription agent to one assigned investigation after owner finalization and authorization.
+**What to build:** Prove that a manual handoff isolates one subscription reviewer. Use fictional material only. Any agent execution requires separate permission.
 
 **Blocked by:** 03
 
 **Status:** ready-for-agent
 
-- [ ] Reuse masked proposal data and enforce first impression before trace access. Refuse unsafe environments and paid fallback.
-- [ ] Prove isolation on fictional material including attempted access to files, shell, owner notes, outcomes and other assignments.
+- [ ] Use one existing subscription and identical neutral instructions in fresh contexts without parent history. Inspect the briefing and project instructions.
+- [ ] Test actual access to files, shell, tools, repository, raw logs, other assignments, owner notes, answer keys, grades and outcomes. Stop on any leak or unverified boundary and record the gap. No paid fallback.
+- [ ] Deliver only the masked proposal until the impression is saved. Probe premature trace access and failed saves. For no proposal and exhaustion preserve the ending and start at observation.
