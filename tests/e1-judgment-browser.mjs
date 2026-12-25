@@ -14,7 +14,8 @@ const SCREENS = { desktop: [1280, 800], tablet: [1000, 800], phone: [390, 844] }
 
 async function visit(browser, size, press) {
   const folder = mkdtempSync(join(tmpdir(), 'e1-judgment-ui-')), name = `${size}, ${press}`;
-  const { server, url } = await serveJudgments(fictionalDiscovery(folder), openJudgments(join(folder, 'judgments.sqlite')));
+  const discovery = fictionalDiscovery(folder);
+  const { server, url } = await serveJudgments(discovery, openJudgments(join(folder, 'judgments.sqlite')));
   const context = await browser.newContext({ viewport: { width: SCREENS[size][0], height: SCREENS[size][1] }, hasTouch: size === 'phone' }), page = await context.newPage();
   const errors = [], external = [];
   page.setDefaultTimeout(8000);
@@ -173,6 +174,19 @@ async function visit(browser, size, press) {
     await at('#a1-e4:visible').waitFor();
     assert.match(await at('#a1-e4').innerText(), /wc_list_orders[\s\S]*12136/);
     await fits();
+    // After access is revoked, removing the first row's unavailable links must
+    // leave both findings intact, including the owner-only row without selectors.
+    discovery.fictionalReviews.delete('recovery');
+    await page.reload();
+    assert.equal(await at('.opinion').count(), 0);
+    await pick('passage', 'None');
+    await pick('prior', 'None');
+    const reply = page.waitForResponse(r => r.request().method() === 'POST');
+    await go('[data-stage=final]');
+    assert.equal((await reply).status(), 200);
+    await page.waitForFunction(() => document.activeElement.id === 'saved');
+    assert.deepEqual(await at('[name=finding_note]').evaluateAll(fields => fields.map(f => f.value)),
+      ['First <script>fiction</script>', 'Second']);
     await go('.finding:first-child .buttons');
     assert.equal(await at(field(1, 'note')).inputValue(), 'Second');
     await go('[data-stage=final]');

@@ -113,6 +113,14 @@ function start() {
       };
       passage.select.oninput = prior.select.oninput = who;
       who();
+    } else {
+      // A revoked link can still be cleared on another row. Keep both columns aligned.
+      for (const key of ['passage', 'prior']) {
+        const blank = tag('input', '');
+        blank.type = 'hidden';
+        blank.name = 'finding_' + key;
+        row.append(blank);
+      }
     }
     pick('support', 'Does the evidence support this finding?', [['', 'Choose an answer'],
       ['supported', 'Supported'], ['unsupported', 'Unsupported'], ['unresolved', 'Unresolved']]);
