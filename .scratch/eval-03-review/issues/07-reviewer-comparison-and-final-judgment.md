@@ -4,8 +4,8 @@
 
 **Blocked by:** 05 (Evidence-linked findings) and 06 (Owner-controlled reviewer reveal)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Code works out who raised a finding from its links: the owner alone, a reviewer first, or both independently. Agreement on approval is never reported as agreement on a finding.
-- [ ] The page shows what evidence each reviewer had, and says when their identity or evidence is unknown.
-- [ ] The queue moves to the next unfinished investigation and ends when every judgment is final. Deferred ones stay unresolved.
+- [x] Code works out who raised a finding from its links: the owner alone, a reviewer first, or both independently. Agreement on approval is never reported as agreement on a finding.
+- [x] The page shows what evidence each reviewer had, and says when their identity or evidence is unknown.
+- [x] The queue moves to the next unfinished investigation and ends when every judgment is final. Deferred ones stay unresolved.

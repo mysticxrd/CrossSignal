@@ -80,7 +80,7 @@ test('only an explicit reveal saves gaps and records the exact opinions before d
     assert.equal(saved[0].judgment.findings[0].note, 'Before reveal');
     assert.ok(Object.values(saved[0].judgment.answers).every(a => a.answer === null));
     const shown = await read(path);
-    assert.ok(shown.includes('My original note for ' + key + '.\nI read the first turn.'));
+    assert.ok(shown.replace(/<\/?span[^>]*>/g, '').includes('My original note for ' + key + '.\nI read the first turn.'));
     assert.match(shown, /Reviewer identity uncertain[\s\S]*&lt;script&gt;alert\(9\)&lt;\/script&gt;/);
     assert.doesNotMatch(shown, /data-stage="reveal"|<script>alert|Compare outcomes/);
     const again = openJudgments(join(folder, 'judgments.sqlite'));
@@ -140,6 +140,62 @@ test('failed provisional or reveal insert rolls back both, and a stale window ca
   assert.match(await read('/1'), /Fictional reader A/);
 });
 
+const choices = (page, attr) => JSON.parse(new RegExp('data-' + attr + '="([^"]+)"').exec(page)[1].replaceAll('&quot;', '"'));
+test('only matching links establish independent overlap, regardless of approval or support', async t => {
+  const { discovery, read, post, store } = await open(t);
+  const start = await read('/1'), before = { ...hidden(start), stage: 'reveal', approve: 'yes', finding_kind: 'finding', finding_note: 'Mine' };
+  assert.deepEqual(choices(start, 'passages'), []);
+  assert.equal((await post('/1', { ...before, finding_passage: 'a' }))[0], 409);
+  assert.equal((await post('/1', before))[0], 200);
+  const page = await read('/1'), source = discovery.sources.get('recovery');
+  assert.match(page, /Evidence available: Attempt 1 · turn 1/);
+  assert.match(page, /Evidence unknown/);
+  const [[prior]] = choices(page, 'earlier-notes'), [, [passage, p]] = choices(page, 'passages');
+  assert.equal(p.id, 'op-0-1');
+  assert.match(p.label, /I read the first turn/);
+  const base = { ...hidden(page), ...CLEAR, stage: 'final' };
+  const row = { finding_kind: 'finding', finding_note: 'Mine', finding_passage: passage, finding_prior: prior };
+  for (const bad of [{ finding_origin: 'both' }, { finding_prior: passage }, { finding_support: 'yes' }])
+    assert.equal((await post('/1', { ...base, ...row, ...bad }))[0], 409);
+  const [status, gaps] = await post('/1', { ...base, ...row });
+  assert.deepEqual([status, JSON.parse(gaps)], [422, [{ id: 'finding_0', needs: 'support' }]]);
+  const entries = discovery.fictionalReviews, entry = entries.get('recovery');
+  entries.delete('recovery');
+  assert.equal((await post('/1', { ...base, ...row, finding_support: 'supported' }))[0], 409);
+  entries.set('recovery', entry);
+  await post('/2', { ...hidden(await read('/2')), stage: 'reveal' });
+  assert.equal((await post('/2', { ...hidden(await read('/2')), stage: 'provisional', ...row, finding_prior: '' }))[0], 409);
+  const rows = [row, { ...row, finding_prior: '' }, { ...row, finding_passage: '', finding_prior: '' }];
+  const fields = [...Object.entries(base), ...rows.flatMap((r, i) => Object.entries({ ...r,
+    finding_support: ['unsupported', 'supported', 'unresolved'][i] }))];
+  for (let i = 0; i < 2; i++) assert.equal((await post('/1', fields))[0], 200);
+  const history = store.history(source);
+  assert.equal(history.length, 2);
+  assert.deepEqual(history[1].judgment.findings.map(f => [f.origin, f.support]),
+    [['both', 'unsupported'], ['reviewer', 'supported'], ['owner', 'unresolved']]);
+});
+
+test('the queue wraps, keeps deferred work open and finishes only after the last final', async t => {
+  const { url, read } = await open(t);
+  const save = async (path, answers, stage = 'final') => {
+    const response = await fetch(url + path, { method: 'POST', headers: { origin: url },
+      body: new URLSearchParams({ ...hidden(await read(path)), ...answers, stage }) });
+    assert.equal(response.status, 200);
+    return response.headers.get('X-Next');
+  };
+  assert.equal(await save('/1', { diagnosis: 'no' }, 'defer'), '/2');
+  assert.match(await read('/1'), /Deferred · still needs/);
+  assert.equal((await fetch(url)).url, url + '/2');
+  assert.equal(await save('/3', { diagnosis: 'yes', no_change: 'safe', complete: 'yes', followup_feasible: 'yes',
+    followup_useful: 'yes', approve: 'yes' }), '/4');
+  assert.equal(await save('/4', stopped), '/5');
+  assert.equal(await save('/5', stopped), '/2');
+  assert.equal(await save('/2', { diagnosis: 'yes', action_0: 'safe', complete: 'yes', approve: 'yes' }), '/1');
+  assert.doesNotMatch(await read('/1'), /Review complete/);
+  assert.equal(await save('/1', CLEAR), null);
+  assert.match(await read('/1'), /Review complete/);
+});
+
 const stopped = { useful: 'yes', stopping: 'yes', guidance: 'yes' };
 for (const [path, title, ending] of [['/4', 'Stopped without a proposal', 'no action'], ['/5', 'Both attempts exhausted', 'crashed']]) {
   test(title + ' shows only the three questions and keeps its own answers', async t => {
@@ -175,7 +231,7 @@ for (const [path, title, ending] of [['/4', 'Stopped without a proposal', 'no ac
 }
 
 const finding = (note, link = '', other = '', mark = '') => Object.entries({
-  finding_kind: other ? 'conflict' : 'finding', finding_note: note, finding_link: link, finding_other: other, finding_mark: mark,
+  finding_kind: other ? 'conflict' : 'finding', finding_note: note, finding_support: 'unresolved', finding_link: link, finding_other: other, finding_mark: mark,
 });
 const targetsOf = html => new Map(JSON.parse(/data-targets="([^"]+)"/.exec(html)[1].replaceAll('&quot;', '"')));
 const target = (html, id) => [...targetsOf(html)].find(([, t]) => (t.step ?? t.claim) === id)[0];
@@ -203,8 +259,8 @@ test('multiple findings keep their own optional evidence through retries, correc
     const history = store.history(source);
     assert.deepEqual(history.map(row => row.stage), ['provisional', 'final', 'correction']);
     assert.deepEqual(history.map(row => row.judgment.findings), [
-      ...['', 'Both'].map(note => [{ kind: 'conflict', note, link, other, mark }, { kind: 'finding', note: words }]),
-      [{ kind: 'finding', note: 'One', link: other }]]);
+      ...['', 'Both'].map(note => [{ kind: 'conflict', note, link, other, mark, support: 'unresolved', origin: 'owner' }, { kind: 'finding', note: words, support: 'unresolved', origin: 'owner' }]),
+      [{ kind: 'finding', note: 'One', link: other, support: 'unresolved', origin: 'owner' }]]);
   }
 });
 

@@ -28,6 +28,8 @@ main{max-width:700px;padding-top:18px}article{margin-top:18px}.evidence{margin-t
 .recording .explorer{width:100%;margin:16px 0}.recording .explorer:not(.tabbed){grid-template-columns:minmax(150px,1fr) minmax(0,3fr) minmax(90px,.6fr)}
 .explorer pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto}
 .tabs button{font:inherit;min-height:44px;padding:8px 14px;border-radius:7px;cursor:pointer}
+.opinion{border-top:1px solid var(--rule);margin-top:12px;padding:8px 0}.opinion summary{cursor:pointer;font-weight:650}
+.opinion .words{white-space:pre-wrap}.opinion span:focus{background:#dcf3ec}.origin{font-weight:600;color:var(--accent)}
 .finding label{display:block;clear:both;margin-top:8px;font-size:14px}
 .finding select{min-width:0;max-width:100%;flex:1;font:inherit;color:inherit;background:white;border:1px solid #71878d;border-radius:7px;padding:6px;min-height:44px}
 .finding .pick{display:flex;gap:6px;margin-top:4px}.finding button{font-size:14px;padding:6px 10px}
@@ -101,37 +103,59 @@ function permitted(source, entry) {
   return { opinions, receipt: JSON.stringify({ permission, ids: opinions.map(o => o.id) }) };
 }
 
+// Addresses include the approved words, their position, and this run. Never accept a
+// matching text fragment, reviewer name, or array index supplied by the browser alone.
+function findingSources(source, reveal, allowed, history) {
+  const passages = new Map(), earlier = new Map();
+  if (reveal && allowed?.receipt === reveal.opinions) {
+    for (const [i, o] of allowed.opinions.entries()) {
+      for (const [j, line] of o.words.split('\n').entries()) {
+        if (line.trim()) passages.set(binding(source, [allowed.receipt, o.id, j]),
+          { id: `op-${i}-${j}`, label: `Opinion ${i + 1} · line ${j + 1} · ${line}` });
+      }
+    }
+    history[reveal.revision].judgment.findings.forEach((f, i) => {
+      if (f.note) earlier.set(binding(source, ['before', reveal.revision, i]), f.note);
+    });
+  }
+  return { passages, earlier };
+}
+
 function originals(reveal, allowed) {
   if (!reveal) return '';
   if (allowed?.receipt !== reveal.opinions) return '<p>Reviewer opinions unavailable.</p>';
   return `<section aria-label="Reviewer opinions"><h2>Reviewer opinions</h2>
 <p class="note">Revealed ${h(reveal.shown_at)} UTC. Your earlier answers are saved.</p>
-${allowed.opinions.map(o => `<h3>${h(o.reviewer ?? 'Reviewer identity uncertain')}</h3><p class="words">${h(o.words)}</p>`).join('')}</section>`;
+${allowed.opinions.map((o, i) => `<details class="opinion"><summary>Opinion ${i + 1} · ${h(o.reviewer ?? 'Reviewer identity uncertain')}</summary>
+<p class="note">${Array.isArray(o.evidence) ? 'Evidence available: ' + h(o.evidence.join(', ') || 'None') : 'Evidence unknown'}</p>
+<p class="words">${o.words.split('\n').map((line, j) => `<span id="op-${i}-${j}" tabindex="-1">${h(line)}</span>`).join('\n')}</p></details>`).join('')}</section>`;
 }
 
-function form(questions, card, source, history, targets, reveal, allowed) {
+function form(questions, card, source, history, targets, reveal, allowed, sources, complete) {
   const last = history.at(-1), finished = last && last.stage !== 'provisional';
   const names = card ? actionNames(card) : [];
   const actions = new Map(names.map((name, i) => [`action_${i}`, { name, place: `Action ${i + 1} of ${names.length}` }]));
   const earlier = history.length > 1 ? ` · ${history.length - 1} earlier ${history.length === 2 ? 'version' : 'versions'} kept` : '';
   return `<form class="judgment" autocomplete="off" aria-label="Your judgment"><h2>Your judgment</h2>
 <p id="saved" class="note" tabindex="-1">${last ? `${STAGE[last.stage]} · ${last.saved_at} UTC${earlier}` : 'Nothing saved yet'}</p>
+${complete ? '<p role="status">All judgments are final. Review complete.</p>' : last?.judgment.deferred ? '<p>Deferred · still needs a final judgment</p>' : ''}
 ${originals(reveal, allowed)}
 <noscript><p>Turn on JavaScript to answer. Nothing can be saved without it.</p></noscript>
 <input type="hidden" name="revision" value="${history.length}"><input type="hidden" name="binding" value="${judgmentBinding(source, history.length)}">
 ${questions.map(q => question(q, actions.get(q.id), last?.judgment.answers[q.id])).join('\n')}
 <div class="summary" aria-live="polite"></div>
-<div id="findings" data-targets="${h(JSON.stringify([...targets]))}" data-saved="${h(JSON.stringify(last?.judgment.findings ?? []))}"></div>
+<div id="findings" data-passages="${h(JSON.stringify([...sources.passages]))}" data-earlier-notes="${h(JSON.stringify([...sources.earlier]))}" data-targets="${h(JSON.stringify([...targets]))}" data-saved="${h(JSON.stringify(last?.judgment.findings ?? []))}"></div>
 <button type="button" id="add-finding">Add finding</button>
 <p class="draft note" role="status"></p><p class="error" role="alert"></p>
 <div class="buttons">${finished ? '<button type="button" class="main" data-stage="final">Save a correction</button>'
-    : '<button type="button" data-stage="provisional">Save for now</button><button type="button" class="main" data-stage="final">Save final judgment</button>'}</div>
+    : '<button type="button" data-stage="provisional">Save for now</button><button type="button" data-stage="defer">Defer and continue</button><button type="button" class="main" data-stage="final">Save final judgment</button>'}</div>
 ${finished || reveal ? '' : '<p class="note">Save your answers so far, including gaps, before reading other opinions.</p><button type="button" data-stage="reveal">Save and reveal reviewer opinions</button>'}</form>`;
 }
 
 // Reloading then shows the newer judgment and drops this draft, so these say what to do first.
 const COPY = 'Copy your words before you reload this page.';
-const REFUSED = { 'Reveal unavailable': 'Reviewer opinions are unavailable. Your answers are still on this page.',
+const REFUSED = { 'Unknown source': 'Choose a source from the current reveal or remove the link.',
+  'Reveal unavailable': 'Reviewer opinions are unavailable. Your answers are still on this page.',
   'Unknown evidence': 'Choose recorded evidence from this investigation or remove the link.',
   'Conflicting revision': `A newer judgment was saved from another window. ${COPY}`, 'Stale form': `This page is out of date. ${COPY}`,
   'Judgment already final': `A final judgment was saved from another window. ${COPY}` };
@@ -139,8 +163,21 @@ const REFUSED = { 'Reveal unavailable': 'Reviewer opinions are unavailable. Your
 // Keep discoveryQueue's group with the pinned run. A restart can still end normally without a proposal.
 export function judgmentPanel({ queue, sources, previous, fictionalReviews }, store) {
   const runs = ['proposals', 'no_proposal', 'exhausted'].flatMap(status => queue[status].map(key => ({ status, key })));
+  // Start after the run just reviewed, wrap once, and return to deferred work last.
+  function next(position) {
+    let deferred;
+    for (let i = 0; i < runs.length; i++) {
+      const index = (position + i) % runs.length;
+      const last = store.history(sources.get(runs[index].key)).at(-1);
+      if (!last || last.stage === 'provisional') {
+        if (!last?.judgment.deferred) return '/' + (index + 1);
+        deferred ??= '/' + (index + 1);
+      }
+    }
+    return deferred;
+  }
   return async (req, send) => {
-    if (req.url === '/') return send(303, '', 'text/plain', '/1');
+    if (req.url === '/') return send(303, '', 'text/plain', next(0) ?? '/1');
     if (MODULES.has(req.url)) return send(200, MODULES.get(req.url), 'text/javascript');
     const n = /^\/[1-9]\d*$/.test(req.url) ? Number(req.url.slice(1)) : 0;
     if (!runs[n - 1]) return n === 1 && !runs.length && req.method === 'GET'
@@ -163,20 +200,21 @@ export function judgmentPanel({ queue, sources, previous, fictionalReviews }, st
     if (trace.status !== 'recorded') return send(409, 'The saved attempts could not be verified.', 'text/plain');
     const evidence = proposed ? merchantEvidence(source) : null;
     const questions = questionsFor(status, card), targets = evidenceTargets(source, evidence, trace);
+    const reveal = store.reveal(source), history = store.history(source);
+    const allowed = (reveal || fields?.get('stage') === 'reveal') && permitted(source, fictionalReviews?.get(key));
+    const links = findingSources(source, reveal, allowed, history);
     if (fields) {
       try {
-        const allowed = fields.get('stage') === 'reveal' && permitted(source, fictionalReviews?.get(key));
-        store.save(source, questions, fields, targets, allowed?.receipt);
+        store.save(source, questions, fields, targets, allowed?.receipt, links);
       } catch (error) {
         if (error.missing) return send(422, JSON.stringify(error.missing), 'application/json');
         return send(409, REFUSED[error.message] ?? 'The judgment could not be stored.', 'text/plain');
       }
-      return send(200, 'Saved', 'text/plain');
+      const advance = ['final', 'defer'].includes(fields.get('stage')) && (!history.length || history.at(-1).stage === 'provisional');
+      return send(200, 'Saved', 'text/plain', undefined, advance && next(n));
     }
     const review = { total: runs.length, prefix: '/', label: 'Investigation review', links: '', saved: true, css };
-    const reveal = store.reveal(source);
-    const allowed = reveal && permitted(source, fictionalReviews?.get(key));
-    const panel = form(questions, card, source, store.history(source), targets, reveal, allowed);
+    const panel = form(questions, card, source, history, targets, reveal, allowed, links, !next(0));
     for (const attempt of trace.attempts) delete attempt.head;
     let page;
     if (!proposed) {
@@ -196,8 +234,8 @@ export function judgmentPanel({ queue, sources, previous, fictionalReviews }, st
 export async function serveJudgments(discovery, store) {
   const panel = judgmentPanel(discovery, store);
   const server = createServer((req, res) => {
-    const send = (status, body, type = 'text/html', location) => {
-      res.writeHead(status, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store', ...(location && { Location: location }),
+    const send = (status, body, type = 'text/html', location, following) => {
+      res.writeHead(status, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store', ...(location && { Location: location }), ...(following && { 'X-Next': following }),
         'Referrer-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; "
           + "style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'" });
       res.end(body);

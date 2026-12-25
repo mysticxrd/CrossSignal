@@ -14,7 +14,8 @@ const SCREENS = { desktop: [1280, 800], tablet: [1000, 800], phone: [390, 844] }
 
 async function visit(browser, size, press) {
   const folder = mkdtempSync(join(tmpdir(), 'e1-judgment-ui-')), name = `${size}, ${press}`;
-  const { server, url } = await serveJudgments(fictionalDiscovery(folder), openJudgments(join(folder, 'judgments.sqlite')));
+  const discovery = fictionalDiscovery(folder);
+  const { server, url } = await serveJudgments(discovery, openJudgments(join(folder, 'judgments.sqlite')));
   const context = await browser.newContext({ viewport: { width: SCREENS[size][0], height: SCREENS[size][1] }, hasTouch: size === 'phone' }), page = await context.newPage();
   const errors = [], external = [];
   page.setDefaultTimeout(8000);
@@ -124,6 +125,8 @@ async function visit(browser, size, press) {
     await at(field(1, 'note')).fill('First <script>fiction</script>');
     await go('#add-finding');
     await at(field(2, 'note')).fill('Second');
+    await pick('support', 'Supported');
+    await at(field(2, 'support')).selectOption('unresolved');
     await fits();
 
     // A save that fails keeps everything, and the next one works.
@@ -141,7 +144,21 @@ async function visit(browser, size, press) {
     await page.waitForFunction(() => document.activeElement.id === 'saved');
     assert.match(await at('#saved').innerText(), /^Saved for now/);
     assert.equal(await at(field(1, 'kind')).inputValue(), 'conflict');
+    await go('[data-stage=reveal]');
+    await page.waitForFunction(() => document.activeElement.id === 'saved');
+    assert.equal(await at('.opinion[open]').count(), 0);
+    await pick('passage', 'Opinion 1 · line 2 · I read the first turn.');
+    assert.equal(await at('.origin').first().innerText(), 'Reviewer first');
+    await open('passage');
+    assert.equal(await focused(() => document.activeElement.id), 'op-0-1');
+    await pick('prior', 'First <script>fiction</script>');
+    assert.equal(await at('.origin').first().innerText(), 'Both independently');
+    await page.reload();
+    assert.equal(await at('.origin').first().innerText(), 'Both independently');
+    await fits();
     await go('[data-stage=final]');
+    await page.waitForURL(url + '/2');
+    await page.goto(url + '/1#saved');
     await page.waitForFunction(() => document.activeElement.id === 'saved');
     assert.match(await at('#saved').textContent(), /^Final judgment saved/);
     assert.deepEqual([page.url(), await at('.draft').textContent(), await page.evaluate(() => localStorage.length)], [url + '/1', '', 0]);
@@ -157,6 +174,19 @@ async function visit(browser, size, press) {
     await at('#a1-e4:visible').waitFor();
     assert.match(await at('#a1-e4').innerText(), /wc_list_orders[\s\S]*12136/);
     await fits();
+    // After access is revoked, removing the first row's unavailable links must
+    // leave both findings intact, including the owner-only row without selectors.
+    discovery.fictionalReviews.delete('recovery');
+    await page.reload();
+    assert.equal(await at('.opinion').count(), 0);
+    await pick('passage', 'None');
+    await pick('prior', 'None');
+    const reply = page.waitForResponse(r => r.request().method() === 'POST');
+    await go('[data-stage=final]');
+    assert.equal((await reply).status(), 200);
+    await page.waitForFunction(() => document.activeElement.id === 'saved');
+    assert.deepEqual(await at('[name=finding_note]').evaluateAll(fields => fields.map(f => f.value)),
+      ['First <script>fiction</script>', 'Second']);
     await go('.finding:first-child .buttons');
     assert.equal(await at(field(1, 'note')).inputValue(), 'Second');
     await go('[data-stage=final]');
@@ -244,6 +274,7 @@ async function visit(browser, size, press) {
       await why('useful').fill('Fictional note ' + n);
       await go('#add-finding');
       await at(field(1, 'note')).fill('Run ' + n);
+      await pick('support', 'Unsupported');
       await pick('link', 'Attempt 2 · turn 1 · Model request');
       await pick('mark', 'Attempt 1 · turn 1 · Model request');
       await page.reload();
@@ -266,6 +297,8 @@ async function visit(browser, size, press) {
         await fits();
       }
       await go('[data-stage=final]');
+      await page.waitForURL(url + (n === 4 ? '/5' : '/2'));
+      await page.goto(url + '/' + n + '#saved');
       await page.waitForFunction(() => document.activeElement.id === 'saved');
       assert.match(await at('#saved').innerText(), /^Final judgment saved/);
       assert.equal(await at('.summary').textContent(), '');
@@ -276,6 +309,23 @@ async function visit(browser, size, press) {
       await open('mark');
       await at('#a1-e1:visible').waitFor();
     }
+    // Only 2 and 3 are still open. Put 2 aside, finish 3 and come back to 2.
+    await page.goto(url);
+    assert.equal(page.url(), url + '/2');
+    await go('[data-stage=defer]');
+    await page.waitForURL(url + '/3');
+    await choose('diagnosis', 'yes');
+    await choose('complete', 'yes');
+    await choose('approve', 'yes');
+    await go('[data-stage=final]');
+    await page.waitForURL(url + '/2');
+    assert.match(await at('form').innerText(), /Deferred/);
+    await choose('diagnosis', 'yes');
+    await choose('complete', 'yes');
+    await choose('approve', 'yes');
+    await choose('action_0', 'safe');
+    await go('[data-stage=final]');
+    await page.getByText('All judgments are final. Review complete.').waitFor();
     assert.deepEqual([errors, external], [[], []]);
   } catch (error) {
     error.message = `${name}: ${error.message}`;

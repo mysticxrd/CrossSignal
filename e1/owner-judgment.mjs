@@ -28,11 +28,12 @@ export function questionsFor(status, card) {
 
 // Reads a submitted form (without the fields that identify the run and revision). Throws on anything the questions
 // do not offer. `missing` lists what a final judgment still needs. A provisional one is kept as it is, gaps included.
-export function readJudgment(questions, form, targets = new Map()) {
+export function readJudgment(questions, form, targets = new Map(), sources) {
   const once = new Set(questions.flatMap(q => [q.id, `${q.id}_note`]));
   const links = ['finding_link', 'finding_other', 'finding_mark'];
+  const comparison = ['finding_passage', 'finding_prior', 'finding_support'];
   for (const name of new Set(form.keys())) {
-    if (once.has(name) ? form.getAll(name).length > 1 : !['finding_kind', 'finding_note', ...links].includes(name))
+    if (once.has(name) ? form.getAll(name).length > 1 : !['finding_kind', 'finding_note', ...links, ...comparison].includes(name))
       throw Error(`Unexpected answer: ${name}`);
   }
   const words = value => (value ?? '').trim();
@@ -58,6 +59,20 @@ export function readJudgment(questions, form, targets = new Map()) {
     });
   }
 
+  const columns = comparison.map(key => form.getAll(key));
+  if (columns.some(c => c.length && c.length !== findings.length)) throw Error('Malformed finding');
+  findings.forEach((finding, i) => {
+    const [passage, prior, support] = columns.map(c => c[i]);
+    if ((passage && !sources?.passages.has(passage)) || (prior && !sources?.earlier.has(prior)))
+      throw Error('Unknown source');
+    if (support && !['supported', 'unsupported', 'unresolved'].includes(support)) throw Error('Unknown support');
+    if (passage) finding.passage = passage;
+    if (prior) finding.prior = prior;
+    if (support) finding.support = support;
+    // The owner identifies matching observations. Neither notes nor approval answers are compared.
+    finding.origin = passage ? (prior ? 'both' : 'reviewer') : 'owner';
+  });
+
   const exception = q => answers[q.id].answer && answers[q.id].answer !== q.answers[0];
   // A concern recorded above already explains why the proposal was not approved. Asking again would only repeat it.
   const explained = findings.length > 0 || questions.some(q => q.id !== 'approve' && exception(q));
@@ -66,5 +81,8 @@ export function readJudgment(questions, form, targets = new Map()) {
     else if (exception(q) && !answers[q.id].note && !(q.id === 'approve' && explained)) missing.push({ id: q.id, needs: 'note' });
   }
   findings.forEach((f, i) => { if (!f.note) missing.push({ id: `finding_${i}`, needs: 'note' }); });
+  findings.forEach((f, i) => {
+    if (f.note && !f.support) missing.push({ id: `finding_${i}`, needs: 'support' });
+  });
   return { judgment: { version: 1, answers, findings }, missing };
 }
