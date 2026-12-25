@@ -4,8 +4,8 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Steps appear in order, and skipping lands on the findings with every step still readable.
-- [ ] It works by keyboard, is announced to a screen reader, and does not animate when reduced motion is asked for.
-- [ ] It reads as a replay, never as work happening now.
+- [x] Steps appear in order, and skipping lands on the findings with every step still readable.
+- [x] It works by keyboard, is announced to a screen reader, and does not animate when reduced motion is asked for.
+- [x] It reads as a replay, never as work happening now.
