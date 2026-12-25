@@ -85,7 +85,7 @@ export function fictionalDiscovery(folder) {
   const fictionalReviews = new Map();
   for (const [key, source] of sources) {
     const opinions = [
-      { id: 'a', reviewer: 'Fictional reader A', words: `My original note for ${key}.\nI read the first turn.` },
+      { id: 'a', reviewer: 'Fictional reader A', evidence: ['Attempt 1 · turn 1'], words: `My original note for ${key}.\nI read the first turn.` },
       { id: 'b', reviewer: null, words: 'Fictional second opinion <script>alert(9)</script>' },
     ];
     fictionalReviews.set(key, { opinions, permission: opinionPermission(source, opinions) });

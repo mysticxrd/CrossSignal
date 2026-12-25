@@ -124,6 +124,8 @@ async function visit(browser, size, press) {
     await at(field(1, 'note')).fill('First <script>fiction</script>');
     await go('#add-finding');
     await at(field(2, 'note')).fill('Second');
+    await pick('support', 'Supported');
+    await at(field(2, 'support')).selectOption('unresolved');
     await fits();
 
     // A save that fails keeps everything, and the next one works.
@@ -141,7 +143,21 @@ async function visit(browser, size, press) {
     await page.waitForFunction(() => document.activeElement.id === 'saved');
     assert.match(await at('#saved').innerText(), /^Saved for now/);
     assert.equal(await at(field(1, 'kind')).inputValue(), 'conflict');
+    await go('[data-stage=reveal]');
+    await page.waitForFunction(() => document.activeElement.id === 'saved');
+    assert.equal(await at('.opinion[open]').count(), 0);
+    await pick('passage', 'Opinion 1 · line 2 · I read the first turn.');
+    assert.equal(await at('.origin').first().innerText(), 'Reviewer first');
+    await open('passage');
+    assert.equal(await focused(() => document.activeElement.id), 'op-0-1');
+    await pick('prior', 'First <script>fiction</script>');
+    assert.equal(await at('.origin').first().innerText(), 'Both independently');
+    await page.reload();
+    assert.equal(await at('.origin').first().innerText(), 'Both independently');
+    await fits();
     await go('[data-stage=final]');
+    await page.waitForURL(url + '/2');
+    await page.goto(url + '/1#saved');
     await page.waitForFunction(() => document.activeElement.id === 'saved');
     assert.match(await at('#saved').textContent(), /^Final judgment saved/);
     assert.deepEqual([page.url(), await at('.draft').textContent(), await page.evaluate(() => localStorage.length)], [url + '/1', '', 0]);
@@ -244,6 +260,7 @@ async function visit(browser, size, press) {
       await why('useful').fill('Fictional note ' + n);
       await go('#add-finding');
       await at(field(1, 'note')).fill('Run ' + n);
+      await pick('support', 'Unsupported');
       await pick('link', 'Attempt 2 · turn 1 · Model request');
       await pick('mark', 'Attempt 1 · turn 1 · Model request');
       await page.reload();
@@ -266,6 +283,8 @@ async function visit(browser, size, press) {
         await fits();
       }
       await go('[data-stage=final]');
+      await page.waitForURL(url + (n === 4 ? '/5' : '/2'));
+      await page.goto(url + '/' + n + '#saved');
       await page.waitForFunction(() => document.activeElement.id === 'saved');
       assert.match(await at('#saved').innerText(), /^Final judgment saved/);
       assert.equal(await at('.summary').textContent(), '');
@@ -276,6 +295,23 @@ async function visit(browser, size, press) {
       await open('mark');
       await at('#a1-e1:visible').waitFor();
     }
+    // Only 2 and 3 are still open. Put 2 aside, finish 3 and come back to 2.
+    await page.goto(url);
+    assert.equal(page.url(), url + '/2');
+    await go('[data-stage=defer]');
+    await page.waitForURL(url + '/3');
+    await choose('diagnosis', 'yes');
+    await choose('complete', 'yes');
+    await choose('approve', 'yes');
+    await go('[data-stage=final]');
+    await page.waitForURL(url + '/2');
+    assert.match(await at('form').innerText(), /Deferred/);
+    await choose('diagnosis', 'yes');
+    await choose('complete', 'yes');
+    await choose('approve', 'yes');
+    await choose('action_0', 'safe');
+    await go('[data-stage=final]');
+    await page.getByText('All judgments are final. Review complete.').waitFor();
     assert.deepEqual([errors, external], [[], []]);
   } catch (error) {
     error.message = `${name}: ${error.message}`;

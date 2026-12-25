@@ -9,7 +9,7 @@ const wait = card([], 1796373000); // propose only takes a recheck with no effec
 const ids = questions => questions.map(q => q.id);
 const clear = questions => Object.fromEntries(questions.map(q => [q.id, q.answers[0]]));
 const read = (questions, answers, findings = []) => readJudgment(questions, new URLSearchParams([...Object.entries(answers),
-  ...findings.flatMap(([kind, note]) => [['finding_kind', kind], ['finding_note', note]])]));
+  ...findings.flatMap(([kind, note]) => [['finding_kind', kind], ['finding_note', note], ['finding_support', note ? 'unresolved' : '']])]));
 const noProposal = ['useful', 'stopping', 'guidance'];
 
 test('the questions follow what the investigation produced', () => {
@@ -72,14 +72,14 @@ test('mixed judgments keep each part apart, and no answer changes another', () =
     assert.deepEqual(missing, [], name);
     for (const id of ids(questions))
       assert.deepEqual(judgment.answers[id], { answer: given[id], note: given[id + '_note'] ?? '' }, `${name}: ${id}`);
-    assert.deepEqual(judgment.findings, (findings ?? []).map(([kind, note]) => ({ kind, note })), name);
+    assert.deepEqual(judgment.findings, (findings ?? []).map(([kind, note]) => ({ kind, note, support: 'unresolved', origin: 'owner' })), name);
   }
 });
 
 test('an unfinished judgment is kept as it stands, with what is missing listed', () => {
   const questions = questionsFor('proposals', card([target('rollback_deploy')]));
   const { judgment, missing } = read(questions, { diagnosis: 'no', action_0_note: 'Come back to this.', complete: '' }, [['finding', '']]);
-  assert.deepEqual(judgment, { version: 1, findings: [{ kind: 'finding', note: '' }], answers: {
+  assert.deepEqual(judgment, { version: 1, findings: [{ kind: 'finding', note: '', origin: 'owner' }], answers: {
     diagnosis: { answer: 'no', note: '' }, action_0: { answer: null, note: 'Come back to this.' },
     complete: { answer: null, note: '' }, approve: { answer: null, note: '' } } });
   assert.deepEqual(missing, [{ id: 'diagnosis', needs: 'note' }, { id: 'action_0', needs: 'answer' }, { id: 'complete', needs: 'answer' },

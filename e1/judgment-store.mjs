@@ -46,18 +46,21 @@ export function openJudgments(file) {
     const history = source => rows(source).map(({ data, ...row }) => ({ ...row, judgment: JSON.parse(data) }));
 
     // Reveal saves a provisional judgment. A final judgment after another final is a correction.
-    function save(source, questions, form, targets, opinions) {
+    function save(source, questions, form, targets, opinions, sources) {
       const about = ['stage', 'revision', 'binding'];
       if (about.some(name => form.getAll(name).length !== 1)) throw Error('Stale form');
       const revealing = form.get('stage') === 'reveal';
       if (revealing && !opinions) throw Error('Reveal unavailable');
-      const stage = revealing ? 'provisional' : form.get('stage'), revision = Number(form.get('revision'));
+      const deferred = form.get('stage') === 'defer';
+      const stage = revealing || deferred ? 'provisional' : form.get('stage'), revision = Number(form.get('revision'));
       if (!['provisional', 'final'].includes(stage)) throw Error('Unknown stage');
       if (form.get('revision') !== String(revision) || !Number.isSafeInteger(revision) || revision < 0
           || form.get('binding') !== judgmentBinding(source, revision)) throw Error('Stale form');
       const answers = new URLSearchParams(form);
       for (const name of about) answers.delete(name);
-      const { judgment, missing } = readJudgment(questions, answers, targets), data = JSON.stringify(judgment);
+      const { judgment, missing } = readJudgment(questions, answers, targets, sources);
+      if (deferred) judgment.deferred = true;
+      const data = JSON.stringify(judgment);
       if (stage === 'final' && missing.length) throw Object.assign(Error('Incomplete judgment'), { missing });
       const same = row => row?.data === data && (row.stage === 'provisional') === (stage === 'provisional');
 

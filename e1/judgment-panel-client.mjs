@@ -42,12 +42,19 @@ function start() {
   };
 
   const list = part('#findings'), add = part('#add-finding'), targets = new Map(JSON.parse(list.dataset.targets));
+  const passages = new Map(JSON.parse(list.dataset.passages)), earlier = JSON.parse(list.dataset.earlierNotes);
   const rows = () => [...list.children];
   const renumber = () => rows().forEach((row, i) => {
     row.dataset.question = 'finding_' + i;
     row.querySelector('legend').textContent = 'Finding ' + (i + 1);
   });
   function openTarget(target, button) {
+    if (target.id) {
+      const line = document.getElementById(target.id);
+      line.closest('details').open = true;
+      line.focus();
+      return;
+    }
     if (target.claim) return openEvidence({ investigationId: 'review', claimId: target.claim, returnTo: button });
     const recording = document.querySelector('.recording');
     if (recording) recording.open = true;
@@ -69,12 +76,13 @@ function start() {
         select.value = saved[key];
         if (select.selectedIndex < 0) select.add(new Option('Unavailable', saved[key], false, true));
       }
-      if (key !== 'kind') {
+      if (['link', 'other', 'mark', 'passage'].includes(key)) {
+        const choices = key === 'passage' ? passages : targets;
         const open = tag('button', 'Open');
         open.type = 'button';
-        open.onclick = () => openTarget(targets.get(select.value), open);
+        open.onclick = () => openTarget(choices.get(select.value), open);
         const sync = () => {
-          const target = targets.get(select.value);
+          const target = choices.get(select.value);
           open.hidden = !target;
           if (target) open.setAttribute('aria-label', 'Open ' + target.label);
         };
@@ -93,6 +101,21 @@ function start() {
     error.id = crypto.randomUUID();
     words.setAttribute('aria-describedby', error.id);
     row.append(tag('label', 'What did you find?', words), error);
+    if (passages.size || saved.passage || saved.prior) {
+      const passage = pick('passage', 'Reviewer passage', [['', 'None'], ...[...passages].map(([id, p]) => [id, p.label])]);
+      const prior = pick('prior', 'Matching finding you wrote before reveal', [['', 'None'], ...earlier]);
+      const origin = tag('p', '');
+      origin.className = 'origin';
+      origin.setAttribute('aria-live', 'polite');
+      row.append(origin);
+      const who = () => {
+        origin.textContent = !passage.select.value ? 'Owner alone' : prior.select.value ? 'Both independently' : 'Reviewer first';
+      };
+      passage.select.oninput = prior.select.oninput = who;
+      who();
+    }
+    pick('support', 'Does the evidence support this finding?', [['', 'Choose an answer'],
+      ['supported', 'Supported'], ['unsupported', 'Unsupported'], ['unresolved', 'Unresolved']]);
     const choices = [['', 'No link'], ...options];
     const first = pick('link', 'Evidence', choices), other = pick('other', 'Second side', choices);
     pick('mark', 'Where something went wrong (optional)', marks);
@@ -175,14 +198,17 @@ function start() {
     const line = f.querySelector('.need');
     line.hidden = !text;
     line.textContent = text;
-    note(f).setAttribute('aria-invalid', Boolean(text));
+    const support = f.querySelector('[name=finding_support]');
+    const missingSupport = text === 'Choose support for this finding.';
+    support?.setAttribute('aria-invalid', missingSupport);
+    note(f).setAttribute('aria-invalid', Boolean(text) && !missingSupport);
   };
   const showMissing = missing => {
     const fields = new Map([...fieldsets, ...rows()].map(f => [f.dataset.question, f]));
-    for (const { id, needs } of missing) need(fields.get(id), needs === 'note' ? 'Add a few words.' : 'Choose an answer.');
+    for (const { id, needs } of missing) need(fields.get(id), needs === 'support' ? 'Choose support for this finding.' : needs === 'note' ? 'Add a few words.' : 'Choose an answer.');
     const { id, needs } = missing[0], first = fields.get(id);
     say(part('.error'), `Not saved. ${missing.length === 1 ? '1 answer still needs' : `${missing.length} answers still need`} your attention.`);
-    (needs === 'note' ? note(first) : first.querySelector('input')).focus();
+    (needs === 'support' ? first.querySelector('[name=finding_support]') : needs === 'note' ? note(first) : first.querySelector('input')).focus();
   };
   // The form is locked while it saves, so nothing can be typed after what was sent.
   async function save(button) {
@@ -195,6 +221,8 @@ function start() {
     try { response = await fetch(location.pathname, { method: 'POST', body }); } catch { /* The reader has stopped. */ }
     if (response?.ok) {
       try { retire(key); } catch { /* Nothing was kept. */ }
+      const next = response.headers.get('X-Next');
+      if (next && next !== location.pathname) return location.assign(next);
       history.replaceState(null, '', '#saved');
       return location.reload();
     }
