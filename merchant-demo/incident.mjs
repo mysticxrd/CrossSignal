@@ -132,8 +132,8 @@ function capturedWithin({ from, to }, payment, records) {
 
 // The one kind of fix the demo can show so far: marking an order paid, which is right only for an order still pending
 // whose own payment was captured and kept. Both are read from the latest the evidence saw.
-function readProposal(proposal, evidence, { gap_paise: gap, dip_window: dip }) {
-  if (proposal === null) return null;
+function readProposal(proposal, evidence, dip) {
+  if (proposal === null) return { proposal, explained: 0, untimed: 0 };
   fields(proposal, ['action', 'orders'], 'proposal');
   need(proposal.action === 'mark_orders_paid', `proposal.action ${proposal.action} is not one the demo can show`);
   const latest = id => evidence.records.find(r => r.id === id)?.observations.at(-1).fields;
@@ -156,9 +156,15 @@ function readProposal(proposal, evidence, { gap_paise: gap, dip_window: dip }) {
     else if (during === null) untimed += o.paise;
   }
   unique(proposal.orders.map(o => o.id), 'a proposal order');
-  // The gap in three parts: what these orders explain, what they may explain, and what they do not.
-  const rest = Math.max(0, gap - explained), untimed_paise = Math.min(rest, untimed);
-  return { ...proposal, recoverable_paise: sum(proposal.orders.map(o => o.paise)), untimed_paise, unexplained_paise: rest - untimed_paise };
+  return { proposal: { ...proposal, recoverable_paise: sum(proposal.orders.map(o => o.paise)) }, explained, untimed };
+}
+
+// The gap in three parts that add up to it: what the proposed orders explain, what they may explain, and what they do
+// not. With no proposal none of it is explained, so stuck orders that a finding mentions but no fix covers count as
+// unexplained too.
+function splitGap(gap, { explained, untimed }) {
+  const explained_paise = Math.min(gap, explained), untimed_paise = Math.min(gap - explained_paise, untimed);
+  return { explained_paise, untimed_paise, unexplained_paise: gap - explained_paise - untimed_paise };
 }
 
 // One decision's prepared branch, or null when none was prepared. `applied` holds the orders really changed. `windows`
@@ -191,8 +197,8 @@ function readBranch(branch, name, { orders, now }) {
   return { ...branch, changed, recovered_paise: recovered, revenue: windows.length ? watchVerdict(windows) : null };
 }
 
-// The incident a screen shows: `raw` with its disclosure, each finding's standing, the proposal's totals and each
-// branch's results. Throws, naming the first thing wrong.
+// The incident a screen shows: `raw` with its disclosure, each finding's standing, how much of the gap is
+// explained, the proposal's total and each branch's results. Throws, naming the first thing wrong.
 export function readIncident(raw) {
   fields(raw, ['format', 'id', 'title', 'source', 'alert', 'steps', 'findings', 'evidence', 'proposal', 'branches'], 'incident');
   need(raw.format === FORMAT, `format is not ${FORMAT}`);
@@ -222,9 +228,9 @@ export function readIncident(raw) {
   });
   unique(findings.map(f => f.id), 'a finding id');
 
-  const proposal = readProposal(raw.proposal, raw.evidence, raw.alert);
+  const { proposal, ...paid } = readProposal(raw.proposal, raw.evidence, raw.alert.dip_window);
   fields(raw.branches, proposal ? ['approve', 'reject'] : ['monitor'], 'branches');
   const at = { orders: proposal?.orders ?? [], now: raw.alert.now };
   const branches = Object.fromEntries(Object.entries(raw.branches).map(([name, branch]) => [name, readBranch(branch, name, at)]));
-  return { ...raw, disclosure, findings, proposal, branches };
+  return { ...raw, disclosure, findings, gap: splitGap(raw.alert.gap_paise, paid), proposal, branches };
 }

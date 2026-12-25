@@ -55,13 +55,32 @@ test('the checks replay in order, each with a way on, back and to the findings',
   assert.deepEqual(goes(screen(page(raw => { raw.steps.length = 1; }), 'check-1')), ['findings', 'alert']);
 });
 
-test('the findings keep every check readable, and none appears without how certain it is', () => {
+test('the findings are grouped by how certain they are, and keep every check readable', () => {
   const findings = words(screen(page(), 'findings')), { steps } = JSON.parse(readFileSync(EXAMPLE, 'utf8'));
   let at = 0;
-  for (const text of ['Confirmed: Six orders', 'Confirmed: Together', 'Likely: The store', 'Unknown: Why the other', ...steps.flatMap(s => [s.checked, s.why, s.learned])]) {
+  for (const text of ['Confirmed A record or report says this. It does not prove what caused the drop. Six orders', 'Together', 'Likely', 'The store probably',
+    'Unknown', 'Why the other', ...steps.flatMap(s => [s.checked, s.why, s.learned])]) {
     at = findings.indexOf(text, at);
     assert.notEqual(at, -1, `${text} is missing or out of order`);
   }
+});
+
+test('a finding moves group with the claim behind it, and an empty group is not shown', () => {
+  const headings = edit => [...screen(page(edit), 'findings').matchAll(/<h2>(.*?)<\/h2>/g)].map(m => m[1]);
+  assert.deepEqual(headings(), ['Confirmed', 'Likely', 'Unknown', 'Every check behind this']);
+  assert.deepEqual(headings(raw => { for (const f of raw.findings) f.claim = null; }), ['Unknown', 'Every check behind this']);
+});
+
+test('each part of the gap is shown as what it is, and the unexplained part whenever there is one', () => {
+  const incident = readIncident(JSON.parse(readFileSync(EXAMPLE, 'utf8')));
+  const parts = (explained_paise, untimed_paise, unexplained_paise) => [...screen(demoHtml({ ...incident, gap: { explained_paise, untimed_paise, unexplained_paise } }), 'findings')
+    .matchAll(/<dt>(.*?)<\/dt><dd><b>(.*?)<\/b>/g)].map(m => m.slice(1));
+  assert.deepEqual(parts(1200000, 0, 2000000), [['Explained', '₹12,000'], ['Unexplained', '₹20,000']]);
+  assert.deepEqual(parts(900000, 300000, 2000000), [['Explained', '₹9,000'], ['Cannot be placed', '₹3,000'], ['Unexplained', '₹20,000']]);
+  assert.deepEqual(parts(3200000, 0, 0), [['Explained', '₹32,000']]);
+  // With no fix proposed, all of it is unexplained.
+  const monitor = screen(page(raw => { raw.proposal = null; raw.branches = { monitor: null }; }), 'findings');
+  assert.match(words(monitor), /less than a week earlier\. This is how much of that is explained\. Unexplained ₹32,000 /);
 });
 
 test('the public gate serves the page to a read and refuses anything else', async () => {

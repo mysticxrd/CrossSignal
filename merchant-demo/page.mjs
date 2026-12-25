@@ -4,13 +4,22 @@
 import { CSS, escapeHtml as h } from '../e1/view-html.mjs';
 import { inr, ist } from '../e1/notices.mjs';
 
-const STANDING = { confirmed: 'Confirmed', likely: 'Likely', unknown: 'Unknown' };
+// How certain a finding is: the word, and no more than its claim's label supports (e1/merchant-claims.mjs). Unknown also
+// holds what nobody checked, so it does not say that checking failed.
+const STANDING = {
+  confirmed: ['Confirmed', 'A record or report says this. It does not prove what caused the drop.'],
+  likely: ['Likely', 'The investigation’s own explanation. No record confirms it.'],
+  unknown: ['Unknown', 'There is no evidence here that settles this.'],
+};
 
 const PAGE_CSS = `
 .strip p{display:inline}.strip p+p::before{content:" | "}
 h1{font-size:28px;line-height:1.2;margin:4px 0 8px}h1:focus{outline:none}
 .figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
 .figures dt{font-weight:600}.figures dd{margin:0}.figures b{display:block;font-size:26px}.time{white-space:nowrap}
+.split{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.standing{border-left:4px solid var(--ink);padding-left:12px;margin:20px 0}.likely{border-left-style:dashed}.unknown{border-left-style:dotted}
+.standing h2{font-size:18px;margin:0}
 .steps li{margin:14px 0}.steps h3{font-size:15px;margin:0}
 .of{display:block;font-size:13px;font-weight:400;color:var(--muted)}[data-screen^=check] .learned{font-size:18px}
 @media(prefers-reduced-motion:no-preference){[data-screen^=check]{animation:arrive .25s ease-out}@keyframes arrive{from{opacity:0;transform:translateY(8px)}}}
@@ -65,12 +74,29 @@ ${step(s)}
 ${i + 1 < length ? go(`check-${i + 2}`, 'Next check', true) + go('findings', 'Skip to findings') : go('findings', 'See the findings', true)}
 ${go(i ? `check-${i}` : 'alert', i ? 'Previous check' : 'Back to the alert')}</section>`;
 
-// A finding never appears without how certain it is. Every check is here too, for whoever skipped them.
-const findingsScreen = ({ findings, steps }) => `<section data-screen="findings" hidden>
+// The parts of the gap, all in the same size. One that is nothing is left out. The orders can be worth more than the gap,
+// and a stuck order may have no fix proposed, so each part says only what it covers.
+const gapParts = ({ explained_paise, untimed_paise, unexplained_paise }) => [
+  ['Explained', explained_paise, 'Covered by orders that customers paid for during the drop and your store has not counted.'],
+  ['Cannot be placed', untimed_paise, 'Covered by paid orders too, but the evidence does not show whether they were paid during the drop or outside it.'],
+  ['Unexplained', unexplained_paise, 'No proposed fix accounts for this.'],
+].filter(([, paise]) => paise > 0).map(([name, paise, detail]) => figure(name, inr(paise), detail)).join('\n');
+
+// A finding never appears without how certain it is.
+const group = (standing, findings) => {
+  const [name, meaning] = STANDING[standing], own = findings.filter(f => f.standing === standing);
+  return own.length ? `<div class="standing ${standing}"><h2>${name}</h2><p class="muted">${meaning}</p>
+<ul>${own.map(f => `<li>${h(f.text)}</li>`).join('\n')}</ul></div>` : '';
+};
+
+// Every check is here too, for whoever skipped them.
+const findingsScreen = ({ alert, gap, findings, steps }) => `<section data-screen="findings" hidden>
 <h1 tabindex="-1">What was found</h1>
-<ul class="steps">
-${findings.map(f => `<li><strong>${STANDING[f.standing]}:</strong> ${h(f.text)}</li>`).join('\n')}
-</ul>
+<p>Your store took ${h(inr(alert.gap_paise))} less than a week earlier. This is how much of that is explained.</p>
+<dl class="figures split">
+${gapParts(gap)}
+</dl>
+${Object.keys(STANDING).map(standing => group(standing, findings)).join('\n')}
 <h2>Every check behind this</h2>
 <ol class="steps">
 ${steps.map(s => `<li><h3>${h(s.checked)}</h3>${step(s)}</li>`).join('\n')}
