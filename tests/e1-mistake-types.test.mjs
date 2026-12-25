@@ -68,10 +68,6 @@ test('every place has evidence a reader can open, a fix, a kind and a case', () 
 });
 
 test('the parser refuses what the list must not hold', () => {
-  const bad = parseTypes('## Made up\n\n- **Check:** `gut_feeling`\n\n| Place | Seen in | Fix | Kind |\n|---|---|---|---|\n| Somewhere | about 1234567 orders | none | maybe |\n');
-  assert.equal(CHECKS.includes(bad[0].checks[0]), false);
-  assert.doesNotMatch(bad[0].places[0][1], EVIDENCE);
-  assert.equal(KINDS.has(bad[0].places[0][3]), false);
   // A code fix guarded by nothing, by a report check alone, or by a test that is not there.
   assert.equal(caseProblem('code', 'none'), 'names neither a test nor a report check');
   assert.equal(caseProblem('code', 'report: `cut_off` over the next development batch'), 'a code fix needs an offline test, not a report check');

@@ -29,16 +29,20 @@ function folder(t) {
   return { dir, labs };
 }
 
+// An action blocks this process, server included, for seconds. Past its 5 s keep-alive the server drops an idle socket
+// that fetch may still reuse, so every request opens its own.
+const ownSocket = { connection: 'close' };
+
 async function lab({ dir, labs }) {
   const opened = await openLab({ caseId: capture.id, policy: 'oracle', dir, lockPath: join(dir, 'batch.lock'), watch });
   labs.push(opened);
   const post = async (path, fields, origin = opened.url) => {
     const body = new URLSearchParams(fields);
-    const res = await fetch(`${opened.url}${path}`, { method: 'POST', body, redirect: 'manual', headers: { origin } });
+    const res = await fetch(`${opened.url}${path}`, { method: 'POST', body, redirect: 'manual', headers: { ...ownSocket, origin } });
     await opened.idle();
     return res;
   };
-  const get = async () => (await fetch(`${opened.url}/`, { headers: { origin: opened.url } })).text();
+  const get = async () => (await fetch(`${opened.url}/`, { headers: { ...ownSocket, origin: opened.url } })).text();
   return { ...opened, post, get };
 }
 const of = (events, type) => events.filter(e => e.type === type);
@@ -136,10 +140,10 @@ test('a stale page is refused, and only the lab\'s own page can post to it', asy
   let release;
   l.session.advance = () => new Promise(ok => { release = ok; });
   try {
-    await fetch(`${l.url}/advance`, { method: 'POST', body: new URLSearchParams({ by: '1h' }), redirect: 'manual', headers: { origin: l.url } });
+    await fetch(`${l.url}/advance`, { method: 'POST', body: new URLSearchParams({ by: '1h' }), redirect: 'manual', headers: { ...ownSocket, origin: l.url } });
     const busy = await l.get();
     assert.ok(busy.includes('http-equiv="refresh"') && !busy.includes('action="/decide"') && busy.includes('Working'));
-    await fetch(`${l.url}/advance`, { method: 'POST', body: new URLSearchParams({ by: '6h' }), redirect: 'manual', headers: { origin: l.url } });
+    await fetch(`${l.url}/advance`, { method: 'POST', body: new URLSearchParams({ by: '6h' }), redirect: 'manual', headers: { ...ownSocket, origin: l.url } });
     assert.ok((await l.get()).includes('Another action is still running'));
   } finally {
     release?.();
@@ -152,7 +156,7 @@ test('a stale page is refused, and only the lab\'s own page can post to it', asy
 test('the lab cannot be framed, frees its lock when it cannot listen, and keeps its policy and folder', async t => {
   const f = folder(t), { dir } = f;
   const l = await lab(f);
-  const res = await fetch(`${l.url}/`);
+  const res = await fetch(`${l.url}/`, { headers: ownSocket });
   assert.deepEqual([res.headers.get('x-frame-options'), res.headers.get('content-security-policy')], ['DENY', "frame-ancestors 'none'"]);
   const port = l.server.address().port;
   const asLocalhost = await new Promise((ok, fail) => {

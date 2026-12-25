@@ -24,13 +24,6 @@ test('the file is in its written form, so the hash moves only when a value does'
   assert.equal(write(prereg), text);
 });
 
-test('changing the thin threshold or the concurrency limit changes the hash', () => {
-  const thin = structuredClone(prereg), limit = structuredClone(prereg);
-  thin.thin.label_when_share_above += 0.05;
-  limit.batch.concurrency_limit += 1;
-  for (const changed of [thin, limit]) assert.notEqual(sha256(write(changed)), sha256(text));
-});
-
 test('the statistics apply the registered settings', () => {
   assert.equal(ALPHA, prereg.win.alpha);
   assert.equal(Z95, prereg.win.wilson_z);

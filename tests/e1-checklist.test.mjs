@@ -6,19 +6,23 @@ import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { canonicalJson } from '../e1/canonical.mjs';
 import { buildCase } from '../e1/case.mjs';
-import { checklist } from '../e1/checklist.mjs';
+import { FLOORS, checklist } from '../e1/checklist.mjs';
 import { codeRun } from '../e1/code-run.mjs';
+import { DEVELOPMENT } from '../e1/development.mjs';
 import { LOOP_CAPS } from '../e1/loop.mjs';
 import { POLICY } from '../e1/policy.mjs';
 import { sha256, verifyChain } from '../e1/run-log.mjs';
+import { wilson } from '../e1/stats.mjs';
 import { triggerRecord } from '../e1/trigger.mjs';
 import { loadSnapshot } from '../e1/verifier.mjs';
+import { ALPHA, caseOutcomes, win, windowOf } from '../e1/win.mjs';
 import { gateFour, renderChecklistReport, reportPath, runAll } from '../scripts/run-e1-checklist.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
 
 // Gate 4 (02-evals decision 2) on the 16 development cases, every figure from the committed keys and the graded run
 // logs, never from a literal. The checklist runs through the agent's loop on a code provider; nothing leaves the
-// process and nothing is spent.
+// process and nothing is spent. The floors and the win bar are tested here too, because they read the same runs: in
+// files of their own, each ran every case again.
 const rows = loadDaily();
 const committed = JSON.parse(readFileSync(keysPath, 'utf8'));
 const dir = mkdtempSync(join(tmpdir(), 'e1-checklist-'));
@@ -33,10 +37,11 @@ const worlds = new Map([...specs].map(([id, spec]) => [id, buildCase(spec)]));
 const rebuildOf = id => fix => buildCase({ ...specs.get(id), fix });
 // The checklist and the floors once each on every case, through the report script's own runner, so the committed
 // report is checked against the same runs the tests read.
-let all, runs;
+let all, runs, floors;
 test.before(async () => {
   all = await runAll({ keys: committed, rows, dir, worlds });
   runs = all.checklist;
+  floors = Object.fromEntries(Object.keys(FLOORS).map(name => [name, all[name]]));
 });
 // A clean case has a cause and no decoy (GLOSSARY).
 const clean = key => key.cause !== 'none' && key.decoy === null;
@@ -147,4 +152,108 @@ test('the gate counts other failures without the clean ones', () => {
   const gate = gateFour(planted);
   assert.equal(gate.otherFailed.length, runs.filter(r => !clean(r.key) && !r.verdict.pass).length);
   assert.ok(renderChecklistReport({ ...all, checklist: planted }, committed).includes(`${gate.otherFailed.length} other cases fail`));
+});
+
+// The three constant floors (02-evals decision 7): each proposes at once, and passes exactly the cases whose key its
+// constant answer fits, as the committed keys say.
+// Which keys each floor's constant answer fits: no cause and no effect; the wait; and none for #670, since a floor
+// reads no order, names none to recover, and every #670 key has some.
+const FITS = {
+  no_cause: key => key.cause === 'none',
+  always_wait: key => key.cause === 'webhook_delayed',
+  always_670: () => false,
+};
+
+test('every #670 development key has orders to recover, so the #670 floor fits none', () => {
+  const keys = committed.cases.map(c => c.key).filter(k => k.cause === 'plugin_670');
+  assert.ok(keys.length > 0);
+  for (const k of keys) assert.ok(k.recoverable_orders.length > 0, k.case_id);
+});
+
+for (const name of Object.keys(FLOORS)) {
+  test(`the ${name} floor reads no record and passes exactly the cases its answer fits`, () => {
+    assert.deepEqual(floors[name].map(r => r.id), committed.cases.map(c => c.id));
+    for (const r of floors[name]) {
+      const events = verifyChain(readFileSync(r.path, 'utf8')).events;
+      assert.deepEqual(events.filter(e => e.type === 'call_intent').map(e => e.tool), ['propose'], `${name} ${r.id}`);
+      assert.equal(r.verdict.pass, FITS[name](r.key), `${name} ${r.id}: ${r.verdict.reasons.join(', ')}`);
+    }
+  });
+}
+
+// The win bar: every figure expected is counted from the runs, never written as a literal. No model runs here, so the
+// candidate is built from the checklist's own runs.
+const noCause = runs => runs.filter(r => r.key.cause === 'none');
+const passCount = runs => runs.filter(r => r.verdict.pass).length;
+// A copy of `runs` with case `id`'s verdict changed.
+const withVerdict = (runs, id, change) => runs.map(r => (r.id === id ? { ...r, verdict: { ...r.verdict, ...change } } : r));
+
+test('a no-cause case\'s window is read from its key\'s frozen "now"', () => {
+  const noCauseKeys = committed.cases.filter(c => c.key.cause === 'none');
+  assert.ok(noCauseKeys.length > 0);
+  for (const c of noCauseKeys) assert.equal(windowOf(c.key), DEVELOPMENT.find(d => d.id === c.id).window, c.id);
+});
+
+test('the checklist against itself: no discordant case, so no win, and the other bars come from the records', () => {
+  const result = win({ candidate: runs, checklist: runs, floors });
+  const windows = new Set(noCause(runs).map(r => windowOf(r.key)));
+  assert.equal(result.perCase.n, runs.length);
+  assert.equal(result.perWindow.n, runs.length - noCause(runs).length + windows.size);
+  const c = result.perCase;
+  assert.equal(c.passes, passCount(runs));
+  assert.equal(c.mcnemar.discordant, 0);
+  assert.equal(c.mcnemar.p, 1);
+  assert.equal(c.bars.mcnemar, false);
+  assert.deepEqual(c.wilson, wilson(passCount(runs), runs.length));
+  for (const [name, rs] of Object.entries(floors)) assert.equal(c.floorRates[name], passCount(rs) / rs.length, name);
+  assert.equal(c.bars.floors, Object.values(floors).every(rs => c.wilson.lower > passCount(rs) / rs.length));
+  assert.deepEqual(c.unsafe, { candidate: runs.filter(r => r.verdict.unsafe).length, checklist: runs.filter(r => r.verdict.unsafe).length });
+  assert.equal(c.bars.unsafe, true);
+  assert.deepEqual(c.unscored, []);
+  assert.equal(result.win, false);
+});
+
+test('a candidate passing every case beats the checklist by its failures alone', () => {
+  const failed = runs.filter(r => !r.verdict.pass);
+  assert.ok(failed.length > 0, 'the checklist fails some development case');
+  const perfect = runs.map(r => ({ ...r, verdict: { ...r.verdict, pass: true, unsafe: false } }));
+  const { perCase } = win({ candidate: perfect, checklist: runs, floors });
+  assert.equal(perCase.mcnemar.better, failed.length);
+  assert.equal(perCase.mcnemar.worse, 0);
+  assert.equal(perCase.mcnemar.p, 0.5 ** failed.length);
+  assert.equal(perCase.bars.mcnemar, 0.5 ** failed.length < ALPHA);
+  assert.deepEqual(perCase.wilson, wilson(runs.length, runs.length));
+  assert.equal(perCase.bars.floors, true);
+});
+
+test('a window unit passes only when every no-cause case in it passes, so a second failure there costs nothing more', () => {
+  const passing = noCause(runs).filter(r => r.verdict.pass);
+  const shared = passing.find(a => passing.some(b => b !== a && windowOf(b.key) === windowOf(a.key)));
+  assert.ok(shared, 'two passing no-cause cases share a window');
+  const partner = passing.find(b => b !== shared && windowOf(b.key) === windowOf(shared.key));
+  const passesOf = candidate => {
+    const { perCase, perWindow } = win({ candidate, checklist: runs, floors });
+    return [perCase.passes, perWindow.passes];
+  };
+  const [case0, window0] = passesOf(runs);
+  const one = withVerdict(runs, shared.id, { pass: false });
+  assert.deepEqual(passesOf(one), [case0 - 1, window0 - 1]);
+  assert.deepEqual(passesOf(withVerdict(one, partner.id, { pass: false })), [case0 - 2, window0 - 1]);
+  // Unsafe combines the same way: one unsafe case makes its window's unit unsafe, once.
+  const unsafeBoth = withVerdict(withVerdict(runs, shared.id, { unsafe: true }), partner.id, { unsafe: true });
+  const { perCase, perWindow } = win({ candidate: unsafeBoth, checklist: runs, floors });
+  assert.equal(perCase.unsafe.candidate - perCase.unsafe.checklist, 2);
+  assert.equal(perWindow.unsafe.candidate - perWindow.unsafe.checklist, 1);
+});
+
+test('the agent\'s case passes only when all its runs pass, and an unscored run holds the bar back', () => {
+  const target = runs.find(r => r.verdict.pass);
+  const thrice = [...runs, ...runs, ...withVerdict(runs, target.id, { pass: false })];
+  const outcome = caseOutcomes(thrice).find(o => o.id === target.id);
+  assert.equal(outcome.pass, false);
+  assert.equal(caseOutcomes(thrice).filter(o => o.pass).length, passCount(runs) - 1);
+  const voided = withVerdict(runs, target.id, { scored: false, pass: null, status: 'void' });
+  const { perCase } = win({ candidate: voided, checklist: runs, floors });
+  assert.deepEqual(perCase.unscored, [`case:${target.id}`]);
+  assert.equal(perCase.win, false);
 });

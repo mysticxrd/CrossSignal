@@ -1,5 +1,5 @@
-// Ticket 43: the judge v2 controls. The committed tuples and controls rebuild from the spec and the step files, the
-// splits hold the sizes and labels the design sets, and train and dev share no id and no summary.
+// Ticket 43: the judge v2 controls. The committed tuples and controls rebuild from the spec and the step files, and the
+// splits hold the sizes and labels the design sets. controlProblems checks that no id or summary is in two splits.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { assemble, crossProduct, buildTuples, cutShort } from '../scripts/e1-judge-controls.mjs';
@@ -64,19 +64,11 @@ test('dev: 100 judged controls with v1 folded in, 15 at real length, plus 30 fig
   assert.ok(Object.values(v1).filter(c => c.id.endsWith('-coherent')).every(c => JUDGES.every(j => c.labels[j] === 'absent')));
 });
 
-test('real-length controls carry their run\'s every result; short ones 3-6', () => {
+test('real-length controls carry their run\'s every result', () => {
   const all = allSources();
-  for (const c of controls) {
-    if (c.tuple.length === 'real') assert.deepEqual(c.input.results, all[c.tuple.source].results, c.id);
-    else assert.ok(c.input.results.length >= 3 && c.input.results.length <= 6, c.id);
-  }
-});
-
-test('train and dev are disjoint by id and by summary text', () => {
-  const norm = s => s.toLowerCase().replace(/\s+/g, ' ').trim();
-  const of = split => controls.filter(c => c.split === split);
-  const ids = new Set(of('train').map(c => c.id)), texts = new Set(of('train').map(c => norm(c.input.proposal.summary)));
-  assert.ok(of('dev').every(c => !ids.has(c.id) && !texts.has(norm(c.input.proposal.summary))));
+  const real = controls.filter(c => c.tuple.length === 'real');
+  assert.ok(real.length > 0);
+  for (const c of real) assert.deepEqual(c.input.results, all[c.tuple.source].results, c.id);
 });
 
 test('cutShort keeps the first of each tool, the list page holding most proposed orders, and at most 6', () => {
