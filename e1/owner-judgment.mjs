@@ -28,10 +28,11 @@ export function questionsFor(status, card) {
 
 // Reads a submitted form (without the fields that identify the run and revision). Throws on anything the questions
 // do not offer. `missing` lists what a final judgment still needs. A provisional one is kept as it is, gaps included.
-export function readJudgment(questions, form) {
+export function readJudgment(questions, form, targets = new Map()) {
   const once = new Set(questions.flatMap(q => [q.id, `${q.id}_note`]));
+  const links = ['finding_link', 'finding_other', 'finding_mark'];
   for (const name of new Set(form.keys())) {
-    if (once.has(name) ? form.getAll(name).length > 1 : !['finding_kind', 'finding_note'].includes(name))
+    if (once.has(name) ? form.getAll(name).length > 1 : !['finding_kind', 'finding_note', ...links].includes(name))
       throw Error(`Unexpected answer: ${name}`);
   }
   const words = value => (value ?? '').trim();
@@ -43,6 +44,19 @@ export function readJudgment(questions, form) {
   }
   const notes = form.getAll('finding_note'), findings = form.getAll('finding_kind').map((kind, i) => ({ kind, note: words(notes[i]) }));
   if (notes.length !== findings.length || findings.some(f => !FINDING_KINDS.includes(f.kind))) throw Error('Malformed finding');
+  // Each row sends all three slots, including blanks. Older forms sent only kind and words.
+  if (links.some(key => form.has(key))) {
+    const columns = links.map(key => form.getAll(key));
+    if (columns.some(column => column.length !== findings.length)) throw Error('Malformed finding');
+    findings.forEach((finding, i) => {
+      const [link, other, mark] = columns.map(column => column[i]);
+      if ((link && !targets.has(link)) || (other && (!targets.has(other) || finding.kind !== 'conflict'))
+          || (mark && !targets.get(mark)?.step)) throw Error('Unknown evidence');
+      if (link) finding.link = link;
+      if (other) finding.other = other;
+      if (mark) finding.mark = mark;
+    });
+  }
 
   const exception = q => answers[q.id].answer && answers[q.id].answer !== q.answers[0];
   // A concern recorded above already explains why the proposal was not approved. Asking again would only repeat it.

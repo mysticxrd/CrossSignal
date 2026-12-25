@@ -41,7 +41,98 @@ function start() {
       [tag('h4', g.title), tag('ul', '', ...g.items.map(item => tag('li', item)))]), tag('p', made.note)] : []);
   };
 
-  const answers = () => Object.fromEntries([...new FormData(form)].filter(([name, value]) => value && !['revision', 'binding'].includes(name)));
+  const list = part('#findings'), add = part('#add-finding'), targets = new Map(JSON.parse(list.dataset.targets));
+  const rows = () => [...list.children];
+  const renumber = () => rows().forEach((row, i) => {
+    row.dataset.question = 'finding_' + i;
+    row.querySelector('legend').textContent = 'Finding ' + (i + 1);
+  });
+  function openTarget(target, button) {
+    if (target.claim) return openEvidence({ investigationId: 'review', claimId: target.claim, returnTo: button });
+    const recording = document.querySelector('.recording');
+    if (recording) recording.open = true;
+    // Use the timeline's own tab switch even when the fragment hasn't changed.
+    document.querySelector(`.timeline a[href="#${target.step}"]`).click();
+    document.getElementById(target.step).focus();
+  }
+  function appendFinding(saved = {}) {
+    const row = tag('fieldset', '', tag('legend', ''));
+    row.className = 'finding';
+    const pick = (key, title, options) => {
+      const select = tag('select', ''), label = tag('label', title), box = tag('div', '', select);
+      select.name = 'finding_' + key;
+      select.id = label.htmlFor = crypto.randomUUID();
+      box.className = 'pick';
+      row.append(label, box);
+      for (const [value, text] of options) select.add(new Option(text, value));
+      if (saved[key]) {
+        select.value = saved[key];
+        if (select.selectedIndex < 0) select.add(new Option('Unavailable', saved[key], false, true));
+      }
+      if (key !== 'kind') {
+        const open = tag('button', 'Open');
+        open.type = 'button';
+        open.onclick = () => openTarget(targets.get(select.value), open);
+        const sync = () => {
+          const target = targets.get(select.value);
+          open.hidden = !target;
+          if (target) open.setAttribute('aria-label', 'Open ' + target.label);
+        };
+        select.addEventListener('input', sync);
+        box.append(open);
+        sync();
+      }
+      return { select, label, box };
+    };
+    const kind = pick('kind', 'Kind', [['finding', 'Finding'], ['conflict', 'Contradictory guidance']]);
+    const words = tag('textarea', ''), error = tag('p', '');
+    words.name = 'finding_note';
+    words.value = saved.note ?? '';
+    error.className = 'need';
+    error.hidden = true;
+    error.id = crypto.randomUUID();
+    words.setAttribute('aria-describedby', error.id);
+    row.append(tag('label', 'What did you find?', words), error);
+    const choices = [['', 'No link'], ...options];
+    const first = pick('link', 'Evidence', choices), other = pick('other', 'Second side', choices);
+    pick('mark', 'Where something went wrong (optional)', marks);
+    const sync = () => {
+      const both = kind.select.value === 'conflict';
+      first.label.textContent = both ? 'First side' : 'Evidence';
+      other.box.hidden = other.label.hidden = !both;
+      if (!both) {
+        other.select.value = '';
+        other.box.querySelector('button').hidden = true;
+      }
+    };
+    kind.select.addEventListener('input', sync);
+    sync();
+    const remove = tag('button', 'Remove finding');
+    remove.type = 'button';
+    remove.className = 'buttons';
+    remove.onclick = () => {
+      const next = row.nextElementSibling;
+      row.remove();
+      renumber();
+      keep();
+      (next?.querySelector('select') ?? add).focus();
+    };
+    row.append(remove);
+    list.append(row);
+    return kind.select;
+  }
+  function restore(findings) {
+    list.replaceChildren();
+    findings.forEach(appendFinding);
+    renumber();
+  }
+  const options = [...targets].map(([id, target]) => [id, target.label]);
+  const marks = [['', 'No mark'], ...options.filter(([id]) => targets.get(id).step)];
+  restore(JSON.parse(list.dataset.saved));
+  const answers = () => ({
+    ...Object.fromEntries([...new FormData(form)].filter(([name, value]) => value && !name.startsWith('finding_') && !['revision', 'binding'].includes(name))),
+    findings: rows().map(row => Object.fromEntries([...row.querySelectorAll('textarea,select')].map(f => [f.name.slice('finding_'.length), f.value]))),
+  });
   const prefix = `judgment:${location.pathname}:`, key = prefix + form.elements.binding.value, saved = JSON.stringify(answers());
   // Two windows on one investigation share a draft. A window replaces or removes only what it last read or wrote itself
   // (`kept`), and says so when its own words are not the ones kept. After a save, every draft for that revision is
@@ -75,6 +166,7 @@ function start() {
         for (const input of f.querySelectorAll('input')) input.checked = draft[input.name] === input.value;
         note(f).value = draft[note(f).name] ?? '';
       }
+      if (Array.isArray(draft.findings)) restore(draft.findings);
       say(part('.draft'), 'Restored your unsaved draft. ' + UNSAVED);
     }
   } catch { /* No storage: the form still works, only the draft is not kept. */ }
@@ -86,8 +178,9 @@ function start() {
     note(f).setAttribute('aria-invalid', Boolean(text));
   };
   const showMissing = missing => {
-    for (const { id, needs } of missing) need(fieldsets.find(f => f.dataset.question === id), needs === 'note' ? 'Add a few words.' : 'Choose an answer.');
-    const { id, needs } = missing[0], first = fieldsets.find(f => f.dataset.question === id);
+    const fields = new Map([...fieldsets, ...rows()].map(f => [f.dataset.question, f]));
+    for (const { id, needs } of missing) need(fields.get(id), needs === 'note' ? 'Add a few words.' : 'Choose an answer.');
+    const { id, needs } = missing[0], first = fields.get(id);
     say(part('.error'), `Not saved. ${missing.length === 1 ? '1 answer still needs' : `${missing.length} answers still need`} your attention.`);
     (needs === 'note' ? note(first) : first.querySelector('input')).focus();
   };
@@ -96,7 +189,7 @@ function start() {
     const body = new URLSearchParams(new FormData(form));
     body.set('stage', button.dataset.stage);
     say(part('.error'), '');
-    fieldsets.forEach(f => need(f, ''));
+    [...fieldsets, ...rows()].forEach(f => need(f, ''));
     form.inert = true;
     let response = null;
     try { response = await fetch(location.pathname, { method: 'POST', body }); } catch { /* The reader has stopped. */ }
@@ -113,6 +206,12 @@ function start() {
       : 'No reply, so this may not be saved. Your answers are still on this page. Check that the review command is still running, then save again.');
   }
 
+  add.onclick = () => {
+    const kind = appendFinding();
+    renumber();
+    keep();
+    kind.focus();
+  };
   form.addEventListener('input', event => {
     const f = event.target.closest('[data-question]');
     need(f, '');

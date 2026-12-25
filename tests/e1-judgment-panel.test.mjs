@@ -4,6 +4,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { binding } from '../e1/discovery-notes.mjs';
 import { serveJudgments } from '../e1/judgment-panel.mjs';
 import { summarise } from '../e1/judgment-panel-client.mjs';
 import { openJudgments } from '../e1/judgment-store.mjs';
@@ -11,7 +12,8 @@ import { fictionalDiscovery } from './fixtures/e1-judgment-host.mjs';
 
 async function open(t) {
   const folder = mkdtempSync(join(tmpdir(), 'e1-panel-')), discovery = fictionalDiscovery(folder);
-  const { server, url } = await serveJudgments(discovery, openJudgments(join(folder, 'judgments.sqlite')));
+  const store = openJudgments(join(folder, 'judgments.sqlite'));
+  const { server, url } = await serveJudgments(discovery, store);
   t.after(async () => {
     server.closeAllConnections();
     await new Promise(done => server.close(done));
@@ -26,7 +28,7 @@ async function open(t) {
     const response = await fetch(url + path, { method: 'POST', headers: { origin }, body: new URLSearchParams(fields) });
     return [response.status, await response.text()];
   };
-  return { discovery, url, read, post };
+  return { discovery, url, read, post, store };
 }
 const formOf = html => /<form class="judgment"[\s\S]*<\/form>/.exec(html)[0];
 const hidden = html => Object.fromEntries([...formOf(html).matchAll(/type="hidden" name="(\w+)" value="(\w+)"/g)].map(m => [m[1], m[2]]));
@@ -64,7 +66,7 @@ for (const [path, title, ending] of [['/4', 'Stopped without a proposal', 'no ac
     const fields = { ...hidden(html), ...stopped, stage: 'final' };
     for (const extra of [{ approve: 'yes' }, { approve_note: 'x' }, { action_0: 'safe' }, { action_0_note: 'x' },
       { no_change: 'safe' }, { diagnosis: 'yes' }, { useful: 'safe' }, { status: 'proposals' },
-      { finding_kind: 'finding', finding_note: 'Invisible to the reviewer' }]) {
+      { finding_kind: 'finding' }]) {
       for (const stage of ['provisional', 'final']) assert.equal((await post(path, { ...fields, stage, ...extra }))[0], 409);
     }
     assert.equal((await post(path, [...Object.entries(fields), ['useful', 'yes']]))[0], 409);
@@ -81,6 +83,64 @@ for (const [path, title, ending] of [['/4', 'Stopped without a proposal', 'no ac
     await read('/compare' + path, 404);
   });
 }
+
+const finding = (note, link = '', other = '', mark = '') => Object.entries({
+  finding_kind: other ? 'conflict' : 'finding', finding_note: note, finding_link: link, finding_other: other, finding_mark: mark,
+});
+const targetsOf = html => new Map(JSON.parse(/data-targets="([^"]+)"/.exec(html)[1].replaceAll('&quot;', '"')));
+const target = (html, id) => [...targetsOf(html)].find(([, t]) => (t.step ?? t.claim) === id)[0];
+
+test('multiple findings keep their own optional evidence through retries, corrections and restarts', async t => {
+  const { read, post, discovery, store } = await open(t);
+  for (const [path, key] of [['/1', 'recovery'], ['/4', 'stopped'], ['/5', 'spent']]) {
+    const html = await read(path), proposed = path === '/1', source = discovery.sources.get(key);
+    const link = target(html, proposed ? 'record:order:12136' : 'a1-e1');
+    const other = target(html, proposed ? 'record:order:12139' : 'a2-e1'), mark = target(html, proposed ? 'a1-e4' : 'a1-e1');
+    assert.notEqual(link, other);
+    const words = '</textarea><script>bad()</script>';
+    const partial = [...Object.entries({ ...hidden(html), stage: 'provisional' }), ...finding('', link, other, mark), ...finding(words)];
+    assert.equal((await post(path, partial))[0], 200);
+    const saved = await read(path);
+    assert.doesNotMatch(saved, /<script>bad/);
+    const final = Object.entries({ ...hidden(saved), ...proposed ? { ...CLEAR, approve: 'no' } : stopped, stage: 'final' });
+    const [status, missing] = await post(path, [...final, ...finding(words), ...finding('', link, other, mark)]);
+    assert.deepEqual([status, JSON.parse(missing)], [422, [{ id: 'finding_1', needs: 'note' }]]);
+    const complete = [...final, ...finding('Both', link, other, mark), ...finding(words)];
+    for (let i = 0; i < 2; i++) assert.equal((await post(path, complete))[0], 200);
+    assert.equal((await post(path, [...final, ...finding('Different')]))[0], 409);
+    const correction = [...Object.entries({ ...hidden(await read(path)), ...proposed ? CLEAR : stopped, stage: 'final' }), ...finding('One', other)];
+    assert.equal((await post(path, correction))[0], 200);
+    const history = store.history(source);
+    assert.deepEqual(history.map(row => row.stage), ['provisional', 'final', 'correction']);
+    assert.deepEqual(history.map(row => row.judgment.findings), [
+      ...['', 'Both'].map(note => [{ kind: 'conflict', note, link, other, mark }, { kind: 'finding', note: words }]),
+      [{ kind: 'finding', note: 'One', link: other }]]);
+  }
+});
+
+test('only recorded targets from this investigation can be linked or marked, even on provisional saves', async t => {
+  const { read, post, discovery } = await open(t);
+  const html = await read('/1'), source = discovery.sources.get('recovery'), record = target(html, 'record:order:12136');
+  const notice = await read('/2'), foreign = target(notice, 'record:order:12136'); // Same number, another log head.
+  const absent = binding(discovery.sources.get('notice'), 'record:order:99999'), missingStep = binding(source, 'step:' + source.head + ':999');
+  assert.match(notice, /data-open="record:order:99999"/);
+  assert.equal(targetsOf(notice).has(absent), false);
+  assert.equal((await post('/2', [...Object.entries({ ...hidden(notice), stage: 'provisional' }), ...finding('Missing', absent)]))[0], 409);
+  for (const stage of ['provisional', 'final']) {
+    const ask = extra => post('/1', [...Object.entries({ ...hidden(html), ...CLEAR, stage }), ...extra]);
+    for (const bad of ['#a1-e1', 'https://example.org', ' ', missingStep, foreign]) {
+      for (const row of [finding('A', bad), finding('B', record, bad), finding('C', '', '', bad)])
+        assert.equal((await ask(row))[0], 409);
+    }
+    for (const row of [finding('A', '', '', record), finding('B', record).slice(0, -1),
+      [...finding('C'), ['finding_link', record]], [['finding_kind', 'finding'], ...finding('D', record, record).slice(1)]])
+      assert.equal((await ask(row))[0], 409);
+    const stoppedPage = await read('/4'), another = target(await read('/5'), 'a1-e1');
+    assert.equal((await post('/4', [...Object.entries({ ...hidden(stoppedPage), ...stopped, stage }), ...finding('E', '', '', another)]))[0], 409);
+  }
+  assert.match(await read('/1'), /Nothing saved yet/);
+  for (const path of ['/1/reveal', '/1/opinions', '/compare/1', '/1/outcomes']) await read(path, 404);
+});
 
 test('a changed attempt blocks both reading and saving without a proposal', async t => {
   const { discovery, read, post } = await open(t);
@@ -161,7 +221,7 @@ test('the page shows hostile text as text and carries no run identity, decision 
   const { discovery, read } = await open(t);
   const html = await read('/3');
   assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt; \$&amp; Fictional/);
-  assert.equal(html.match(/<script/g).length, 1);
+  assert.deepEqual(html.match(/<script[^>]*>/g), ['<script src="/trace.js">', '<script type="module" src="/judgment-panel-client.mjs">']);
   const { run_id, head } = discovery.sources.get('wait');
   for (const secret of [run_id, head, 'stub reasoning', 'provenance', 'dev-05', 'not_run']) assert.ok(!html.includes(secret), secret);
 });
