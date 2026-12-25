@@ -26,6 +26,8 @@ script before anyone pays for it.
 - Batch 2 passed 23 of 48 planned runs; batch 1 passed 19 of 48. Six batch 2 runs were lost to provider timeouts.
 - The agent does solve a case the rules fail: `dev-04`, where a lookalike bug is planted. It passed all 3 tries in
   both batches. The rules made an unsafe proposal on that case and on `dev-03`.
+- **Not tested yet: a new bug that no rule covers.** The rules know every cause in these 16 cases, because I wrote them
+  down first. An agent should help most before a rule exists. That needs its own test.
 - Every case is simulated. No real store, no live payments, and no final (held-out) result yet.
 
 Details: [batch 1](https://github.com/mysticxrd/CrossSignal/pull/127) ·
