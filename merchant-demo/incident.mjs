@@ -43,7 +43,7 @@ function kindOf(value, kinds, where) {
   fields(value, ['kind', ...kinds[value.kind]], where);
   return value.kind;
 }
-function disclosureOf(source) {
+function disclosureOf(source, prepared) {
   fields(source, ['investigation', 'consequences'], 'source');
   const { investigation, consequences } = source;
   const recorded = kindOf(investigation, INVESTIGATION, 'source.investigation') === 'recorded';
@@ -57,7 +57,7 @@ function disclosureOf(source) {
   return {
     store: 'Simulated store',
     investigation: recorded ? `AI investigation by ${investigation.model}, recorded ${investigation.recorded_on}. The short captions are ours, not the AI's.` : 'Example investigation written by hand. No AI ran.',
-    consequences: simulated ? 'What follows each decision was prepared in a simulator' : 'What follows each decision was written by hand',
+    consequences: !prepared ? 'What follows a decision is not prepared yet' : simulated ? 'What follows each decision was prepared in a simulator' : 'What follows each decision was written by hand',
     visitor: 'Your choices affect this demonstration only. No real money moves.',
   };
 }
@@ -141,9 +141,31 @@ function missedMessage({ claims, records }, dip) {
       && working.periods.some(({ name, from, to }, i) => name === 'window' && from >= start && to <= end && !['0', null].includes(working.totals[i])));
 }
 
+const paymentsOf = record => record?.related.filter(r => r.id.startsWith('pay_')) ?? [];
+
+// Whether the report that compares the two systems proves, with no payment opened, that Razorpay captured the money for
+// every proposed order during the dip (the owner's choice for the first recording, ticket 10). The orders are pending,
+// were placed in the dip and were read when it ended, and the report of the same hours, made at that moment, counts
+// exactly as many pending orders with a captured payment, worth exactly as much. It is for an investigation that opened
+// no payment: one that looked and found something else, or nothing, is judged by what it found. The rupees are the store's
+// order totals, so it cannot show a payment of another amount or a partial refund.
+function provenByReport(orders, { citations, claims, records }, dip) {
+  if ([...citations, ...claims].some(c => c.state === 'no_payments')) return false;
+  if (orders.some(({ id }) => paymentsOf(records.find(r => r.id === `order:${id}`)).length)) return false;
+  const start = storeTime(dip.from), end = storeTime(dip.to), stuck = { woocommerce_status: 'pending', razorpay_status: 'captured' };
+  const says = measure => claims.filter(({ label, report, working: w }) => label === 'calculated' && report === 'compare_records'
+    && w.measure === measure && w.as_of === end && w.filters.length === 2 && w.filters.every(({ key, value }) => stuck[key] === value))
+    .flatMap(({ working: w }) => w.periods.flatMap((p, i) => p.name === 'window' && p.from === start && p.to === end ? [w.totals[i]] : []));
+  const only = (totals, expected) => totals.length > 0 && totals.every(t => t !== null && Math.round(Number(t.replace(/[₹,]/g, '')) * 100) === expected);
+  return only(says('count'), orders.length * 100) && only(says('inr'), sum(orders.map(o => o.paise))) && orders.every(({ id }) => {
+    const { at, fields: seen } = records.find(r => r.id === `order:${id}`)?.observations.at(-1) ?? { fields: {} };
+    return at === end && seen.status === 'pending' && seen.created_at >= start && seen.created_at < end;
+  });
+}
+
 // The fixes the demo can show: marking orders paid, alone or with repairing the connection that should have done it.
 // Marking paid is right only for an order still pending whose own payment was captured and kept, both read from the
-// latest the evidence saw. The repair is "repair", never "turn back on": Razorpay lists a webhook as active for its
+// latest the evidence saw. Orders with no payment opened can rest on the report instead. The repair is "repair", never "turn back on": Razorpay lists a webhook as active for its
 // first day of failures. It helps later orders, so it adds nothing to the rupees.
 const ACTIONS = ['repair_connection', 'mark_orders_paid'];
 function readProposal(proposal, evidence, dip) {
@@ -155,14 +177,16 @@ function readProposal(proposal, evidence, dip) {
   need(!proposal.actions.includes('repair_connection') || missedMessage(evidence, dip), 'proposal repairs a connection that no evidence shows failing');
   const latest = id => evidence.records.find(r => r.id === id)?.observations.at(-1).fields;
   let explained = 0, untimed = 0;
-  for (const o of list(proposal.orders, 'proposal.orders')) {
+  const matched_by = provenByReport(list(proposal.orders, 'proposal.orders'), evidence, dip) ? 'report' : 'payments';
+  for (const o of proposal.orders) {
     fields(o, ['id', 'paise'], 'proposal order');
     need(isTime(o.id), `order ${o.id} is not an order number`);
     const record = evidence.records.find(r => r.id === `order:${o.id}`), seen = latest(record?.id);
     need(seen, `order ${o.id} has no evidence`);
     need(seen.status === 'pending', `order ${o.id} is ${seen.status} in the evidence, not pending`);
     need(isPaise(o.paise) && seen.amount_paise === o.paise, `order ${o.id} is worth a different amount in the evidence`);
-    const payment = record.related.filter(r => r.id.startsWith('pay_') && !r.uncertain).find(({ id }) => {
+    if (matched_by === 'report') { explained += o.paise; continue; }
+    const payment = paymentsOf(record).filter(r => !r.uncertain).find(({ id }) => {
       const p = latest(id);
       return p.status === 'captured' && p.captured === true && p.refunded_paise === 0 && p.amount_paise === o.paise;
     });
@@ -173,7 +197,8 @@ function readProposal(proposal, evidence, dip) {
     else if (during === null) untimed += o.paise;
   }
   unique(proposal.orders.map(o => o.id), 'a proposal order');
-  return { proposal: { ...proposal, recoverable_paise: sum(proposal.orders.map(o => o.paise)) }, explained, untimed };
+  const leaves_connection = !proposal.actions.includes('repair_connection') && missedMessage(evidence, dip);
+  return { proposal: { ...proposal, recoverable_paise: sum(proposal.orders.map(o => o.paise)), matched_by, leaves_connection }, explained, untimed };
 }
 
 // The gap in three parts that add up to it: what the proposed orders explain, what they may explain, and what they do
@@ -221,7 +246,7 @@ export function readIncident(raw) {
   need(raw.format === FORMAT, `format is not ${FORMAT}`);
   need(isId(raw.id), 'id is not a short name');
   words(raw.title, 'title');
-  const disclosure = disclosureOf(raw.source);
+  const disclosure = disclosureOf(raw.source, isObject(raw.branches) && Object.values(raw.branches).some(branch => branch !== null));
   checkAlert(raw.alert);
   const claims = claimsOf(raw.evidence);
   checkRevenue(raw.alert, claims);

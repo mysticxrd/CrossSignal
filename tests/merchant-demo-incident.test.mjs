@@ -44,7 +44,7 @@ test('applying the fix and revenue recovering are separate results', () => {
 
 test('repairing the connection can join the fix when a message failed, and adds no rupees', () => {
   const repair = raw => raw.proposal.actions.unshift('repair_connection');
-  assert.deepEqual(read(repair).proposal, { ...read().proposal, actions: ['repair_connection', 'mark_orders_paid'] });
+  assert.deepEqual(read(repair).proposal, { ...read().proposal, actions: ['repair_connection', 'mark_orders_paid'], leaves_connection: false });
   // A failed delivery that the investigation cites is enough on its own.
   const cited = (status, created_at = '2026-12-04 09:00:00') => raw => {
     repair(raw);
