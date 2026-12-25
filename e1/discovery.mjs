@@ -33,38 +33,50 @@ function plannedRuns(folder, batch) {
 
 // A damaged file can still be assigned to its planned slot by the runner's filename.
 // Fixture and archived files can have other names. Never trust a header over a conflicting filename.
-function readAttempt(path, pin, byId, named) {
-  const text = readFileSync(path, 'utf8'), chain = verifyChain(text);
+function judgeAttempt(text, path, pin, plan, byId, named) {
+  const chain = verifyChain(text);
   const header = chain.ok && chain.events[0];
   const id = named ?? header?.run_id, slot = byId.get(id);
   if (!slot) return null;
+  const broken = { id, broken: true };
   // The runner can leave a partial first line when killed before writing a whole header.
-  if (id === slot.id && !text.includes('\n')) return { slot, noHeader: true };
+  if (id === slot.id && !text.includes('\n')) return { id, noHeader: true };
   if (!header || header.run_id !== id || header.batch !== pin.batch || header.case_id !== slot.caseId
       || header.repeat !== slot.repeat || header.world !== 'simulated' || header.masked
       || header.world_version !== pin.world_version || header.harness_version !== pin.harness_version
-      || (Object.hasOwn(header, 'batch_sha256') && header.batch_sha256 !== sha256(canonicalJson(pin)))
-      || header.attempt !== (id === slot.id ? 1 : 2) || cardinality(chain.events).length) {
-    return { slot, broken: true };
-  }
+      || (Object.hasOwn(header, 'batch_sha256') && header.batch_sha256 !== plan)
+      || header.attempt !== (id === slot.id ? 1 : 2) || cardinality(chain.events).length) return broken;
   const { events, head } = chain, status = events.at(-1).status;
   const voided = VOID_STATUSES.has(status) || status === 'crashed';
   if (!voided && events.some(e => e.type === 'send_outcome' && e.response?.model !== pin.card.model))
-    return { slot, broken: true };
+    return broken;
   const priced = events.some(e => e.type === 'priced_proposal');
-  return { slot, record: { run_id: id, head, path, restart: header.restart_of, voided, priced } };
+  return { id, record: { run_id: id, head, path, restart: header.restart_of, voided, priced } };
+}
+
+// The review server asks again on every request. The same bytes under the same plan and name always get the same answer,
+// so only those are judged once. Every call still reads and hashes every byte, and a read that fails is never kept.
+// Holds the logs of the latest call alone: path -> { key, answer }.
+let judged = new Map();
+
+function readAttempt(path, pin, plan, byId, named, seen) {
+  const bytes = readFileSync(path), key = `${plan}|${named}|${sha256(bytes)}`, prior = judged.get(path);
+  const kept = prior?.key === key ? prior : { key, answer: judgeAttempt(bytes.toString('utf8'), path, pin, plan, byId, named) };
+  seen.set(path, kept);
+  return structuredClone(kept.answer); // A caller's edit must never reach the next request.
 }
 
 function collect(folder, pin, byId) {
+  const plan = sha256(canonicalJson(pin)), seen = new Map();
   let unassigned = 0, duplicates = 0;
   for (const name of readdirSync(folder).sort()) {
     if (!name.endsWith('.jsonl') || name.endsWith('.sim.jsonl')) continue;
     const stem = name.slice(0, -6), named = byId.has(stem) ? stem : null;
     let item;
-    try { item = readAttempt(join(folder, name), pin, byId, named); }
-    catch { item = named && { slot: byId.get(named), broken: true }; }
+    try { item = readAttempt(join(folder, name), pin, plan, byId, named, seen); }
+    catch { item = named && { id: named, broken: true }; }
     if (!item) { unassigned++; continue; }
-    const { slot, record } = item;
+    const slot = byId.get(item.id), { record } = item;
     if (item.noHeader) { slot.noHeader = true; continue; }
     if (item.broken) { slot.broken = true; continue; }
     const prior = slot.attempts.get(record.run_id);
@@ -72,6 +84,7 @@ function collect(folder, pin, byId) {
     else if (prior.head === record.head) duplicates++;
     else slot.broken = true;
   }
+  judged = seen;
   return { unassigned, duplicates };
 }
 

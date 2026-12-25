@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync,
+  writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -348,6 +349,92 @@ test('missing, broken, wrong batch, unassigned and conflicting logs remain visib
   assert.deepEqual([q.proposals.length, q.incomplete.length, q.unreadable.length, q.duplicate_files, q.unassigned_files],
     [1, 1, 6, 1, 1]);
   assert.doesNotMatch(cli(dir), /LEAK/);
+});
+
+// The reader keeps its answer for bytes it has already judged. A copy of the folder has other paths, so reading it is
+// always a first read: after any change the kept answer and a first read must agree.
+test('a log changed between requests reads exactly as it would the first time', t => {
+  const dir = folder(t, { repeats: 4 }), file = repeat => join(dir, idOf(repeat) + '.jsonl');
+  const crashed = put(dir, run(1, 'crashed'));
+  put(dir, run(1, proposed, crashed));
+  put(dir, run(2, proposed));
+  put(dir, run(3, noAction));
+  put(dir, run(4, noAction));
+  const plain = (d, at) => JSON.parse(JSON.stringify([d.queue, [...d.sources], [...d.previous], [...d.caseByRun], d.pin])
+    .replaceAll(JSON.stringify(at).slice(1, -1), ''));
+  let copies = 0;
+  const check = ([proposals, no_proposal, incomplete, unreadable], unassigned = 0) => {
+    const again = read(dir), copy = join(dir, 'copy' + ++copies);
+    mkdirSync(copy);
+    for (const f of readdirSync(dir)) if (/\.json(l)?$/.test(f)) copyFileSync(join(dir, f), join(copy, f));
+    assert.deepEqual(plain(again, dir), plain(read(copy), copy));
+    read(dir); // Keep this folder's answers for the next change.
+    const q = again.queue;
+    assert.deepEqual([q.proposals.length, q.no_proposal.length, q.incomplete.length, q.unreadable.length, q.unassigned_files],
+      [proposals, no_proposal, incomplete, unreadable, unassigned]);
+    return again;
+  };
+  const when = new Date('2026-01-01T00:00:00Z');
+  utimesSync(file(2), when, when);
+  check([2, 2, 0, 0]);
+  check([2, 2, 0, 0]);
+
+  // Same length and same modified time: only the bytes tell.
+  const good = readFileSync(file(2)), before = statSync(file(2));
+  writeFileSync(file(2), good.toString('utf8').replace('"attempt":1', '"attempt":2'));
+  utimesSync(file(2), when, when);
+  assert.deepEqual([statSync(file(2)).size, statSync(file(2)).mtimeMs], [before.size, before.mtimeMs]);
+  check([1, 2, 0, 1]);
+  writeFileSync(file(2), good.subarray(0, -9));
+  check([1, 2, 0, 1]);
+  writeFileSync(file(2), good);
+  check([2, 2, 0, 0]);
+
+  // A valid log of the same run with another ending is a new answer, not a kept one.
+  put(dir, run(2, noAction));
+  check([1, 3, 0, 0]);
+  writeFileSync(file(2), good);
+
+  rmSync(file(3));
+  check([2, 1, 1, 0]);
+  mkdirSync(file(3)); // Listed but unreadable. The failure must not outlive its cause.
+  assert.equal(read(dir).queue.unreadable.length, 1);
+  rmSync(file(3), { recursive: true });
+  put(dir, run(3, noAction));
+  check([2, 2, 0, 0]);
+
+  // Two runs trade contents, then trade back.
+  const trade = () => {
+    renameSync(file(2), join(dir, 'held'));
+    renameSync(file(3), file(2));
+    renameSync(join(dir, 'held'), file(3));
+  };
+  trade();
+  check([1, 1, 0, 2]);
+  trade();
+  check([2, 2, 0, 0]);
+  renameSync(file(4), join(dir, 'renamed.jsonl'));
+  check([2, 2, 0, 0]);
+
+  writeFileSync(join(dir, 'batch.json'), JSON.stringify({ ...pin, repeats: 3 }));
+  check([2, 1, 0, 0], 1);
+  writeFileSync(join(dir, 'batch.json'), JSON.stringify({ ...pin, repeats: 4 }));
+  check([2, 2, 0, 0]);
+});
+
+test('editing a returned queue never changes the next one', t => {
+  const dir = folder(t);
+  put(dir, run(1, proposed, put(dir, run(1, 'crashed'))));
+  put(dir, run(2, noAction));
+  const first = read(dir), expected = structuredClone(first);
+  for (const d of [first, read(dir)]) {
+    assert.equal(d.previous.size, 1);
+    for (const record of [...d.sources.values(), ...d.previous.values()]) for (const field of Object.keys(record)) record[field] = 'edited';
+    d.sources.clear();
+    d.queue.proposals.push('edited');
+    d.pin.card.model = 'edited';
+  }
+  assert.deepEqual(read(dir), expected);
 });
 
 test('refuse invalid plans and requests before selecting runs', t => {
