@@ -9,6 +9,7 @@ import { publicReplayGate } from '../worker/public-replay.mjs';
 
 const page = (edit = () => {}) => { const raw = JSON.parse(readFileSync(EXAMPLE, 'utf8')); edit(raw); return demoHtml(readIncident(raw)); };
 const screen = (html, name) => html.match(new RegExp(`<section data-screen="${name}".*?</section>`, 's'))[0];
+const goes = html => [...html.matchAll(/data-go="([\w-]+)"/g)].map(m => m[1]);
 const words = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
 test('the alert shows the incident’s own figures, in rupees and store time', () => {
@@ -34,11 +35,33 @@ test('the disclosure comes first on the page and follows the kind of data', () =
   assert.doesNotMatch(recorded, /No AI ran/);
 });
 
-test('it opens on the alert, whose one button leads to the steps and gives nothing away', () => {
+test('it opens on the alert, whose one button leads to the first check and gives nothing away', () => {
   const html = page(), alert = screen(html, 'alert');
-  assert.deepEqual([...html.matchAll(/data-screen="(\w+)"( hidden)?/g)].map(m => [m[1], !!m[2]]), [['alert', false], ['investigation', true]]);
-  assert.deepEqual([...alert.matchAll(/<button[^>]*data-go="(\w+)"/g)].map(m => m[1]), ['investigation']);
+  assert.deepEqual([...html.matchAll(/data-screen="([\w-]+)"( hidden)?/g)].map(m => [m[1], !!m[2]]), [['alert', false],
+    ...['check-1', 'check-2', 'check-3', 'check-4', 'findings'].map(name => [name, true])]);
+  assert.deepEqual(goes(alert), ['check-1']);
   assert.doesNotMatch(alert + html.match(/<title>.*<\/title>/)[0], /six|unpaid|razorpay|webhook/i);
+});
+
+test('the checks replay in order, each with a way on, back and to the findings', () => {
+  const html = page(), { steps } = JSON.parse(readFileSync(EXAMPLE, 'utf8'));
+  assert.deepEqual(steps.map((_, i) => goes(screen(html, `check-${i + 1}`))),
+    [['check-2', 'findings', 'alert'], ['check-3', 'findings', 'check-1'], ['check-4', 'findings', 'check-2'], ['findings', 'check-3']]);
+  steps.forEach((step, i) => {
+    const text = words(screen(html, `check-${i + 1}`));
+    for (const part of [`Replay · check ${i + 1} of 4`, step.checked, step.why, step.learned]) assert.ok(text.includes(part), part);
+  });
+  // An investigation of one check has nothing to skip.
+  assert.deepEqual(goes(screen(page(raw => { raw.steps.length = 1; }), 'check-1')), ['findings', 'alert']);
+});
+
+test('the findings keep every check readable, and none appears without how certain it is', () => {
+  const findings = words(screen(page(), 'findings')), { steps } = JSON.parse(readFileSync(EXAMPLE, 'utf8'));
+  let at = 0;
+  for (const text of ['Confirmed: Six orders', 'Confirmed: Together', 'Likely: The store', 'Unknown: Why the other', ...steps.flatMap(s => [s.checked, s.why, s.learned])]) {
+    at = findings.indexOf(text, at);
+    assert.notEqual(at, -1, `${text} is missing or out of order`);
+  }
 });
 
 test('the public gate serves the page to a read and refuses anything else', async () => {
