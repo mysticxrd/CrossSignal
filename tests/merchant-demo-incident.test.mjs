@@ -168,6 +168,7 @@ const REFUSED = [
   ['a fix that marks nothing paid', raw => { raw.proposal.actions = ['repair_connection']; }, /marks no orders paid/],
   ['the same action twice', raw => { raw.proposal.actions = ['mark_orders_paid', 'mark_orders_paid']; }, /proposal action is repeated/],
   ['a repair nothing shows is needed', raw => { raw.proposal.actions.push('repair_connection'); deliveries(raw).working.totals = ['0']; }, /no evidence shows failing/],
+  ['a repair for a month of failures', raw => { raw.proposal.actions.push('repair_connection'); deliveries(raw).working.periods[0].from = '2026-11-04 14:00:00'; }, /no evidence shows failing/],
   ['a repair for last week\'s failures', raw => { raw.proposal.actions.push('repair_connection'); deliveries(raw).working.periods[0].name = 'week_before'; }, /no evidence shows failing/],
   ['an order with no evidence', raw => { raw.proposal.orders[0].id = 9; }, /order 9 has no evidence/],
   ['an order worth something else', raw => { raw.proposal.orders[0].paise += 1; }, /different amount/],

@@ -131,13 +131,14 @@ function capturedWithin({ from, to }, payment, records) {
 }
 
 // Whether the evidence shows a message from Razorpay that did not reach the store: a failed delivery it cites, or a
-// figure code worked out from the delivery report. One that failed before the drop says nothing about it.
+// figure code worked out from the delivery report. One that failed before the drop says nothing about it,
+// and a report that also covers earlier days cannot say when its failures were.
 function missedMessage({ claims, records }, dip) {
   const start = storeTime(dip.from), end = storeTime(dip.to), during = at => Boolean(at) && at >= start && at <= end;
   return records.some(({ kind, observations }) => kind === 'webhook' && observations.at(-1).fields.status === 'failed'
       && (during(observations.at(-1).fields.created_at) || during(observations.at(-1).fields.last_attempt_at)))
     || claims.some(({ label, report, working }) => label === 'calculated' && report === 'webhook_delivery_stats' && working.measure === 'not_delivered'
-      && working.periods.some(({ name, from, to }, i) => name === 'window' && to > start && from < end && !['0', null].includes(working.totals[i])));
+      && working.periods.some(({ name, from, to }, i) => name === 'window' && from >= start && to <= end && !['0', null].includes(working.totals[i])));
 }
 
 // The fixes the demo can show: marking orders paid, alone or with repairing the connection that should have done it.
