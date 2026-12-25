@@ -30,9 +30,10 @@ export const PROPOSALS = {
     effects: [], recheck_at: 1796459400 },
 };
 
-function write(folder, name, over) {
+function write(folder, name, over, id) {
   const events = structuredClone(template.slice(0, template.findIndex(e => e.type === 'decision')));
   const [, , , , lookup, read] = events, intent = events[9], outcome = events[10], proposal = events[11], price = events[12];
+  if (id) events[0].run_id = id;
   Object.assign(lookup, LOOKUP);
   Object.assign(read, { result: RESULT, result_sha256: sha256(RESULT) });
   Object.assign(proposal.arguments, { evidence_ids: ['order:12136', 'order:12139'], cause_note: null, recheck_at: null, ...over });
@@ -70,6 +71,14 @@ function withoutProposal(folder, name, exhausted) {
   const previous = log(folder, name + '-first', crashed(header));
   const restart = { ...header, attempt: 2, run_id: restartId(name), restart_of: { run_id: name, head: previous.head } };
   return { previous, source: log(folder, name, exhausted ? crashed(restart) : [restart, ...events.slice(1)]) };
+}
+
+// Fixed fictional slots only. Distinct headers also bind each restart to its own first attempt.
+export function fictionalSlot(folder, slot) {
+  if (!Number.isInteger(slot) || slot < 1 || slot > 12) throw Error("Unknown slot");
+  const key = "pilot-" + slot;
+  if (slot <= 8) return { key, ending: "proposals", source: write(folder, key, PROPOSALS.recovery, key) };
+  return { key, ending: slot <= 10 ? "no_proposal" : "exhausted", ...withoutProposal(folder, key, slot > 10) };
 }
 
 // What discoveryQueue returns, for these investigations alone.
