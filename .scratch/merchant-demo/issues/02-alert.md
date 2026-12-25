@@ -4,8 +4,8 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The alert's figures all come from the incident, in rupees with Indian grouping and store time.
-- [ ] The disclosure is visible without scrolling and matches the kind of data shown.
-- [ ] The public read-only gate serves the page and still refuses anything but a read.
+- [x] The alert's figures all come from the incident, in rupees with Indian grouping and store time.
+- [x] The disclosure is visible without scrolling and matches the kind of data shown.
+- [x] The public read-only gate serves the page and still refuses anything but a read.
