@@ -12,11 +12,19 @@ The owner reviews all 48 investigations first. An isolated subscription agent la
 
 ## Fictional pilot · 04–05
 
+**Owner exception for fictional material only (2026-12-25).** For 04, test
+observable compliance with a neutral instruction, disabled tools and a
+complete event check per turn. Stop on a tool event, outside evidence,
+an incomplete log or a reviewer reporting interference. An ephemeral
+continuation may receive only its own prior packet and saved answer along
+with the next packet. Unknown background access must be reported. This
+exception cannot establish isolation or unlock any real review.
+
 The owner can authorize this pilot alongside the audit. Use three invented investigations unrelated to the cohort. Keep one subscription, one set of neutral instructions and one fresh Codex or Claude Code context per investigation. Start with a manual handoff using existing masked views and private local SQLite history. Defer orchestration, dashboards and a new reviewer app. Automate only a measured bottleneck after a separate decision.
 
 ```mermaid
 flowchart TD
-  A[04 · Verify isolation with fictional material] --> B{Only assigned evidence accessible?}
+  A[04 · Fictional handoff] --> B{Complete logs and no observed violations?}
   B -->|No or uncertain| C[Stop and document the gap]
   B -->|Yes| D{Recorded ending}
   D -->|Proposal| E[Save impression before trace access]
