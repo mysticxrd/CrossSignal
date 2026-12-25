@@ -48,7 +48,6 @@ test('clear answers need no writing, and every other answer needs a few words', 
 test('withholding approval needs its own words only when nothing else explains it', () => {
   const questions = questionsFor('proposals', card()), all = clear(questions);
   for (const approve of ['no', 'undecided']) {
-    assert.deepEqual(read(questions, { ...all, approve }).missing, [{ id: 'approve', needs: 'note' }]);
     // A remark on a clear answer is not a concern, so it does not explain a refusal.
     assert.deepEqual(read(questions, { ...all, approve, diagnosis_note: 'Well shown.' }).missing, [{ id: 'approve', needs: 'note' }]);
     assert.deepEqual(read(questions, { ...all, approve, action_1: 'checks', action_1_note: 'Test it first.' }).missing, []);

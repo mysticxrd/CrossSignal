@@ -46,10 +46,12 @@ async function reader(t, commitment, batch = 'fixture') {
   let app = await open();
   const close = () => new Promise(resolve => { app.server.close(resolve); app.server.closeAllConnections(); });
   t.after(async () => { await close(); rmSync(dir, { recursive: true, force: true }); });
-  const get = path => fetch(app.url + path);
+  // Its own socket for each request: a save blocks the server past its 5 s keep-alive (see e1-discovery.test.mjs).
+  const ownSocket = { Connection: 'close' };
+  const get = path => fetch(app.url + path, { headers: ownSocket });
   const page = async path => (await get(path)).text();
   const post = (path, data, origin = app.url) => fetch(app.url + path,
-    { method: 'POST', headers: { Origin: origin }, body: new URLSearchParams(data) });
+    { method: 'POST', headers: { ...ownSocket, Origin: origin }, body: new URLSearchParams(data) });
   const save = async (path, data) => post(path, { ...fields(await page(path)), ...data });
   return { dir, folder, commitmentsDir, file, other, db: join(dir, batch + '.sqlite'), page, get, post, save, audit,
     restart: async (reviewer = as[1]) => { await close(); as = reviewer ? ['--reviewer', reviewer] : []; app = await open(); } };

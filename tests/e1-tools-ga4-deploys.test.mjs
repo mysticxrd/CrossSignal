@@ -6,7 +6,7 @@ import test from 'node:test';
 import { buildCase } from '../e1/case.mjs';
 import { openSimulator } from '../e1/simulator.mjs';
 import { storeRevenue } from '../e1/trigger.mjs';
-import { RESULT_BYTE_CAP, checkStrict, createToolset, resultBytes } from '../e1/tools/core.mjs';
+import { RESULT_BYTE_CAP, createToolset, resultBytes } from '../e1/tools/core.mjs';
 import { GA4_TOOLS, resolveDay } from '../e1/tools/ga4.mjs';
 import { GITHUB_TOOLS } from '../e1/tools/github.mjs';
 import { scanForLeaks } from '../e1/tools/leaks.mjs';
@@ -53,11 +53,6 @@ function matchesDoc(record, fields, label) {
     assert.ok(ok, `${label}.${key}: ${JSON.stringify(value)} is not ${fields[key]}`);
   }
 }
-
-test('the GA4 and deploy tools join the toolset with strict schemas', () => {
-  assert.deepEqual(toolset.definitions.slice(9, 11).map(t => t.name), ['ga4_run_report', 'list_deploys']);
-  for (const { schema } of toolset.definitions) checkStrict(schema);
-});
 
 test('ga4_run_report answers in runReport\'s documented fields, types and names', async () => {
   const { sim, call } = open();

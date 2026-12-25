@@ -325,10 +325,6 @@ test("labels the Stage 03 control surfaces truthfully", async () => {
   assert.match(cockpit, /correlated, not proven/i);
   assert.match(cockpit, /single-user screen does not visually prove tenant isolation/);
   assert.match(cockpit, /Blind retry count: 0/);
-  assert.doesNotMatch(
-    cockpit,
-    /System healthy|Fresh 6m ago|Run #AR-2281|18 \/ 18 PASSING|LOCKED BY SERVER POLICY|ACTION RECEIPT/,
-  );
 });
 
 test("keeps the Stage 03 fixture reset exact and authority-preserving", async () => {

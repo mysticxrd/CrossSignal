@@ -5,8 +5,6 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const legacyReasons = new Map([
-  ["tests/icm-workspace-legacy.test.mjs", "Retired Flight Recorder stage outputs and Result Spec fixture; snapshot assertions at tests/icm-workspace.test.mjs@62787d1:88-209."],
-  ["tests/flight-recorder-ship.test.mjs", "Retired completed Flight Recorder release expects old Verify/Ship outputs and accepted Verify gate: assertions at lines 11-12, 33-53, 56-57 and 85-96."],
   ["factory/_lib/budgets.test.mjs", "Real-root budget assertions at lines 21-30 hold the ship lane's AGENTS.md and CONTEXT.md to the frozen factory's 60-line and 2,500-word cold-load limits; retired when the ship lane took over both files (2026-10-15)."],
 ]);
 const excludedReasons = new Map([
@@ -29,6 +27,7 @@ export async function testCatalog() {
     if (legacyReasons.has(path)) return { path, kind: "legacy", reason: legacyReasons.get(path) };
     if (excludedReasons.has(path)) return { path, kind: "excluded", reason: excludedReasons.get(path) };
     if (/^factory\/\d{2}_[^/]+\/output\//.test(path)) return { path, kind: "frozen", reason: "Preserved Build evidence/source copy; frozen proof is outside the current suite and is never rewritten." };
+    if (path.startsWith("factory/_lib/")) return { path, kind: "frozen", reason: "Tests only frozen factory code, which CI's factory-freeze check keeps unchanged." };
     return { path, kind: "current" };
   });
 }
@@ -45,7 +44,7 @@ async function main(args) {
   // Copy only allowed environment values; never read a real provider credential.
   const denied = new Set(["GEMINI_API_KEY", "NEBIUS_API_KEY", "OPENAI_API_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY"]);
   const env = Object.fromEntries(Object.keys(process.env).filter((name) => !denied.has(name.toUpperCase())).map((name) => [name, process.env[name]]));
-  const child = spawn(process.execPath, ["--import", "tsx", "--import", "./tests/a01-path-compat.mjs", "--test", "--test-concurrency=4", ...paths], { cwd: root, env, stdio: "inherit" });
+  const child = spawn(process.execPath, ["--import", "tsx", "--import", "./tests/a01-path-compat.mjs", "--import", "./tests/fast-sqlite.mjs", "--test", "--test-concurrency=4", ...paths], { cwd: root, env, stdio: "inherit" });
   child.on("error", (error) => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });
   child.on("exit", (code) => { process.exitCode = code ?? 1; });
 }

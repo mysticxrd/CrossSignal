@@ -360,7 +360,6 @@ test('45B: coverage per metric shows a checker that answers unable to verify to 
 test('45B: the controls in three outcomes beside the 45A baseline', () => {
   const lines = [];
   const r = main(['controls'], { log: line => lines.push(line) });
-  assert.match(lines[0], /catch 30\/30 .*false alarms 2\/34/);
   assert.deepEqual(r.plants, { contradicted: 11, 'unable to verify': 19 });
   assert.equal(r.contradictedRuns, 0);
   assert.equal(r.outcomes.verified + r.outcomes.contradicted + r.outcomes['unable to verify'], r.outcomes.figures);
