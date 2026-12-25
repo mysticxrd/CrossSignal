@@ -1,4 +1,4 @@
-// Optional real-browser companion to tests/e1-judgment-panel.test.mjs, on fictional proposals. Run with
+// Optional real-browser companion to tests/e1-judgment-panel.test.mjs, on fictional investigations. Run with
 // node tests/e1-judgment-browser.mjs [folder for screenshots] where Playwright and Chrome are available.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -160,6 +160,37 @@ async function visit(browser, size, press) {
     assert.deepEqual([await at('.summary').textContent(), await why('followup_useful').isVisible()], ['', true]);
     await fits();
     await shot('5-follow-up');
+
+    // Both investigations restarted. The questions are identical, but the endings and drafts stay distinct.
+    for (const [n, title] of [[4, 'Stopped without a proposal'], [5, 'Both attempts exhausted']]) {
+      await go('header [rel=next]');
+      await page.waitForURL(url + '/' + n);
+      assert.equal(await at('h1').innerText(), title);
+      assert.deepEqual(await at('legend').allTextContents(), ['Did the investigation establish anything useful?',
+        'Was stopping without a proposal justified by the available evidence?',
+        'Did the merchant receive enough guidance to know what to do next?']);
+      assert.equal(await at('input:checked, [name=approve], [data-action], [name=no_change], [data-pin]').count(), 0);
+      await go('.timeline a[href="#a2-e1"]');
+      assert.ok(await at('#a2-e1').isVisible());
+      await fits();
+      if (size === 'phone') await go('#tab-2');
+      await choose('useful', 'partly');
+      await choose('stopping', 'yes');
+      await choose('guidance', 'yes');
+      await go('[data-stage=final]');
+      await at('.need:visible').waitFor();
+      assert.equal(await focused(() => document.activeElement.name), 'useful_note');
+      await why('useful').fill('Fictional note ' + n);
+      await page.reload();
+      if (size === 'phone') await go('#tab-2');
+      assert.equal(await why('useful').inputValue(), 'Fictional note ' + n);
+      await fits();
+      await shot('run-' + n);
+      await go('[data-stage=final]');
+      await page.waitForFunction(() => document.activeElement.id === 'saved');
+      assert.match(await at('#saved').innerText(), /^Final judgment saved/);
+      assert.equal(await at('.summary').textContent(), '');
+    }
     assert.deepEqual([errors, external], [[], []]);
   } catch (error) {
     error.message = `${name}: ${error.message}`;
