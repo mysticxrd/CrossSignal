@@ -26,7 +26,9 @@ const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 // cardinality is graded as the grader grades it, a harness_error fail, and its recorded world is not replayed. A log
 // with no readable events (a broken hash chain, or an empty file a writer left) throws, unless `onUnreadable` is given:
 // then it is told the file and the reason and the log is left out, so one torn file does not hide the rest.
-export async function gradedLogs(folder, { keys = JSON.parse(readFileSync(keysPath, 'utf8')), rows = loadDaily(), onUnreadable = null, only = null } = {}) {
+// A log `wanted(events)` refuses is still read, checked and listed, but not replayed or graded (no verdict), so an
+// unexpected internal error its grading would have thrown does not surface.
+export async function gradedLogs(folder, { keys = JSON.parse(readFileSync(keysPath, 'utf8')), rows = loadDaily(), onUnreadable = null, only = null, wanted = null } = {}) {
   const worlds = new Map(), out = [];
   // Ticket 45C2: recorded calls run again on the toolset the batch's pin names; a folder with no pin is version 3's.
   const pinPath = join(folder, 'batch.json');
@@ -56,6 +58,7 @@ export async function gradedLogs(folder, { keys = JSON.parse(readFileSync(keysPa
     const c = keys.cases.find(k => k.id === events[0]?.case_id);
     requireThat(c, `e1:watch: ${file} names no development case (${events[0]?.case_id})`);
     log.cause = c.key.cause;
+    if (wanted && !wanted(events)) continue;
     if (!broken) {
       try { await checkRecordedWorld(events, worldOf(c), c.key, toolset); } catch (error) {
         if (!['replay_mismatch', 'unreproducible'].includes(error.code)) throw error;

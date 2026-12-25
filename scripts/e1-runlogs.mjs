@@ -10,7 +10,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { NAME } from '../e1/batch.mjs';
-import { annotation, appendAnnotation, filterRows, headOf, readAnnotations, readPage, renderSlice, runRows } from '../e1/runlogs.mjs';
+import { annotation, appendAnnotation, filterRows, headOf, mayMatch, readAnnotations, readPage, renderSlice, runRows } from '../e1/runlogs.mjs';
 import { verifyChain } from '../e1/run-log.mjs';
 import { logFiles } from './e1-replay.mjs';
 import { gradedLogs } from './e1-watch-table.mjs';
@@ -59,12 +59,13 @@ export async function main(argv) {
   }
   const [batch] = positionals;
   if (positionals.length !== 1 || !NAME.test(batch)) throw new Error(USAGE);
-  const unreadable = [];
-  const logs = await gradedLogs(resolve(values.from ?? join(runlogs, batch)), { onUnreadable: (file, reason) => unreadable.push({ file, reason }) });
+  const unreadable = [], annotations = readAnnotations(annotationsFile(values, batch));
+  const logs = await gradedLogs(resolve(values.from ?? join(runlogs, batch)), { wanted: mayMatch(values, annotations),
+    onUnreadable: (file, reason) => unreadable.push({ file, reason }) });
   // The name keys the annotations file and the grade, so it must be the one the logs carry, as annotate reads it.
   const other = logs.find(l => l.events[0].batch !== batch);
   if (other) throw new Error(`${other.file} is batch ${other.events[0].batch}'s, not ${batch}'s`);
-  const all = runRows(logs, readAnnotations(annotationsFile(values, batch)));
+  const all = runRows(logs, annotations);
   const rows = filterRows(all, values);
   const lines = [renderSlice(rows, all.length), ...unreadable.map(u => `left out ${u.file}: ${u.reason}`)];
   if (values.read) {

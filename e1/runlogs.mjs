@@ -49,17 +49,22 @@ export function readAnnotations(file) {
 const outcome = r => r.verdict?.scored ? (r.verdict.pass ? 'pass' : 'fail') : r.excluded ? 'excluded' : 'not_scored';
 const RANK = { fail: 0, excluded: 1, not_scored: 2, pass: 3 };
 
+// What a log says of its run before any grading: all a filter reads, except the failing parts.
+function factsOf(events, annotations) {
+  const { run_id, case_id } = events[0], head = headOf(events);
+  return { run_id, case_id, status: events.at(-1).status, head,
+    tools: [...new Set(events.filter(e => e.type === 'call_intent').map(e => e.tool))].sort(),
+    annotation: annotations.get(keyOf(run_id, head)) ?? null };
+}
+
 // The rows of graded logs ({ file, events, verdict, excluded }, scripts/e1-watch-table.mjs gradedLogs), failing first
 // and then by run id, each with its head, tools called, failing parts and annotation.
 export function runRows(logs, annotations = new Map()) {
   return logs.map(({ events, verdict, excluded, cause = null }) => {
-    const header = events[0], head = headOf(events);
+    const row = { ...factsOf(events, annotations), events, verdict, excluded, cause, parts: verdict?.reasons ?? [] };
     // A log that breaks cardinality may have no closing line, so its status is the grader's harness_error.
-    const status = verdict?.status === 'harness_error' ? 'harness_error' : events.at(-1).status;
-    const row = { run_id: header.run_id, case_id: header.case_id, status, head, events, verdict, excluded, cause,
-      tools: [...new Set(events.filter(e => e.type === 'call_intent').map(e => e.tool))].sort(),
-      parts: verdict?.reasons ?? [] };
-    return { ...row, outcome: outcome(row), annotation: annotations.get(keyOf(row.run_id, head)) ?? null };
+    if (verdict?.status === 'harness_error') row.status = 'harness_error';
+    return { ...row, outcome: outcome(row) };
   }).sort((a, b) => RANK[a.outcome] - RANK[b.outcome] || (a.run_id < b.run_id ? -1 : Number(a.run_id !== b.run_id)));
 }
 
@@ -67,6 +72,12 @@ export function runRows(logs, annotations = new Map()) {
 export const filterRows = (rows, { status, part, mode, tool, case: caseId } = {}) => rows.filter(r =>
   (!status || r.status === status) && (!part || r.parts.includes(part)) && (!mode || r.annotation?.mode === mode)
   && (!tool || r.tools.includes(tool)) && (!caseId || r.case_id === caseId));
+
+// Whether a log could still pass `filters` once graded (gradedLogs' `wanted`), by filterRows' own rules. Only a verdict
+// answers `part` or the status harness_error, which the grader gives a broken log whatever its closing line says.
+export const mayMatch = (filters, annotations = new Map()) => events =>
+  filterRows([factsOf(events, annotations)], { ...filters, part: null,
+    status: filters.status === 'harness_error' ? null : filters.status }).length > 0;
 
 const said = a => a ? `step ${a.step}${a.mode ? ` · mode ${a.mode}` : ''}${typeof a.faithful !== 'boolean' ? '' : ` · faithful ${a.faithful ? 'yes' : 'no'}`}` : 'not annotated';
 

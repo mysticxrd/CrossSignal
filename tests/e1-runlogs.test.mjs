@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { annotation, filterRows, readAnnotations, runRows } from '../e1/runlogs.mjs';
-import { verifyChain } from '../e1/run-log.mjs';
+import { canonicalJson } from '../e1/canonical.mjs';
+import { annotation, filterRows, mayMatch, readAnnotations, renderSlice, runRows } from '../e1/runlogs.mjs';
+import { sha256, verifyChain } from '../e1/run-log.mjs';
 import { main } from '../scripts/e1-runlogs.mjs';
 import { gradedLogs } from '../scripts/e1-watch-table.mjs';
 
@@ -112,6 +113,35 @@ test('a log that breaks cardinality reads first as a harness_error fail; an empt
   const html = readFileSync(out, 'utf8');
   assert.match(html, /Left out, unreadable: empty\.jsonl \(invalid_log: the file holds no events\)/);
   assert.match(html, /<p>Broken log: /);
+});
+
+// The proposed run as another run, `edit` applied to its events and its hash chain made whole again.
+function rechained(runId, edit) {
+  const { events } = verifyChain(readFileSync(join(fixtures, 'proposed.jsonl'), 'utf8'));
+  events[0].run_id = runId;
+  edit(events);
+  let prev = events[0].prev;
+  return events.map(e => { const line = canonicalJson({ ...e, prev }); prev = sha256(line); return `${line}\n`; }).join('');
+}
+
+test('a run the filters rule out is not graded, and every run they keep still is', async t => {
+  const { dir } = tornBatch(t), { notes } = temp(t);
+  // Two broken logs that still close as proposed: one has a second header, one's proposal names no propose call.
+  writeFileSync(join(dir, 'closed.jsonl'), rechained('dev-05-r3-closed', events => { events[1].type = 'header'; }));
+  writeFileSync(join(dir, 'clock.jsonl'), rechained('dev-05-r4-clock', events => { events.find(e => e.type === 'proposal').intent = 4; }));
+  await cli(['annotate', FAIL, '--step', 'propose', '--mode', 'stops-early'], notes);
+  const said = readAnnotations(notes), all = runRows(await gradedLogs(dir, { onUnreadable() {} }), said);
+  for (const [filters, kept] of [[{}, 4], [{ status: 'harness_error' }, 3], [{ status: 'proposed' }, 0], [{ mode: 'stops-early' }, 1],
+    [{ tool: 'propose' }, 3], [{ case: 'dev-05' }, 4], [{ part: 'harness_error', tool: 'propose' }, 3]]) {
+    const rows = filterRows(all, filters);
+    assert.equal(rows.length, kept);
+    assert.ok(rows.every(r => mayMatch(filters, said)(r.events)), JSON.stringify(filters));
+  }
+  // Arguments that are not JSON make a replay throw, so the CLI finishes only by skipping that run; it still counts it.
+  writeFileSync(join(dir, 'throws.jsonl'), rechained('dev-05-r5-throws', events => { events.find(e => e.type === 'call_intent').arguments = '{'; }));
+  await assert.rejects(gradedLogs(dir, { only: 'throws.jsonl' }), SyntaxError);
+  assert.deepEqual(await main(['fixture', '--status', 'no_action', '--from', dir, '--annotations', notes]),
+    [renderSlice(filterRows(all, { status: 'no_action' }), 5), 'left out empty.jsonl: invalid_log: the file holds no events']);
 });
 
 test('without onUnreadable, e1:watch still refuses an unreadable log', async t => {
