@@ -48,6 +48,50 @@ test('each proposal gets its own questions, with nothing selected, no field for 
   }
 });
 
+const stopped = { useful: 'yes', stopping: 'yes', guidance: 'yes' };
+for (const [path, title, ending] of [['/4', 'Stopped without a proposal', 'no action'], ['/5', 'Both attempts exhausted', 'crashed']]) {
+  test(title + ' shows only the three questions and keeps its own answers', async t => {
+    const { discovery, read, post } = await open(t);
+    const html = await read(path), key = path === '/4' ? 'stopped' : 'spent';
+    assert.ok(html.includes('<h1>' + title + '</h1>'));
+    assert.match(html, /Attempt 1 · ended crashed/);
+    assert.ok(html.includes('Attempt 2 · restart · ended ' + ending));
+    assert.deepEqual(asked(html), ['useful', 'stopping', 'guidance']);
+    assert.doesNotMatch(html, / checked|name="(?:approve|action_|no_change)|data-action|data-open|data-pin|Compare outcomes|not_run\(|stub reasoning/);
+    for (const source of [discovery.sources.get(key), discovery.previous.get(key)]) {
+      assert.ok(!html.includes(source.head) && !html.includes(source.run_id));
+    }
+    const fields = { ...hidden(html), ...stopped, stage: 'final' };
+    for (const extra of [{ approve: 'yes' }, { approve_note: 'x' }, { action_0: 'safe' }, { action_0_note: 'x' },
+      { no_change: 'safe' }, { diagnosis: 'yes' }, { useful: 'safe' }, { status: 'proposals' },
+      { finding_kind: 'finding', finding_note: 'Invisible to the reviewer' }]) {
+      for (const stage of ['provisional', 'final']) assert.equal((await post(path, { ...fields, stage, ...extra }))[0], 409);
+    }
+    assert.equal((await post(path, [...Object.entries(fields), ['useful', 'yes']]))[0], 409);
+    const [status, missing] = await post(path, { ...fields, stopping: 'no', guidance: '' });
+    assert.deepEqual([status, JSON.parse(missing)], [422, [{ id: 'stopping', needs: 'note' }, { id: 'guidance', needs: 'answer' }]]);
+    assert.match(await read(path), /Nothing saved yet/);
+    assert.deepEqual(await post(path, fields), [200, 'Saved']);
+    const saved = await read(path);
+    assert.ok(saved.includes('<h1>' + title + '</h1>'));
+    assert.equal(formOf(saved).match(/ checked/g).length, 3);
+    const other = path === '/4' ? '/5' : '/4';
+    assert.equal((await post(other, fields))[0], 409);
+    assert.match(await read(other), /Nothing saved yet/);
+    await read('/compare' + path, 404);
+  });
+}
+
+test('a changed attempt blocks both reading and saving without a proposal', async t => {
+  const { discovery, read, post } = await open(t);
+  for (const [path, source] of [['/4', discovery.sources.get('stopped')], ['/5', discovery.previous.get('spent')]]) {
+    const fields = { ...hidden(await read(path)), ...stopped, stage: 'final' };
+    appendFileSync(source.path, '\n{}\n');
+    assert.doesNotMatch(await read(path, 409), /<form|<fieldset|Attempt 1/);
+    assert.equal((await post(path, fields))[0], 409);
+  }
+});
+
 test('a question about an action uses the words of the card beside it', async t => {
   const { read } = await open(t);
   const names = [];
@@ -131,7 +175,7 @@ test('only this page can save, and unknown addresses open nothing', async t => {
   const other = await new Promise(done => request(url + '/1', { headers: { host: 'evil.test' } }, done).end());
   assert.equal(other.statusCode, 403);
   other.resume();
-  for (const path of ['/0', '/4', '/1/trace', '/judgment-store.mjs', '/..%2fpackage.json']) await read(path, 404);
+  for (const path of ['/0', '/6', '/1/trace', '/judgment-store.mjs', '/..%2fpackage.json']) await read(path, 404);
   const home = await fetch(url, { redirect: 'manual' }), page = await fetch(url + '/1');
   assert.deepEqual([home.status, home.headers.get('location')], [303, '/1']);
   assert.match(page.headers.get('content-security-policy'), /default-src 'none'.*form-action 'none'/);

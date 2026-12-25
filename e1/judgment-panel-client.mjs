@@ -43,7 +43,7 @@ function start() {
 
   const answers = () => Object.fromEntries([...new FormData(form)].filter(([name, value]) => value && !['revision', 'binding'].includes(name)));
   const prefix = `judgment:${location.pathname}:`, key = prefix + form.elements.binding.value, saved = JSON.stringify(answers());
-  // Two windows on one proposal share a draft. A window replaces or removes only what it last read or wrote itself
+  // Two windows on one investigation share a draft. A window replaces or removes only what it last read or wrote itself
   // (`kept`), and says so when its own words are not the ones kept. After a save, every draft for that revision is
   // retired: the 'null' tells the other window that its form is `outdated` before the draft goes.
   let kept = null, outdated = false;
@@ -56,7 +56,7 @@ function start() {
     let text = UNSAVED;
     try {
       const stored = localStorage.getItem(key);
-      if (outdated || (stored !== null && stored !== kept)) text = 'Unsaved. Another window is also reviewing this proposal, so this draft is not kept. Save before you leave.';
+      if (outdated || (stored !== null && stored !== kept)) text = 'Unsaved. Another window is also reviewing this investigation, so this draft is not kept. Save before you leave.';
       else if (unsaved) localStorage.setItem(key, kept = now);
       else {
         localStorage.removeItem(key);
