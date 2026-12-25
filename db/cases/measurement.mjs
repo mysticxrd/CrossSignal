@@ -31,22 +31,34 @@ function uniqueEvents(events) {
   return [...rows.values()];
 }
 
-export function measure({ events, coverage, asOf }, { start, end, cohort }) {
+// Checks the whole capture, then groups what had arrived by `asOf`.
+function arrivedEvents({ events, asOf }) {
+  const arrived = uniqueEvents(events).filter(e => e.availableAt <= asOf);
+  return { arrived, byIntent: Map.groupBy(arrived, e => e.intentId) };
+}
+
+// Shares one check of the capture between the windows of one snapshot or outcome. Private, and each caller makes its own and drops it
+// on return, so a checked result can't outlive the events it was made from.
+const measurer = capture => { let checked; return window => measureWindow(capture, window, () => (checked ??= arrivedEvents(capture))); };
+export const measure = (capture, window) => measurer(capture)(window);
+
+function measureWindow({ coverage, asOf }, { start, end, cohort }, checkedEvents) {
   check(iso(start) && iso(end) && iso(asOf) && start < end && POLICY.cohorts.includes(cohort), 'invalid_window');
   const completionEnd = addMinutes(end, POLICY.completionMinutes);
   const complete = asOf >= addMinutes(completionEnd, POLICY.arrivalMinutes) && POLICY.sources.every(source =>
     coverage.some(c => c.source === source && c.cohort === cohort && iso(c.from) && iso(c.through)
       && c.from <= start && c.through >= completionEnd && iso(c.availableAt) && c.availableAt <= asOf));
-  const all = uniqueEvents(events).filter(e => e.availableAt <= asOf);
-  const intents = all.filter(e => e.kind === 'intent' && e.cohort === cohort && e.occurredAt >= start && e.occurredAt < end);
+  const { arrived, byIntent } = checkedEvents();
+  const intents = arrived.filter(e => e.kind === 'intent' && e.cohort === cohort && e.occurredAt >= start && e.occurredAt < end);
   let successes = 0;
   for (const intent of intents) {
     const deadline = addMinutes(intent.occurredAt, POLICY.completionMinutes);
     // The earliest payment decides, so a successful retry after a failed first payment is not a conversion.
-    const first = all.filter(e => e.kind === 'payment' && e.intentId === intent.intentId)
+    const own = byIntent.get(intent.intentId);
+    const first = own.filter(e => e.kind === 'payment')
       .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id))[0];
-    if (first?.status === 'succeeded' && first.occurredAt <= deadline && all.some(e => e.kind === 'subscription'
-      && e.intentId === intent.intentId && e.paymentId === first.paymentId && e.occurredAt >= first.occurredAt && e.occurredAt <= deadline)) successes++;
+    if (first?.status === 'succeeded' && first.occurredAt <= deadline && own.some(e => e.kind === 'subscription'
+      && e.paymentId === first.paymentId && e.occurredAt >= first.occurredAt && e.occurredAt <= deadline)) successes++;
   }
   const mature = asOf >= addMinutes(completionEnd, POLICY.arrivalMinutes);
   const sufficient = complete && mature && intents.length >= POLICY.minimumIntents;
@@ -57,8 +69,9 @@ export function measure({ events, coverage, asOf }, { start, end, cohort }) {
 }
 
 export function snapshotOf(caseId, capture, windows, observations) {
+  const measureOne = measurer(capture);
   const metrics = windows.flatMap(window => POLICY.cohorts.map(cohort => {
-    const value = measure(capture, { ...window, cohort });
+    const value = measureOne({ ...window, cohort });
     return { id: `${caseId}:metric:${window.start}:${cohort}`, kind: 'conversion', period: window.period, ...value };
   }));
   const aggregate = (period, cohort) => {
@@ -117,7 +130,8 @@ export function assessOutcome(capture, plan, snapshot, anchor, periodStart = anc
   check(digest(plan) === digest(measurementPlan(snapshot)), 'measurement_plan_mismatch');
   const windows = Array.from({ length: plan.windows }, (_, i) => ({ start: addMinutes(periodStart, i * plan.windowMinutes),
     end: addMinutes(periodStart, (i + 1) * plan.windowMinutes) }));
-  const rows = windows.flatMap(window => POLICY.cohorts.map(cohort => measure(capture, { ...window, cohort })));
+  const measureOne = measurer(capture);
+  const rows = windows.flatMap(window => POLICY.cohorts.map(cohort => measureOne({ ...window, cohort })));
   const end = windows.at(-1).end;
   const complete = rows.every(r => r.sufficient);
   const affected = rows.filter(r => r.cohort === plan.affected), controls = rows.filter(r => r.cohort === plan.control);

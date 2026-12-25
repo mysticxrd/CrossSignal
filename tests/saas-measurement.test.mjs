@@ -37,6 +37,27 @@ test('normal, missing coverage, maturity and availability remain distinct', () =
   capture.coverage = []; assert.equal(measure(capture, window).conversionPercent, null);
 });
 
+test('windows that share one check of the capture count the same and refuse an invalid event wherever it sits', () => {
+  const capture = captureWorld(createWorld('normal')), positions = initialWindows.flatMap(w => POLICY.cohorts.map(cohort => ({ ...w, cohort })));
+  const copies = n => ({ ...capture, events: Array.from({ length: n }, (_, copy) => capture.events.map(e =>
+    ({ ...e, id: `${copy}:${e.id}`, intentId: `${copy}:${e.intentId}` }))).flat() });
+  for (const n of [1, 0, 10]) {
+    const sized = copies(n), { evidence } = snapshotOf('case-test', sized, initialWindows, []);
+    assert.deepEqual(evidence.map(r => [r.intents, r.successes, r.conversionPercent]), positions.map(() => [100 * n, 80 * n, n ? 80 : null]));
+    if (n === 1) for (const [i, { id, kind, period, ...row }] of evidence.entries()) assert.deepEqual(row, measure(sized, positions[i]), `${id} ${kind} ${period}`);
+  }
+  const incident = createWorld('incident'), decided = snapshot(incident), plan = measurementPlan(decided);
+  for (const position of positions) {
+    const changed = structuredClone(capture), take = () => snapshotOf('case-test', changed, initialWindows, []);
+    take(); // An earlier good check of this very capture must not hide the change below.
+    changed.events.find(e => e.kind === 'intent' && e.cohort === position.cohort && e.occurredAt === position.start).eligible = false;
+    assert.throws(take, /^TypeError: invalid_purchase_intent$/);
+    assert.throws(() => measure(changed, positions[0]), /^TypeError: invalid_purchase_intent$/);
+    assert.throws(() => assessOutcome(changed, plan, decided, incident.clock), /^TypeError: invalid_purchase_intent$/);
+    assert.throws(() => measure(changed, { ...position, end: position.start }), /^TypeError: invalid_window$/);
+  }
+});
+
 test('fixed follow-up plan distinguishes recovery, partial improvement, failure and no-action recovery', () => {
   for (const [scenario, expected, direction] of [['incident', 'criterion_met', 'improved'], ['partial', 'criterion_not_met', 'improved'],
     ['ineffective', 'criterion_not_met', 'unchanged'], ['spontaneous', 'criterion_met', 'improved']]) {
