@@ -210,6 +210,16 @@ async function visit(browser, size, press) {
     assert.deepEqual([await at('.summary').textContent(), await why('followup_useful').isVisible()], ['', true]);
     await fits();
     await shot('5-follow-up');
+    assert.doesNotMatch(await page.content(), /Fictional reader A|second opinion/);
+    await why('followup_useful').fill('My words before reveal');
+    await go('[data-stage=reveal]');
+    await page.waitForFunction(() => document.activeElement.id === 'saved');
+    assert.match(await at('#saved').innerText(), /^Saved for now/);
+    assert.equal(await why('followup_useful').inputValue(), 'My words before reveal');
+    assert.equal(await at('[name=approve]:checked').count(), 0);
+    assert.match(await at('[aria-label="Reviewer opinions"]').innerText(), /Fictional reader A[\s\S]*Reviewer identity uncertain/);
+    assert.equal(await at('[data-stage=reveal]').count(), 0);
+    await fits();
 
     // Both investigations restarted. The questions are identical, but the endings and drafts stay distinct.
     for (const [n, title] of [[4, 'Stopped without a proposal'], [5, 'Both attempts exhausted']]) {
@@ -248,6 +258,13 @@ async function visit(browser, size, press) {
       }
       await fits();
       await shot('run-' + n);
+      if (n === 4) {
+        await go('[data-stage=reveal]');
+        await page.waitForFunction(() => document.activeElement.id === 'saved');
+        assert.ok(await at('[aria-label="Reviewer opinions"]').isVisible());
+        assert.equal(await at(field(1, 'note')).inputValue(), 'Run 4');
+        await fits();
+      }
       await go('[data-stage=final]');
       await page.waitForFunction(() => document.activeElement.id === 'saved');
       assert.match(await at('#saved').innerText(), /^Final judgment saved/);

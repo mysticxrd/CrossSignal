@@ -87,13 +87,36 @@ function evidenceTargets(source, evidence, trace) {
   return targets;
 }
 
-function form(questions, card, source, history, targets) {
+// Only the fictional host supplies these inputs. Permission is separate from the owner's
+// click and binds the ordered original words and attribution to one verified investigation.
+export const opinionPermission = (source, opinions) => binding(source, ['opinions', opinions]);
+
+function permitted(source, entry) {
+  if (!entry) return null;
+  const { opinions, permission } = entry;
+  if (!Array.isArray(opinions) || !opinions.length || opinions.some(o =>
+    !o || typeof o.id !== 'string' || !o.id.trim() || typeof o.words !== 'string' || !o.words.trim()
+    || !(o.reviewer === null || typeof o.reviewer === 'string' && o.reviewer.trim()))) return null;
+  if (new Set(opinions.map(o => o.id)).size !== opinions.length || opinionPermission(source, opinions) !== permission) return null;
+  return { opinions, receipt: JSON.stringify({ permission, ids: opinions.map(o => o.id) }) };
+}
+
+function originals(reveal, allowed) {
+  if (!reveal) return '';
+  if (allowed?.receipt !== reveal.opinions) return '<p>Reviewer opinions unavailable.</p>';
+  return `<section aria-label="Reviewer opinions"><h2>Reviewer opinions</h2>
+<p class="note">Revealed ${h(reveal.shown_at)} UTC. Your earlier answers are saved.</p>
+${allowed.opinions.map(o => `<h3>${h(o.reviewer ?? 'Reviewer identity uncertain')}</h3><p class="words">${h(o.words)}</p>`).join('')}</section>`;
+}
+
+function form(questions, card, source, history, targets, reveal, allowed) {
   const last = history.at(-1), finished = last && last.stage !== 'provisional';
   const names = card ? actionNames(card) : [];
   const actions = new Map(names.map((name, i) => [`action_${i}`, { name, place: `Action ${i + 1} of ${names.length}` }]));
   const earlier = history.length > 1 ? ` · ${history.length - 1} earlier ${history.length === 2 ? 'version' : 'versions'} kept` : '';
   return `<form class="judgment" autocomplete="off" aria-label="Your judgment"><h2>Your judgment</h2>
 <p id="saved" class="note" tabindex="-1">${last ? `${STAGE[last.stage]} · ${last.saved_at} UTC${earlier}` : 'Nothing saved yet'}</p>
+${originals(reveal, allowed)}
 <noscript><p>Turn on JavaScript to answer. Nothing can be saved without it.</p></noscript>
 <input type="hidden" name="revision" value="${history.length}"><input type="hidden" name="binding" value="${judgmentBinding(source, history.length)}">
 ${questions.map(q => question(q, actions.get(q.id), last?.judgment.answers[q.id])).join('\n')}
@@ -102,17 +125,19 @@ ${questions.map(q => question(q, actions.get(q.id), last?.judgment.answers[q.id]
 <button type="button" id="add-finding">Add finding</button>
 <p class="draft note" role="status"></p><p class="error" role="alert"></p>
 <div class="buttons">${finished ? '<button type="button" class="main" data-stage="final">Save a correction</button>'
-    : '<button type="button" data-stage="provisional">Save for now</button><button type="button" class="main" data-stage="final">Save final judgment</button>'}</div></form>`;
+    : '<button type="button" data-stage="provisional">Save for now</button><button type="button" class="main" data-stage="final">Save final judgment</button>'}</div>
+${finished || reveal ? '' : '<p class="note">Save your answers so far, including gaps, before reading other opinions.</p><button type="button" data-stage="reveal">Save and reveal reviewer opinions</button>'}</form>`;
 }
 
 // Reloading then shows the newer judgment and drops this draft, so these say what to do first.
 const COPY = 'Copy your words before you reload this page.';
-const REFUSED = { 'Unknown evidence': 'Choose recorded evidence from this investigation or remove the link.',
+const REFUSED = { 'Reveal unavailable': 'Reviewer opinions are unavailable. Your answers are still on this page.',
+  'Unknown evidence': 'Choose recorded evidence from this investigation or remove the link.',
   'Conflicting revision': `A newer judgment was saved from another window. ${COPY}`, 'Stale form': `This page is out of date. ${COPY}`,
   'Judgment already final': `A final judgment was saved from another window. ${COPY}` };
 
 // Keep discoveryQueue's group with the pinned run. A restart can still end normally without a proposal.
-export function judgmentPanel({ queue, sources, previous }, store) {
+export function judgmentPanel({ queue, sources, previous, fictionalReviews }, store) {
   const runs = ['proposals', 'no_proposal', 'exhausted'].flatMap(status => queue[status].map(key => ({ status, key })));
   return async (req, send) => {
     if (req.url === '/') return send(303, '', 'text/plain', '/1');
@@ -139,15 +164,19 @@ export function judgmentPanel({ queue, sources, previous }, store) {
     const evidence = proposed ? merchantEvidence(source) : null;
     const questions = questionsFor(status, card), targets = evidenceTargets(source, evidence, trace);
     if (fields) {
-      try { store.save(source, questions, fields, targets); }
-      catch (error) {
+      try {
+        const allowed = fields.get('stage') === 'reveal' && permitted(source, fictionalReviews?.get(key));
+        store.save(source, questions, fields, targets, allowed?.receipt);
+      } catch (error) {
         if (error.missing) return send(422, JSON.stringify(error.missing), 'application/json');
         return send(409, REFUSED[error.message] ?? 'The judgment could not be stored.', 'text/plain');
       }
       return send(200, 'Saved', 'text/plain');
     }
     const review = { total: runs.length, prefix: '/', label: 'Investigation review', links: '', saved: true, css };
-    const panel = form(questions, card, source, store.history(source), targets);
+    const reveal = store.reveal(source);
+    const allowed = reveal && permitted(source, fictionalReviews?.get(key));
+    const panel = form(questions, card, source, store.history(source), targets, reveal, allowed);
     for (const attempt of trace.attempts) delete attempt.head;
     let page;
     if (!proposed) {

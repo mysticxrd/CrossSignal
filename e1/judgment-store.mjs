@@ -17,26 +17,41 @@ export function openJudgments(file) {
   const db = new DatabaseSync(file);
   try {
     // Checked before the first write: given the wrong path, nothing is added to a file of independent reviews.
-    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name <> 'judgments_v1'").get())
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT IN ('judgments_v1','reveals_v1')").get())
       throw Error('Not a judgment file');
     db.exec(`PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS judgments_v1 (
         run_id TEXT, head TEXT, revision INTEGER, stage TEXT NOT NULL CHECK(stage IN ('provisional', 'final', 'correction')),
         data TEXT NOT NULL, saved_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(run_id, head, revision)) STRICT, WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS reveals_v1 (
+        run_id TEXT, head TEXT, revision INTEGER NOT NULL, opinions TEXT NOT NULL, shown_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY(run_id, head), FOREIGN KEY(run_id, head, revision) REFERENCES judgments_v1) STRICT, WITHOUT ROWID;
+      CREATE TRIGGER IF NOT EXISTS keep_reveal BEFORE INSERT ON reveals_v1
+        WHEN EXISTS (SELECT 1 FROM reveals_v1 WHERE run_id=NEW.run_id AND head=NEW.head)
+        BEGIN SELECT RAISE(ABORT, 'Already revealed'); END;
+      CREATE TRIGGER IF NOT EXISTS no_edit_reveal BEFORE UPDATE ON reveals_v1
+        BEGIN SELECT RAISE(ABORT, 'Cannot edit reveal'); END;
+      CREATE TRIGGER IF NOT EXISTS no_delete_reveal BEFORE DELETE ON reveals_v1
+        BEGIN SELECT RAISE(ABORT, 'Cannot delete reveal'); END;
       ${keep('UPDATE')}
       ${keep('DELETE')}
       ${keep('INSERT', `WHEN EXISTS (SELECT 1 FROM judgments_v1
         WHERE run_id=NEW.run_id AND head=NEW.head AND revision=NEW.revision)`)}`);
     const select = db.prepare('SELECT stage, data, saved_at FROM judgments_v1 WHERE run_id=? AND head=? ORDER BY revision');
     const insert = db.prepare('INSERT INTO judgments_v1(run_id,head,revision,stage,data) VALUES(?,?,?,?,?)');
+    const shown = db.prepare('SELECT revision, opinions, shown_at FROM reveals_v1 WHERE run_id=? AND head=?');
+    const record = db.prepare('INSERT INTO reveals_v1(run_id,head,revision,opinions) VALUES(?,?,?,?)');
+    const reveal = s => shown.get(s.run_id, s.head);
     const rows = s => select.all(s.run_id, s.head);
     const history = source => rows(source).map(({ data, ...row }) => ({ ...row, judgment: JSON.parse(data) }));
 
-    // The form asks for 'provisional' or 'final'. A final judgment saved after another one is stored as a correction.
-    function save(source, questions, form, targets) {
+    // Reveal saves a provisional judgment. A final judgment after another final is a correction.
+    function save(source, questions, form, targets, opinions) {
       const about = ['stage', 'revision', 'binding'];
       if (about.some(name => form.getAll(name).length !== 1)) throw Error('Stale form');
-      const stage = form.get('stage'), revision = Number(form.get('revision'));
+      const revealing = form.get('stage') === 'reveal';
+      if (revealing && !opinions) throw Error('Reveal unavailable');
+      const stage = revealing ? 'provisional' : form.get('stage'), revision = Number(form.get('revision'));
       if (!['provisional', 'final'].includes(stage)) throw Error('Unknown stage');
       if (form.get('revision') !== String(revision) || !Number.isSafeInteger(revision) || revision < 0
           || form.get('binding') !== judgmentBinding(source, revision)) throw Error('Stale form');
@@ -55,6 +70,17 @@ export function openJudgments(file) {
           if (!same(saved[revision])) throw Error('Conflicting revision');
         } else if (finished && stage === 'provisional') throw Error('Judgment already final');
         else if (!same(last)) insert.run(source.run_id, source.head, revision, finished ? 'correction' : stage, data);
+        if (revealing) {
+          // An old matching save is a safe retry, but must never initiate a first reveal.
+          const prior = reveal(source);
+          const index = revision < saved.length || !same(last) ? revision : revision - 1;
+          if (prior) {
+            if (prior.revision !== index || prior.opinions !== opinions) throw Error('Conflicting revision');
+          } else {
+            if (revision !== saved.length) throw Error('Conflicting revision');
+            record.run(source.run_id, source.head, index, opinions);
+          }
+        }
         db.exec('COMMIT');
       } catch (error) {
         // A full disk makes SQLite roll back by itself. Failing to do it twice must not hide the reason.
@@ -62,7 +88,7 @@ export function openJudgments(file) {
         throw error;
       }
     }
-    return { history, save, close: () => db.close() };
+    return { history, save, reveal, close: () => db.close() };
   } catch (error) {
     db.close();
     throw error;

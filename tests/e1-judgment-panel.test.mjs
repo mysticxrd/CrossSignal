@@ -3,9 +3,10 @@ import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { binding } from '../e1/discovery-notes.mjs';
-import { serveJudgments } from '../e1/judgment-panel.mjs';
+import { opinionPermission, serveJudgments } from '../e1/judgment-panel.mjs';
 import { summarise } from '../e1/judgment-panel-client.mjs';
 import { openJudgments } from '../e1/judgment-store.mjs';
 import { fictionalDiscovery } from './fixtures/e1-judgment-host.mjs';
@@ -28,7 +29,7 @@ async function open(t) {
     const response = await fetch(url + path, { method: 'POST', headers: { origin }, body: new URLSearchParams(fields) });
     return [response.status, await response.text()];
   };
-  return { discovery, url, read, post, store };
+  return { discovery, url, read, post, store, folder };
 }
 const formOf = html => /<form class="judgment"[\s\S]*<\/form>/.exec(html)[0];
 const hidden = html => Object.fromEntries([...formOf(html).matchAll(/type="hidden" name="(\w+)" value="(\w+)"/g)].map(m => [m[1], m[2]]));
@@ -48,6 +49,95 @@ test('each proposal gets its own questions, with nothing selected, no field for 
     assert.match(form, /Nothing saved yet/);
     assert.ok(html.indexOf('<article>') < html.indexOf('<form'));
   }
+});
+
+const secret = /Fictional reader A|My original note|second opinion|Reviewer identity uncertain|[0-9]+ (?:opinions|reviewers)/i;
+test('only an explicit reveal saves gaps and records the exact opinions before delivery', async t => {
+  const { discovery, read, post, store, folder } = await open(t);
+  const original = structuredClone(discovery.fictionalReviews);
+  const before = await read('/1'), reviews = discovery.fictionalReviews.get('recovery');
+  assert.doesNotMatch(before, secret);
+  discovery.fictionalReviews.delete('recovery');
+  assert.equal(await read('/1'), before); // Even the count and control are indistinguishable.
+  discovery.fictionalReviews.set('recovery', reviews);
+  for (const path of ['/1/opinions', '/1/reveal', '/1?reveal=1', '/opinions/1', '/compare/1']) {
+    assert.doesNotMatch(await read(path, 404), secret);
+    assert.equal((await post(path, { stage: 'reveal' }))[0], 404);
+  }
+  for (const [key, path] of [['recovery', '/1'], ['stopped', '/4'], ['spent', '/5']]) {
+    const source = discovery.sources.get(key), page = await read(path);
+    assert.doesNotMatch(page, secret);
+    const fields = { ...hidden(page), stage: 'reveal', finding_kind: 'finding', finding_note: 'Before reveal' };
+    assert.deepEqual(await post(path, fields), [200, 'Saved']);
+    const receipt = store.reveal(source);
+    assert.deepEqual(JSON.parse(receipt.opinions), { permission: original.get(key).permission, ids: ['a', 'b'] });
+    assert.ok(receipt.shown_at);
+    assert.equal(receipt.revision, 0);
+    assert.deepEqual(await post(path, fields), [200, 'Saved']);
+    assert.deepEqual(store.reveal(source), receipt);
+    const saved = store.history(source);
+    assert.deepEqual(saved.map(row => row.stage), ['provisional']);
+    assert.equal(saved[0].judgment.findings[0].note, 'Before reveal');
+    assert.ok(Object.values(saved[0].judgment.answers).every(a => a.answer === null));
+    const shown = await read(path);
+    assert.ok(shown.includes('My original note for ' + key + '.\nI read the first turn.'));
+    assert.match(shown, /Reviewer identity uncertain[\s\S]*&lt;script&gt;alert\(9\)&lt;\/script&gt;/);
+    assert.doesNotMatch(shown, /data-stage="reveal"|<script>alert|Compare outcomes/);
+    const again = openJudgments(join(folder, 'judgments.sqlite'));
+    try { assert.deepEqual(again.reveal(source), receipt); } finally { again.close(); }
+    assert.equal((await post(path, { ...hidden(shown), stage: 'final', ...path === '/1' ? CLEAR : stopped }))[0], 200);
+    assert.deepEqual(store.history(source)[0], saved[0]);
+    assert.deepEqual(store.reveal(source), receipt);
+  }
+  assert.deepEqual(discovery.fictionalReviews, original);
+});
+
+test('missing, stale, foreign and changed permissions fail closed on both save and reload', async t => {
+  const { discovery, read, post, store } = await open(t);
+  const source = discovery.sources.get('recovery'), page = await read('/1');
+  const fields = { ...hidden(page), stage: 'reveal' }, entries = discovery.fictionalReviews, good = entries.get('recovery');
+  const changed = good.opinions.map(o => ({ ...o, words: 'Changed opinion' }));
+  const wrong = [undefined, { opinions: good.opinions }, entries.get('notice'), { ...good, opinions: changed },
+    { opinions: changed, permission: opinionPermission(source, changed) }];
+  for (const entry of wrong.slice(0, -1)) {
+    entries.set('recovery', entry);
+    assert.equal(await read('/1'), page);
+    assert.equal((await post('/1', fields))[0], 409);
+    assert.deepEqual(store.history(source), []);
+    assert.equal(store.reveal(source), undefined);
+  }
+  entries.set('recovery', good);
+  assert.equal((await post('/1', fields))[0], 200);
+  for (const entry of wrong) {
+    entries.set('recovery', entry);
+    const response = await read('/1');
+    assert.doesNotMatch(response, secret);
+    assert.doesNotMatch(response, /Changed opinion/);
+    assert.match(response, /opinions unavailable/);
+  }
+});
+
+test('failed provisional or reveal insert rolls back both, and a stale window cannot initiate reveal', async t => {
+  const { read, post, store, discovery, folder } = await open(t);
+  const source = discovery.sources.get('recovery'), fields = { ...hidden(await read('/1')), stage: 'reveal', diagnosis: 'no' };
+  const db = new DatabaseSync(join(folder, 'judgments.sqlite'));
+  try {
+    for (const table of ['judgments_v1', 'reveals_v1']) {
+      db.exec(`CREATE TRIGGER fail BEFORE INSERT ON ${table} BEGIN SELECT RAISE(ABORT, 'forced'); END;`);
+      assert.equal((await post('/1', fields))[0], 409);
+      assert.deepEqual(store.history(source), []);
+      assert.equal(store.reveal(source), undefined);
+      assert.doesNotMatch(await read('/1'), secret);
+      db.exec('DROP TRIGGER fail');
+    }
+  } finally { db.close(); }
+  assert.equal((await post('/1', { ...fields, stage: 'provisional' }))[0], 200);
+  assert.equal((await post('/1', fields))[0], 409);
+  const page = await read('/1');
+  assert.doesNotMatch(page, secret);
+  assert.equal((await post('/1', { ...fields, ...hidden(page) }))[0], 200);
+  assert.equal(store.history(source).length, 1);
+  assert.match(await read('/1'), /Fictional reader A/);
 });
 
 const stopped = { useful: 'yes', stopping: 'yes', guidance: 'yes' };
