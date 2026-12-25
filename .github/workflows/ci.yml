@@ -1,31 +1,41 @@
-name: Offline factory checks
+name: ci-exp
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: [claude/ci-exp]
 permissions:
   contents: read
 jobs:
-  offline:
-    runs-on: windows-latest
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-disk, os: ubuntu-latest, tmp: "", conc: 4 }
+          - { name: linux-shm, os: ubuntu-latest, tmp: /dev/shm, conc: 4 }
+          - { name: win-default, os: windows-latest, tmp: "", conc: 4 }
+          - { name: win-d, os: windows-latest, tmp: 'D:\tmp', conc: 4 }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash } }
     steps:
-      - name: Keep checkout line endings
-        run: git config --global core.autocrlf false
+      - run: git config --global core.autocrlf false
+      - run: df -h; nproc; echo "TEMP=$TEMP RUNNER_TEMP=$RUNNER_TEMP ws=$GITHUB_WORKSPACE"
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+        with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22.15.0
-          cache: npm
+        with: { node-version: 22.15.0, cache: npm }
       - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
+      - name: temp folder
+        if: matrix.tmp != ''
+        env: { T: "${{ matrix.tmp }}" }
+        run: mkdir -p "$T" && for v in TMPDIR TEMP TMP; do echo "$v=$T" >> "$GITHUB_ENV"; done
       - run: npm test
-      - name: verify:e1, the E1 offline proof against the committed scoreboard (ticket 19b)
+        env: { CONC: "${{ matrix.conc }}" }
+      - if: always()
         run: npm run verify:e1
-        timeout-minutes: 2
-      - run: node factory/status.mjs
-      - name: Keep the frozen factory unchanged
-        if: github.event_name == 'pull_request'
-        run: git diff --exit-code --stat origin/${{ github.base_ref }}...HEAD -- factory/
+      - if: always()
+        run: npm run lint
+      - if: always()
+        run: npm run typecheck
+      - if: always()
+        run: node factory/status.mjs

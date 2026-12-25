@@ -45,7 +45,7 @@ async function main(args) {
   // Copy only allowed environment values; never read a real provider credential.
   const denied = new Set(["GEMINI_API_KEY", "NEBIUS_API_KEY", "OPENAI_API_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY"]);
   const env = Object.fromEntries(Object.keys(process.env).filter((name) => !denied.has(name.toUpperCase())).map((name) => [name, process.env[name]]));
-  const child = spawn(process.execPath, ["--import", "tsx", "--import", "./tests/a01-path-compat.mjs", "--test", "--test-concurrency=4", ...paths], { cwd: root, env, stdio: "inherit" });
+  const child = spawn(process.execPath, ["--import", "tsx", "--import", "./tests/a01-path-compat.mjs", "--test", `--test-concurrency=${process.env.CONC ?? 4}`, "--test-reporter=./scripts/file-times.mjs", "--test-reporter-destination=stdout", ...paths], { cwd: root, env, stdio: "inherit" });
   child.on("error", (error) => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });
   child.on("exit", (code) => { process.exitCode = code ?? 1; });
 }
