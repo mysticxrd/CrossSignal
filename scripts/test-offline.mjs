@@ -42,10 +42,14 @@ async function main(args) {
   const mode = args.includes("--audit") ? "audit" : args.includes("--legacy") ? "legacy" : "current";
   const paths = catalog.filter((suite) => mode === "audit" ? suite.kind !== "excluded" : suite.kind === mode).map((suite) => suite.path);
   if (paths.length === 0) throw new Error(`No ${mode} suites found`);
+  // `--shard 2/5` runs the second fifth of the suites, for CI's side-by-side jobs; without it every suite runs.
+  const at = args.indexOf("--shard");
+  if (at >= 0 && !/^[1-9]\d*\/[1-9]\d*$/.test(args[at + 1] ?? "")) throw new Error("--shard needs index/total, such as 2/5");
+  const shard = at < 0 ? [] : [`--test-shard=${args[at + 1]}`];
   // Copy only allowed environment values; never read a real provider credential.
   const denied = new Set(["GEMINI_API_KEY", "NEBIUS_API_KEY", "OPENAI_API_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY"]);
   const env = Object.fromEntries(Object.keys(process.env).filter((name) => !denied.has(name.toUpperCase())).map((name) => [name, process.env[name]]));
-  const child = spawn(process.execPath, ["--import", "tsx", "--import", "./tests/a01-path-compat.mjs", "--test", `--test-concurrency=${process.env.CONC ?? 4}`, "--test-reporter=./scripts/file-times.mjs", "--test-reporter-destination=stdout", ...paths], { cwd: root, env, stdio: "inherit" });
+  const child = spawn(process.execPath, ["--import", "tsx", "--import", "./tests/a01-path-compat.mjs", "--test", "--test-concurrency=4", "--test-reporter=./scripts/file-times.mjs", "--test-reporter-destination=stdout", ...shard, ...paths], { cwd: root, env, stdio: "inherit" });
   child.on("error", (error) => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });
   child.on("exit", (code) => { process.exitCode = code ?? 1; });
 }

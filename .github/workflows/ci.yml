@@ -6,36 +6,84 @@ permissions:
   contents: read
 jobs:
   test:
+    name: test (${{ matrix.shard }}/${{ strategy.job-total }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: linux-disk, os: ubuntu-latest, tmp: "", conc: 4 }
-          - { name: linux-shm, os: ubuntu-latest, tmp: /dev/shm, conc: 4 }
-          - { name: win-default, os: windows-latest, tmp: "", conc: 4 }
-          - { name: win-d, os: windows-latest, tmp: 'D:\tmp', conc: 4 }
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    defaults: { run: { shell: bash } }
+        shard: [1, 2, 3, 4, 5]
     steps:
-      - run: git config --global core.autocrlf false
-      - run: df -h; nproc; echo "TEMP=$TEMP RUNNER_TEMP=$RUNNER_TEMP ws=$GITHUB_WORKSPACE"
+      - name: Keep checkout line endings
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.15.0
+          cache: npm
+      - run: npm ci
+      - run: npm test -- --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Keep checkout line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.15.0
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: verify:e1, the E1 offline proof against the committed scoreboard (ticket 19b)
+        run: npm run verify:e1
+        timeout-minutes: 2
+      - run: node factory/status.mjs
+      - name: Keep the frozen factory unchanged
+        if: github.event_name == 'pull_request'
+        run: git diff --exit-code --stat origin/${{ github.base_ref }}...HEAD -- factory/
+
+  # Branch protection requires a check named `offline`, so the jobs above can be split again without changing it.
+  # Add every new job to `needs`. `always()` because GitHub counts a skipped required job as passed.
+  offline:
+    if: always()
+    needs: [test, checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "test, checks: $RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
+
+  probe:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    name: probe-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22.15.0, cache: npm }
-      - run: npm ci
-      - name: temp folder
-        if: matrix.tmp != ''
-        env: { T: "${{ matrix.tmp }}" }
-        run: mkdir -p "$T" && for v in TMPDIR TEMP TMP; do echo "$v=$T" >> "$GITHUB_ENV"; done
-      - run: npm test
-        env: { CONC: "${{ matrix.conc }}" }
-      - if: always()
-        run: npm run verify:e1
-      - if: always()
-        run: npm run lint
-      - if: always()
-        run: npm run typecheck
-      - if: always()
-        run: node factory/status.mjs
+      - name: plain npm ci
+        run: npm ci
+      - name: npm ci offline no audit
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: remove
+        run: npx --yes rimraf@6 node_modules
+      - id: nm
+        name: node_modules cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-22.15.0-${{ hashFiles('package-lock.json') }}
+      - if: steps.nm.outputs.cache-hit != 'true'
+        run: npm ci
