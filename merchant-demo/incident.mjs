@@ -56,7 +56,7 @@ function disclosureOf(source) {
   if (simulated) words(consequences.world_version, 'source.consequences.world_version');
   return {
     store: 'Simulated store',
-    investigation: recorded ? `AI investigation by ${investigation.model}, recorded ${investigation.recorded_on}` : 'Example investigation written by hand. No AI ran.',
+    investigation: recorded ? `AI investigation by ${investigation.model}, recorded ${investigation.recorded_on}. The short captions are ours, not the AI's.` : 'Example investigation written by hand. No AI ran.',
     consequences: simulated ? 'What follows each decision was prepared in a simulator' : 'What follows each decision was written by hand',
     visitor: 'Your choices affect this demonstration only. No real money moves.',
   };
@@ -130,12 +130,28 @@ function capturedWithin({ from, to }, payment, records) {
   return (before && before < start) || (after && after >= end) ? false : null;
 }
 
-// The one kind of fix the demo can show so far: marking an order paid, which is right only for an order still pending
-// whose own payment was captured and kept. Both are read from the latest the evidence saw.
+// Whether the evidence shows a message from Razorpay that did not reach the store: a failed delivery it cites, or a
+// figure code worked out from the delivery report. One that failed before the drop says nothing about it.
+function missedMessage({ claims, records }, dip) {
+  const start = storeTime(dip.from), end = storeTime(dip.to), during = at => Boolean(at) && at >= start && at <= end;
+  return records.some(({ kind, observations }) => kind === 'webhook' && observations.at(-1).fields.status === 'failed'
+      && (during(observations.at(-1).fields.created_at) || during(observations.at(-1).fields.last_attempt_at)))
+    || claims.some(({ label, report, working }) => label === 'calculated' && report === 'webhook_delivery_stats' && working.measure === 'not_delivered'
+      && working.periods.some(({ name, from, to }, i) => name === 'window' && to > start && from < end && !['0', null].includes(working.totals[i])));
+}
+
+// The fixes the demo can show: marking orders paid, alone or with repairing the connection that should have done it.
+// Marking paid is right only for an order still pending whose own payment was captured and kept, both read from the
+// latest the evidence saw. The repair is "repair", never "turn back on": Razorpay lists a webhook as active for its
+// first day of failures. It helps later orders, so it adds nothing to the rupees.
+const ACTIONS = ['repair_connection', 'mark_orders_paid'];
 function readProposal(proposal, evidence, dip) {
   if (proposal === null) return { proposal, explained: 0, untimed: 0 };
-  fields(proposal, ['action', 'orders'], 'proposal');
-  need(proposal.action === 'mark_orders_paid', `proposal.action ${proposal.action} is not one the demo can show`);
+  fields(proposal, ['actions', 'orders'], 'proposal');
+  for (const action of list(proposal.actions, 'proposal.actions')) need(ACTIONS.includes(action), `proposal action ${action} is not one the demo can show`);
+  unique(proposal.actions, 'a proposal action');
+  need(proposal.actions.includes('mark_orders_paid'), 'proposal.actions marks no orders paid, which the demo cannot show');
+  need(!proposal.actions.includes('repair_connection') || missedMessage(evidence, dip), 'proposal repairs a connection that no evidence shows failing');
   const latest = id => evidence.records.find(r => r.id === id)?.observations.at(-1).fields;
   let explained = 0, untimed = 0;
   for (const o of list(proposal.orders, 'proposal.orders')) {

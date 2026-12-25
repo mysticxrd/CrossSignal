@@ -62,7 +62,7 @@ export const sharedLockPath = () => resolve(commonDir(), 'crosssignal-e1-batch-l
 export const sharedLedgerPath = () => resolve(commonDir(), 'crosssignal-order-model-budget.sqlite');
 
 // The Nebius key, from the environment or the .env file; never printed, and refused before anything is claimed.
-function nebiusKey(env, envFile) {
+export function nebiusKey(env, envFile) {
   const key = env.NEBIUS_API_KEY || (existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')).NEBIUS_API_KEY : undefined);
   requireThat(validKey(key), 'provider_key_unavailable: set NEBIUS_API_KEY or put it in .env');
   return key;
@@ -192,7 +192,7 @@ async function replayAll(folder, log) {
 }
 
 // The ledger corrections the owner has settled (scripts/e1-settle-correction.mjs).
-const corrections = () => readFileSync(resolve(root, 'e1/ledger-corrections.jsonl'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
+export const corrections = () => readFileSync(resolve(root, 'e1/ledger-corrections.jsonl'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
 
 // Each send_attempt line against its ledger row (e1/reconcile.mjs); held and corrected rows are listed. A broken log is
 // left out with its run's rows: replayAll already fails the check on it, and its rows would only read as mismatches.

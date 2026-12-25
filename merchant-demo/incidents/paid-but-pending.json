@@ -1245,7 +1245,9 @@
   ]
  },
  "proposal": {
-  "action": "mark_orders_paid",
+  "actions": [
+   "mark_orders_paid"
+  ],
   "orders": [
    {
     "id": 1041,

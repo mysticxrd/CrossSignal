@@ -11,6 +11,7 @@ const changed = edit => { const raw = JSON.parse(committed); edit(raw); return r
 const read = (edit = () => {}) => readIncident(changed(edit));
 const RECORDED = { kind: 'recorded', model: 'example-model', recorded_on: '2026-12-20', log_sha256: 'a'.repeat(64) };
 const noChange = raw => { raw.proposal = null; raw.branches = { monitor: { applied: [], windows: raw.branches.approve.windows } }; };
+const deliveries = raw => raw.evidence.claims.find(c => c.id === 'c4');
 const paymentOf = raw => raw.evidence.records.find(r => r.id === 'pay_Example0000001').observations[0].fields;
 
 test('the fictional incident reads as designed, and its committed file is what the evidence code makes', () => {
@@ -39,6 +40,21 @@ test('applying the fix and revenue recovering are separate results', () => {
   assert.deepEqual([after(7000000).changed, after(7000000).revenue.fixed], ['all', 'reopened']);
   const partly = read(raw => { raw.branches.approve.applied = [1041, 1042]; }).branches.approve;
   assert.deepEqual([partly.changed, partly.recovered_paise], ['some', 400000]);
+});
+
+test('repairing the connection can join the fix when a message failed, and adds no rupees', () => {
+  const repair = raw => raw.proposal.actions.unshift('repair_connection');
+  assert.deepEqual(read(repair).proposal, { ...read().proposal, actions: ['repair_connection', 'mark_orders_paid'] });
+  // A failed delivery that the investigation cites is enough on its own.
+  const cited = (status, created_at = '2026-12-04 09:00:00') => raw => {
+    repair(raw);
+    deliveries(raw).working.totals = ['0'];
+    raw.evidence.records.push({ id: 'evt_Example0000001', kind: 'webhook', related: [], observations: [{ at: '2026-12-04 14:00:00', fields: { status, created_at } }] });
+  };
+  assert.equal(read(cited('failed')).proposal.recoverable_paise, 1200000);
+  assert.throws(() => read(cited('delivered')), /no evidence shows failing/);
+  // One that failed two weeks before the drop is no reason.
+  assert.throws(() => read(cited('failed', '2026-11-20 09:00:00')), /no evidence shows failing/);
 });
 
 test('an incident with no proposal only monitors, and a branch not prepared reads as null', () => {
@@ -104,7 +120,7 @@ test('an investigation resting on report figures alone is accepted', () => {
 
 test('the label follows the kind of data, and each kind carries exactly its own details', () => {
   const { disclosure } = read(raw => { raw.source = { investigation: RECORDED, consequences: { kind: 'simulated', world_version: 'example-world' } }; });
-  assert.equal(disclosure.investigation, 'AI investigation by example-model, recorded 2026-12-20');
+  assert.equal(disclosure.investigation, 'AI investigation by example-model, recorded 2026-12-20. The short captions are ours, not the AI\'s.');
   assert.match(disclosure.consequences, /prepared in a simulator/);
   const investigation = (value, reason) => assert.throws(() => read(raw => { raw.source.investigation = value; }), reason);
   investigation({ ...RECORDED, kind: 'fictional' }, /unknown field model/);
@@ -148,7 +164,11 @@ const REFUSED = [
   ['a finding backed by no known claim', raw => { raw.findings[0].claim = 'c9'; }, /points at no claim c9/],
   ['an empty finding', raw => { raw.findings[0].text = ' '; }, /has no words/],
   ['a repeated finding', raw => { raw.findings[1].id = raw.findings[0].id; }, /finding id is repeated/],
-  ['another kind of fix', raw => { raw.proposal.action = 'capture_payments'; }, /not one the demo can show/],
+  ['another kind of fix', raw => { raw.proposal.actions = ['capture_payments']; }, /capture_payments is not one the demo can show/],
+  ['a fix that marks nothing paid', raw => { raw.proposal.actions = ['repair_connection']; }, /marks no orders paid/],
+  ['the same action twice', raw => { raw.proposal.actions = ['mark_orders_paid', 'mark_orders_paid']; }, /proposal action is repeated/],
+  ['a repair nothing shows is needed', raw => { raw.proposal.actions.push('repair_connection'); deliveries(raw).working.totals = ['0']; }, /no evidence shows failing/],
+  ['a repair for last week\'s failures', raw => { raw.proposal.actions.push('repair_connection'); deliveries(raw).working.periods[0].name = 'week_before'; }, /no evidence shows failing/],
   ['an order with no evidence', raw => { raw.proposal.orders[0].id = 9; }, /order 9 has no evidence/],
   ['an order worth something else', raw => { raw.proposal.orders[0].paise += 1; }, /different amount/],
   ['an order already paid', raw => { raw.evidence.records[0].observations[0].fields.status = 'processing'; }, /not pending/],
