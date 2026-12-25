@@ -25,27 +25,27 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   assert.partialDeepStrictEqual(await look(), alert, size);
   await shot('alert');
   const go = (to, press) => { const button = page.locator(`[data-screen]:not([hidden]) [data-go=${to}]`); return press ? button.press('Enter') : button.click(); };
-  const check = (n, name) => ({ ...alert, screens: [`check-${n}`], focus: `Replay · check ${n} of 4 ${name}` });
+  const check = (n, name) => ({ ...alert, screens: [`check-${n}`], focus: `Replay · check ${n} of 5 ${name}` });
   const findings = { ...alert, screens: ['findings'], focus: 'What was found' };
   const seen = async (want, where) => assert.partialDeepStrictEqual(await look(), want, `${size}: ${where}`);
   // Forward by keyboard. It arrives with a short movement, unless the reader asked for less.
   await go('check-1', true);
   assert.equal((await look()).moving, size !== 'phone', size);
-  await seen(check(1, 'Website visits and checkouts'), 'first check');
+  await seen(check(1, 'Store orders against Razorpay payments'), 'first check');
   await page.waitForFunction(() => !document.getAnimations().length);
   await shot('check');
   await go('check-2', true);
   await seen(check(2, 'Payments taken by Razorpay'), 'next');
   await go('check-1');
-  await seen(check(1, 'Website visits and checkouts'), 'previous');
+  await seen(check(1, 'Store orders against Razorpay payments'), 'previous');
   await go('findings');
   await seen(findings, 'skipped');
   const amounts = await page.locator('[data-screen=findings] .figures b').evaluateAll(all => all.map(b => [b.textContent, getComputedStyle(b).fontSize, b.getBoundingClientRect().bottom <= innerHeight]));
-  assert.deepEqual(amounts, [['₹12,000', '26px', true], ['₹20,000', '26px', true]], `${size}: both parts of the gap, as large as each other and seen without scrolling`);
+  assert.deepEqual(amounts, [['₹27,247.47', '26px', true], ['₹87,993.81', '26px', true]], `${size}: both parts of the gap, as large as each other and seen without scrolling`);
   await shot('findings');
   // The browser's own Back and Forward move between screens and never leave the demo.
   await page.goBack();
-  await seen(check(1, 'Website visits and checkouts'), 'browser Back');
+  await seen(check(1, 'Store orders against Razorpay payments'), 'browser Back');
   await page.goForward();
   await seen(findings, 'browser Forward');
   assert.equal(asked.length, 1, 'moving between screens asked the server for something');
@@ -54,11 +54,11 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await page.reload();
   assert.partialDeepStrictEqual(await look(), alert, `${size}: a refresh starts again`);
   await page.goBack();
-  await seen(check(1, 'Website visits and checkouts'), 'browser Back after a refresh');
+  await seen(check(1, 'Store orders against Razorpay payments'), 'browser Back after a refresh');
   // History outlives a new version of the page, so it can name a screen that is gone.
   await page.evaluate(() => { history.replaceState('check-9', ''); history.pushState('findings', ''); });
   await page.goBack();
-  await seen({ ...alert, focus: 'Your store’s revenue is down 32%' }, 'a screen that is gone');
+  await seen({ ...alert, focus: 'Your store’s revenue is down 25.72%' }, 'a screen that is gone');
   assert.deepEqual(errors, []);
   await page.close();
   console.log(`${size}: ok`);

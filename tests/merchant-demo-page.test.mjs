@@ -5,6 +5,7 @@ import { GET } from '../app/runs/merchant/route.ts';
 import { readIncident } from '../merchant-demo/incident.mjs';
 import { demoHtml } from '../merchant-demo/page.mjs';
 import { EXAMPLE } from '../scripts/merchant-demo-example.mjs';
+import { RECORDED } from '../scripts/merchant-demo-recorded.mjs';
 import { publicReplayGate } from '../worker/public-replay.mjs';
 
 const page = (edit = () => {}) => { const raw = JSON.parse(readFileSync(EXAMPLE, 'utf8')); edit(raw); return demoHtml(readIncident(raw)); };
@@ -67,8 +68,8 @@ test('the findings are grouped by how certain they are, and keep every check rea
 
 test('a finding moves group with the claim behind it, and an empty group is not shown', () => {
   const headings = edit => [...screen(page(edit), 'findings').matchAll(/<h2>(.*?)<\/h2>/g)].map(m => m[1]);
-  assert.deepEqual(headings(), ['Confirmed', 'Likely', 'Unknown', 'Every check behind this']);
-  assert.deepEqual(headings(raw => { for (const f of raw.findings) f.claim = null; }), ['Unknown', 'Every check behind this']);
+  assert.deepEqual(headings(), ['Confirmed', 'Likely', 'Unknown', 'About the proposed fix', 'Every check behind this']);
+  assert.deepEqual(headings(raw => { for (const f of raw.findings) f.claim = null; }), ['Unknown', 'About the proposed fix', 'Every check behind this']);
 });
 
 test('each part of the gap is shown as what it is, and the unexplained part whenever there is one', () => {
@@ -90,5 +91,5 @@ test('the public gate serves the page to a read and refuses anything else', asyn
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) assert.equal(gate(method).status, 405, method);
   const response = GET();
   assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
-  assert.equal(await response.text(), page());
+  assert.equal(await response.text(), demoHtml(readIncident(JSON.parse(readFileSync(RECORDED, 'utf8')))));
 });

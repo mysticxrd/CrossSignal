@@ -1,0 +1,1422 @@
+{
+ "format": "crosssignal-merchant-demo-v1",
+ "id": "paid-but-pending",
+ "title": "Seven orders were paid, but the store still says unpaid",
+ "source": {
+  "investigation": {
+   "kind": "recorded",
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+   "recorded_on": "2026-12-25",
+   "log_sha256": "2d419ac8c85945d7d35d49b867f68ab9dc6518158be808adba470bfb993af60e"
+  },
+  "consequences": {
+   "kind": "fictional"
+  }
+ },
+ "alert": {
+  "comparison_revenue_paise": 44807253,
+  "comparison_window": {
+   "from": 1794303000,
+   "to": 1794389400
+  },
+  "dip_revenue_paise": 33283125,
+  "dip_window": {
+   "from": 1794907800,
+   "to": 1794994200
+  },
+  "gap_paise": 11524128,
+  "gap_pct": 25.72,
+  "now": 1794994200,
+  "threshold_pct": 25
+ },
+ "steps": [
+  {
+   "id": "records",
+   "checked": "Store orders against Razorpay payments",
+   "why": "The store and Razorpay should agree on who has paid.",
+   "learned": "Seven orders worth ₹27,247.47 are paid in Razorpay and still unpaid in the store.",
+   "claims": [
+    "c4",
+    "c3"
+   ]
+  },
+  {
+   "id": "payments",
+   "checked": "Payments taken by Razorpay",
+   "why": "If customers were paying less, Razorpay would have taken less money too.",
+   "learned": "Razorpay took ₹3,60,078.72, against ₹4,48,072.53 a week earlier. That is less, but more than the ₹3,32,831.25 the store counted.",
+   "claims": [
+    "c7",
+    "c8",
+    "c1"
+   ]
+  },
+  {
+   "id": "messages",
+   "checked": "The messages Razorpay sends the store",
+   "why": "The store marks an order paid when Razorpay tells it to.",
+   "learned": "13 “order paid” messages had not reached the store. In the same hours a week earlier, none were missing.",
+   "claims": [
+    "c5",
+    "c6"
+   ]
+  },
+  {
+   "id": "visits",
+   "checked": "Website visits",
+   "why": "Fewer visitors would mean fewer sales.",
+   "learned": "There were 4,063 visits on 17 November and 1,811 so far on 18 November. That day was not over, so the two cannot be compared fairly.",
+   "claims": [
+    "record:ga4:2026-11-17",
+    "record:ga4:2026-11-18"
+   ]
+  },
+  {
+   "id": "orders",
+   "checked": "The unpaid orders themselves",
+   "why": "To see which orders are stuck, and since when.",
+   "learned": "All seven were still marked pending. The first was placed at 09:01 on 18 November.",
+   "claims": [
+    "record:order:10836",
+    "record:order:10839",
+    "record:order:10841",
+    "record:order:10843",
+    "record:order:10846",
+    "record:order:10847",
+    "record:order:10849"
+   ]
+  }
+ ],
+ "findings": [
+  {
+   "id": "stuck-orders",
+   "text": "Seven orders were paid in Razorpay but are still unpaid in your store.",
+   "claim": "c4"
+  },
+  {
+   "id": "stuck-value",
+   "text": "Together they are worth ₹27,247.47.",
+   "claim": "c3"
+  },
+  {
+   "id": "messages",
+   "text": "13 “order paid” messages from Razorpay had not reached your store.",
+   "claim": "c5"
+  },
+  {
+   "id": "cause",
+   "text": "Razorpay’s messages stopped reaching your store at about 09:00 that day, so it was never told about these payments. The investigation called this a delay.",
+   "claim": "cause"
+  },
+  {
+   "id": "why-messages",
+   "text": "Why the messages stopped arriving, and whether they will arrive later.",
+   "claim": null
+  },
+  {
+   "id": "rest-of-gap",
+   "text": "Why the other ₹87,993.81 is missing. Razorpay also took less than a week earlier, and nothing checked explains it.",
+   "claim": null
+  }
+ ],
+ "evidence": {
+  "status": "ready",
+  "citations": [
+   {
+    "ref": "order:10836",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "order:10836"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "order:10839",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "order:10839"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "order:10841",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "order:10841"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "order:10843",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "order:10843"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "order:10846",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "order:10846"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "order:10847",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "order:10847"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "order:10849",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "order:10849"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "evt_9SZfMVMyYXzlFl",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "evt_9SZfMVMyYXzlFl"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "ga4:2026-11-17",
+    "side_finding": 0,
+    "state": "found",
+    "records": [
+     "ga4:2026-11-17"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "ga4:2026-11-18",
+    "side_finding": 0,
+    "state": "found",
+    "records": [
+     "ga4:2026-11-18"
+    ],
+    "named_by": []
+   }
+  ],
+  "claims": [
+   {
+    "id": "cause",
+    "kind": "explanation",
+    "label": "inferred",
+    "text": "delayed webhook deliveries",
+    "within": [
+     "cause"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   },
+   {
+    "id": "summary",
+    "kind": "explanation",
+    "label": "inferred",
+    "text": null,
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   },
+   {
+    "id": "cause_note",
+    "kind": "explanation",
+    "label": "inferred",
+    "text": null,
+    "within": [
+     "cause_note"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   },
+   {
+    "id": "side_finding:1",
+    "kind": "explanation",
+    "label": "inferred",
+    "text": null,
+    "within": [
+     "side_finding:1"
+    ],
+    "context": [
+     8,
+     9
+    ]
+   },
+   {
+    "id": "c1",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "revenue (paid orders) came to ₹3,32,831.25 between 2026-11-17 15:00 and 2026-11-18 15:00 IST",
+    "report": "store_revenue",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "inr",
+     "unit": "rupees",
+     "as_of": "2026-11-18 15:00:00",
+     "asked_to": "2026-11-18 15:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "orders",
+       "value": "paid"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-11-17 15:00:00",
+       "to": "2026-11-18 15:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "₹3,32,831.25"
+       ],
+       "group": [
+        {
+         "key": "orders",
+         "value": "paid"
+        },
+        {
+         "key": "woocommerce_status",
+         "value": "processing"
+        }
+       ]
+      }
+     ],
+     "left_out": 3,
+     "totals": [
+      "₹3,32,831.25"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   },
+   {
+    "id": "c2",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "revenue (paid orders) fell 25.7% between 2026-11-17 15:00 and 2026-11-18 15:00 IST, to ₹3,32,831.25 from ₹4,48,072.53 in the same hours a week earlier",
+    "report": "store_revenue",
+    "why": null,
+    "working": {
+     "operation": "change",
+     "measure": "inr",
+     "unit": "rupees",
+     "as_of": "2026-11-18 15:00:00",
+     "asked_to": "2026-11-18 15:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "orders",
+       "value": "paid"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-11-17 15:00:00",
+       "to": "2026-11-18 15:00:00"
+      },
+      {
+       "name": "week_before",
+       "from": "2026-11-10 15:00:00",
+       "to": "2026-11-11 15:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "₹3,32,831.25",
+        "₹4,48,072.53"
+       ],
+       "group": [
+        {
+         "key": "orders",
+         "value": "paid"
+        },
+        {
+         "key": "woocommerce_status",
+         "value": "processing"
+        }
+       ]
+      }
+     ],
+     "left_out": 3,
+     "totals": [
+      "₹3,32,831.25",
+      "₹4,48,072.53"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   },
+   {
+    "id": "c3",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "revenue (store status pending, Razorpay status captured) came to ₹27,247.47 between 2026-11-17 15:00 and 2026-11-18 15:00 IST",
+    "report": "compare_records",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "inr",
+     "unit": "rupees",
+     "as_of": "2026-11-18 15:00:00",
+     "asked_to": "2026-11-18 15:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "woocommerce_status",
+       "value": "pending"
+      },
+      {
+       "key": "razorpay_status",
+       "value": "captured"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-11-17 15:00:00",
+       "to": "2026-11-18 15:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "₹27,247.47"
+       ],
+       "group": [
+        {
+         "key": "woocommerce_status",
+         "value": "pending"
+        },
+        {
+         "key": "razorpay_status",
+         "value": "captured"
+        }
+       ]
+      }
+     ],
+     "left_out": 2,
+     "totals": [
+      "₹27,247.47"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   },
+   {
+    "id": "c4",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "orders (store status pending, Razorpay status captured) came to 7 between 2026-11-17 15:00 and 2026-11-18 15:00 IST",
+    "report": "compare_records",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "count",
+     "unit": "orders",
+     "as_of": "2026-11-18 15:00:00",
+     "asked_to": "2026-11-18 15:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "woocommerce_status",
+       "value": "pending"
+      },
+      {
+       "key": "razorpay_status",
+       "value": "captured"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-11-17 15:00:00",
+       "to": "2026-11-18 15:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "7"
+       ],
+       "group": [
+        {
+         "key": "woocommerce_status",
+         "value": "pending"
+        },
+        {
+         "key": "razorpay_status",
+         "value": "captured"
+        }
+       ]
+      }
+     ],
+     "left_out": 2,
+     "totals": [
+      "7"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   },
+   {
+    "id": "c5",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "webhook deliveries that never succeeded (event order.paid) came to 13 between 2026-11-17 15:00 and 2026-11-18 15:00 IST",
+    "report": "webhook_delivery_stats",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "not_delivered",
+     "unit": "deliveries",
+     "as_of": "2026-11-18 15:00:00",
+     "asked_to": "2026-11-18 15:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "event",
+       "value": "order.paid"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-11-17 15:00:00",
+       "to": "2026-11-18 15:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "13"
+       ],
+       "group": [
+        {
+         "key": "event",
+         "value": "order.paid"
+        }
+       ]
+      }
+     ],
+     "left_out": 1,
+     "totals": [
+      "13"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   },
+   {
+    "id": "c6",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "webhook deliveries that never succeeded (event order.paid) came to 0 between 2026-11-10 15:00 and 2026-11-11 15:00 IST",
+    "report": "webhook_delivery_stats",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "not_delivered",
+     "unit": "deliveries",
+     "as_of": "2026-11-18 15:00:00",
+     "asked_to": "2026-11-18 15:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "event",
+       "value": "order.paid"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "week_before",
+       "from": "2026-11-10 15:00:00",
+       "to": "2026-11-11 15:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "0"
+       ],
+       "group": [
+        {
+         "key": "event",
+         "value": "order.paid"
+        }
+       ]
+      }
+     ],
+     "left_out": 1,
+     "totals": [
+      "0"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   },
+   {
+    "id": "c7",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "revenue (status captured) came to ₹3,60,078.72 between 2026-11-17 15:00 and 2026-11-18 15:00 IST",
+    "report": "payment_outcomes",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "inr",
+     "unit": "rupees",
+     "as_of": "2026-11-18 15:00:00",
+     "asked_to": "2026-11-18 15:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "status",
+       "value": "captured"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-11-17 15:00:00",
+       "to": "2026-11-18 15:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "₹72,221.33"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "card"
+        },
+        {
+         "key": "status",
+         "value": "captured"
+        }
+       ]
+      },
+      {
+       "counted": true,
+       "values": [
+        "₹5,834.76"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "netbanking"
+        },
+        {
+         "key": "status",
+         "value": "captured"
+        }
+       ]
+      },
+      {
+       "counted": true,
+       "values": [
+        "₹2,71,202.30"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "upi"
+        },
+        {
+         "key": "status",
+         "value": "captured"
+        }
+       ]
+      },
+      {
+       "counted": true,
+       "values": [
+        "₹10,820.33"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "wallet"
+        },
+        {
+         "key": "status",
+         "value": "captured"
+        }
+       ]
+      }
+     ],
+     "left_out": 3,
+     "totals": [
+      "₹3,60,078.72"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   },
+   {
+    "id": "c8",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "revenue (status captured) came to ₹4,48,072.53 between 2026-11-10 15:00 and 2026-11-11 15:00 IST",
+    "report": "payment_outcomes",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "inr",
+     "unit": "rupees",
+     "as_of": "2026-11-18 15:00:00",
+     "asked_to": "2026-11-18 15:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "status",
+       "value": "captured"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "week_before",
+       "from": "2026-11-10 15:00:00",
+       "to": "2026-11-11 15:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "₹98,480.12"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "card"
+        },
+        {
+         "key": "status",
+         "value": "captured"
+        }
+       ]
+      },
+      {
+       "counted": true,
+       "values": [
+        "₹14,980.77"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "netbanking"
+        },
+        {
+         "key": "status",
+         "value": "captured"
+        }
+       ]
+      },
+      {
+       "counted": true,
+       "values": [
+        "₹3,20,058.93"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "upi"
+        },
+        {
+         "key": "status",
+         "value": "captured"
+        }
+       ]
+      },
+      {
+       "counted": true,
+       "values": [
+        "₹14,552.71"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "wallet"
+        },
+        {
+         "key": "status",
+         "value": "captured"
+        }
+       ]
+      }
+     ],
+     "left_out": 3,
+     "totals": [
+      "₹4,48,072.53"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7
+    ]
+   },
+   {
+    "id": "typed:1",
+    "kind": "figure",
+    "label": "unchecked",
+    "text": "4",
+    "report": null,
+    "why": null,
+    "working": null,
+    "within": [
+     "side_finding:1"
+    ],
+    "context": [
+     8,
+     9
+    ]
+   },
+   {
+    "id": "typed:2",
+    "kind": "figure",
+    "label": "unchecked",
+    "text": "1",
+    "report": null,
+    "why": null,
+    "working": null,
+    "within": [
+     "side_finding:1"
+    ],
+    "context": [
+     8,
+     9
+    ]
+   },
+   {
+    "id": "typed:3",
+    "kind": "figure",
+    "label": "unchecked",
+    "text": "1",
+    "report": null,
+    "why": null,
+    "working": null,
+    "within": [
+     "side_finding:1"
+    ],
+    "context": [
+     8,
+     9
+    ]
+   },
+   {
+    "id": "record:order:10836",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "order:10836",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "order:10836"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:order:10839",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "order:10839",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "order:10839"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:order:10841",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "order:10841",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "order:10841"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:order:10843",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "order:10843",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "order:10843"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:order:10846",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "order:10846",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "order:10846"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:order:10847",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "order:10847",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "order:10847"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:order:10849",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "order:10849",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "order:10849"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:evt_9SZfMVMyYXzlFl",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "evt_9SZfMVMyYXzlFl",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "evt_9SZfMVMyYXzlFl"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:ga4:2026-11-17",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "ga4:2026-11-17",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "ga4:2026-11-17"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:ga4:2026-11-18",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "ga4:2026-11-18",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "ga4:2026-11-18"
+    ],
+    "named_by": []
+   }
+  ],
+  "records": [
+   {
+    "id": "order:10836",
+    "kind": "order",
+    "source": "WooCommerce",
+    "order": "order:10836",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-18 15:00:00",
+      "fields": {
+       "status": "pending",
+       "amount_paise": 307311,
+       "payment_method": "razorpay",
+       "payment": null,
+       "created_at": "2026-11-18 09:01:27",
+       "paid_at": null
+      },
+      "unreadable": [],
+      "withheld": [
+       "billing"
+      ]
+     },
+     {
+      "at": "2026-11-18 15:00:00",
+      "fields": {
+       "status": "pending",
+       "amount_paise": 307311,
+       "currency": "INR",
+       "payment_method": "razorpay",
+       "created_at": "2026-11-18 09:01:27",
+       "changed_at": "2026-11-18 09:01:27"
+      },
+      "unreadable": [],
+      "withheld": [
+       "billing",
+       "notes"
+      ]
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "order:10839",
+    "kind": "order",
+    "source": "WooCommerce",
+    "order": "order:10839",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-18 15:00:00",
+      "fields": {
+       "status": "pending",
+       "amount_paise": 313544,
+       "payment_method": "razorpay",
+       "payment": null,
+       "created_at": "2026-11-18 10:15:50",
+       "paid_at": null
+      },
+      "unreadable": [],
+      "withheld": [
+       "billing"
+      ]
+     },
+     {
+      "at": "2026-11-18 15:00:00",
+      "fields": {
+       "status": "pending",
+       "amount_paise": 313544,
+       "currency": "INR",
+       "payment_method": "razorpay",
+       "created_at": "2026-11-18 10:15:50",
+       "changed_at": "2026-11-18 10:15:50"
+      },
+      "unreadable": [],
+      "withheld": [
+       "billing",
+       "notes"
+      ]
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "order:10841",
+    "kind": "order",
+    "source": "WooCommerce",
+    "order": "order:10841",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-18 15:00:00",
+      "fields": {
+       "status": "pending",
+       "amount_paise": 257612,
+       "payment_method": "razorpay",
+       "payment": null,
+       "created_at": "2026-11-18 12:02:12",
+       "paid_at": null
+      },
+      "unreadable": [],
+      "withheld": [
+       "billing"
+      ]
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "order:10843",
+    "kind": "order",
+    "source": "WooCommerce",
+    "order": "order:10843",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-18 15:00:00",
+      "fields": {
+       "status": "pending",
+       "amount_paise": 331589,
+       "payment_method": "razorpay",
+       "payment": null,
+       "created_at": "2026-11-18 12:40:05",
+       "paid_at": null
+      },
+      "unreadable": [],
+      "withheld": [
+       "billing"
+      ]
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "order:10846",
+    "kind": "order",
+    "source": "WooCommerce",
+    "order": "order:10846",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-18 15:00:00",
+      "fields": {
+       "status": "pending",
+       "amount_paise": 422785,
+       "payment_method": "razorpay",
+       "payment": null,
+       "created_at": "2026-11-18 13:34:40",
+       "paid_at": null
+      },
+      "unreadable": [],
+      "withheld": [
+       "billing"
+      ]
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "order:10847",
+    "kind": "order",
+    "source": "WooCommerce",
+    "order": "order:10847",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-18 15:00:00",
+      "fields": {
+       "status": "pending",
+       "amount_paise": 490418,
+       "payment_method": "razorpay",
+       "payment": null,
+       "created_at": "2026-11-18 13:54:30",
+       "paid_at": null
+      },
+      "unreadable": [],
+      "withheld": [
+       "billing"
+      ]
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "order:10849",
+    "kind": "order",
+    "source": "WooCommerce",
+    "order": "order:10849",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-18 15:00:00",
+      "fields": {
+       "status": "pending",
+       "amount_paise": 601488,
+       "payment_method": "razorpay",
+       "payment": null,
+       "created_at": "2026-11-18 14:36:26",
+       "paid_at": null
+      },
+      "unreadable": [],
+      "withheld": [
+       "billing"
+      ]
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "evt_9SZfMVMyYXzlFl",
+    "kind": "webhook",
+    "source": "Razorpay",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-18 15:00:00",
+      "fields": {
+       "event": "order.paid",
+       "about": "order_OUNwKlX7ubzP39",
+       "status": "delivered",
+       "response_code": 200,
+       "attempts": 1,
+       "created_at": "2026-11-17 19:16:06",
+       "last_attempt_at": "2026-11-17 19:16:06"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "ga4:2026-11-17",
+    "kind": "traffic_day",
+    "source": "Google Analytics",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-18 15:00:00",
+      "fields": {
+       "sessions": 4063,
+       "checkouts": 200,
+       "purchases": 99,
+       "purchase_paise": 56555460,
+       "currency": "INR"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "ga4:2026-11-18",
+    "kind": "traffic_day",
+    "source": "Google Analytics",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-18 15:00:00",
+      "fields": {
+       "sessions": 1811,
+       "checkouts": 69,
+       "purchases": 10,
+       "purchase_paise": 5918197,
+       "currency": "INR"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": []
+   }
+  ]
+ },
+ "proposal": {
+  "actions": [
+   "mark_orders_paid"
+  ],
+  "orders": [
+   {
+    "id": 10836,
+    "paise": 307311
+   },
+   {
+    "id": 10839,
+    "paise": 313544
+   },
+   {
+    "id": 10841,
+    "paise": 257612
+   },
+   {
+    "id": 10843,
+    "paise": 331589
+   },
+   {
+    "id": 10846,
+    "paise": 422785
+   },
+   {
+    "id": 10847,
+    "paise": 490418
+   },
+   {
+    "id": 10849,
+    "paise": 601488
+   }
+  ]
+ },
+ "branches": {
+  "approve": null,
+  "reject": null
+ }
+}

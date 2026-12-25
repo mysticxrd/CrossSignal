@@ -1,4 +1,4 @@
-import incident from "../../../merchant-demo/incidents/paid-but-pending.json" with { type: "json" };
+import incident from "../../../merchant-demo/incidents/paid-but-pending-recorded.json" with { type: "json" };
 import { readIncident } from "../../../merchant-demo/incident.mjs";
 import { demoHtml } from "../../../merchant-demo/page.mjs";
 

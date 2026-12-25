@@ -89,14 +89,24 @@ const group = (standing, findings) => {
 <ul>${own.map(f => `<li>${h(f.text)}</li>`).join('\n')}</ul></div>` : '';
 };
 
+// What the proposed fix rests on and leaves out, whenever that is less than a reader would assume.
+const fixNotes = proposal => {
+  const notes = [proposal?.matched_by === 'report' && 'That these orders were paid comes from a report comparing the store with Razorpay. Its count and total match them exactly. The investigation did not open the payment records themselves, so it did not see what each payment was worth.',
+    proposal?.leaves_connection && 'It does not repair the connection that Razorpay’s messages use, so new orders could still get stuck.'].filter(Boolean);
+  return notes.length ? `<h2>About the proposed fix</h2>
+<p>The investigation proposed marking ${proposal.orders.length} orders worth ${h(inr(proposal.recoverable_paise))} as paid.</p>
+<ul class="fix">${notes.map(note => `<li>${note}</li>`).join('\n')}</ul>` : '';
+};
+
 // Every check is here too, for whoever skipped them.
-const findingsScreen = ({ alert, gap, findings, steps }) => `<section data-screen="findings" hidden>
+const findingsScreen = ({ alert, gap, findings, steps, proposal }) => `<section data-screen="findings" hidden>
 <h1 tabindex="-1">What was found</h1>
 <p>Your store took ${h(inr(alert.gap_paise))} less than a week earlier. This is how much of that is explained.</p>
 <dl class="figures split">
 ${gapParts(gap)}
 </dl>
 ${Object.keys(STANDING).map(standing => group(standing, findings)).join('\n')}
+${fixNotes(proposal)}
 <h2>Every check behind this</h2>
 <ol class="steps">
 ${steps.map(s => `<li><h3>${h(s.checked)}</h3>${step(s)}</li>`).join('\n')}
