@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { canonicalJson } from '../../e1/canonical.mjs';
 import { openJudgments } from '../../e1/judgment-store.mjs';
-import { serveJudgments } from '../../e1/judgment-panel.mjs';
+import { opinionPermission, serveJudgments } from '../../e1/judgment-panel.mjs';
 import { sha256, verifyChain, ZERO } from '../../e1/run-log.mjs';
 import { restartId } from '../../e1/run.mjs';
 import { kindOfAction } from '../../e1/tools/pricing.mjs';
@@ -82,7 +82,15 @@ export function fictionalDiscovery(folder) {
     sources.set(name, run.source);
     previous.set(name, run.previous);
   }
-  return { queue, sources, previous };
+  const fictionalReviews = new Map();
+  for (const [key, source] of sources) {
+    const opinions = [
+      { id: 'a', reviewer: 'Fictional reader A', words: `My original note for ${key}.\nI read the first turn.` },
+      { id: 'b', reviewer: null, words: 'Fictional second opinion <script>alert(9)</script>' },
+    ];
+    fictionalReviews.set(key, { opinions, permission: opinionPermission(source, opinions) });
+  }
+  return { queue, sources, previous, fictionalReviews };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

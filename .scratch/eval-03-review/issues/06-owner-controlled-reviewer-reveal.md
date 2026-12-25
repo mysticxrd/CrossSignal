@@ -4,8 +4,8 @@
 
 **Blocked by:** 02 (Private adjudication history) and 03 (Proposal review panel)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Before the reveal, no response holds an opinion or says how many there are, including by direct URL.
-- [ ] If the provisional save fails, or permission is missing or stale, nothing is revealed.
-- [ ] The original reviews are unchanged.
+- [x] Before the reveal, no response holds an opinion or says how many there are, including by direct URL.
+- [x] If the provisional save fails, or permission is missing or stale, nothing is revealed.
+- [x] The original reviews are unchanged.
