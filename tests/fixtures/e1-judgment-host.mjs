@@ -1,4 +1,4 @@
-// Fictional proposals for the owner's review page, built from the checked-in fictional run. To try the page by hand:
+// Fictional investigations for the owner's review page, built from the checked-in fictional runs. To try the page by hand:
 //   node tests/fixtures/e1-judgment-host.mjs   prints an address, and forgets every judgment when it stops
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,7 @@ import { canonicalJson } from '../../e1/canonical.mjs';
 import { openJudgments } from '../../e1/judgment-store.mjs';
 import { serveJudgments } from '../../e1/judgment-panel.mjs';
 import { sha256, verifyChain, ZERO } from '../../e1/run-log.mjs';
+import { restartId } from '../../e1/run.mjs';
 import { kindOfAction } from '../../e1/tools/pricing.mjs';
 
 const template = verifyChain(readFileSync(new URL('./e1-runlogs/v1/proposed.jsonl', import.meta.url), 'utf8')).events;
@@ -43,6 +44,10 @@ function write(folder, name, over) {
   Object.assign(price, { proposal: proposal.arguments, proposal_hash: hash(proposal.arguments), kind_of_action: result.kind_of_action, orders,
     captured_paise: paise, recoverable_paise: paise, recoverable_orders: money, notices: effects.some(e => e.type === 'notify') ? orders : 0, escalations: [], flags: [] });
   events.push({ type: 'decision', approved: false, provenance: 'code' }, ...structuredClone(template.slice(-2)));
+  return log(folder, name, events);
+}
+
+function log(folder, name, events) {
   let head = ZERO;
   const lines = events.map((event, seq) => {
     const line = canonicalJson({ ...event, seq, prev: head });
@@ -54,16 +59,34 @@ function write(folder, name, over) {
   return { path, head, run_id: events[0].run_id };
 }
 
-// What discoveryQueue returns, for these proposals alone.
+// Both investigations restarted. Only one used up its attempts without a usable run.
+function withoutProposal(folder, name, exhausted) {
+  const events = verifyChain(readFileSync(new URL('./e1-runlogs/v1/no-action.jsonl', import.meta.url), 'utf8')).events;
+  const header = { ...events[0], run_id: name };
+  const crashed = first => [first, ...events.slice(1, 4), { type: 'stamp', status: 'crashed',
+    landed: 'not_run(crashed)', fixed: 'not_run(crashed)', realised: 'not_run(crashed)' }, { type: 'closed', status: 'crashed' }];
+  const previous = log(folder, name + '-first', crashed(header));
+  const restart = { ...header, attempt: 2, run_id: restartId(name), restart_of: { run_id: name, head: previous.head } };
+  return { previous, source: log(folder, name, exhausted ? crashed(restart) : [restart, ...events.slice(1)]) };
+}
+
+// What discoveryQueue returns, for these investigations alone.
 export function fictionalDiscovery(folder) {
   const sources = new Map(Object.entries(PROPOSALS).map(([name, over]) => [name, write(folder, name, over)]));
-  return { queue: { proposals: [...sources.keys()], incomplete: [], unreadable: [], unassigned_files: 0 }, sources };
+  const queue = { proposals: [...sources.keys()], no_proposal: ['stopped'], exhausted: ['spent'], incomplete: [], unreadable: [], unassigned_files: 0 };
+  const previous = new Map();
+  for (const name of ['stopped', 'spent']) {
+    const run = withoutProposal(folder, name, name === 'spent');
+    sources.set(name, run.source);
+    previous.set(name, run.previous);
+  }
+  return { queue, sources, previous };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const folder = mkdtempSync(join(tmpdir(), 'e1-judgment-'));
   const { server, url } = await serveJudgments(fictionalDiscovery(folder), openJudgments(join(folder, 'judgments.sqlite')));
-  console.log(`Fictional proposals at ${url}. Ctrl+C stops it.`);
+  console.log(`Fictional investigations at ${url}. Ctrl+C stops it.`);
   process.once('SIGINT', () => {
     server.closeAllConnections();
     server.close(() => rmSync(folder, { recursive: true, force: true }));

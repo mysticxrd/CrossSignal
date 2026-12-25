@@ -1,10 +1,12 @@
-// The owner's review page for one proposal (EVAL-03, ticket 03): the investigation on the left, the questions on the
+// The owner's review page for one investigation: the proposal or trace on the left, the questions on the
 // right. It is separate from the independent-review reader and from the merchant's pages. It reuses their read-only
 // card and evidence, and it writes only to the judgment store.
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { decisionCard } from './discovery-card.mjs';
+import { turnHistory } from './discovery-history.mjs';
 import { discoveryHtml } from './discovery-html.mjs';
+import { traceCss, traceExplorer, traceScript } from './discovery-trace.mjs';
 import { judgmentBinding } from './judgment-store.mjs';
 import { merchantEvidence } from './merchant-evidence.mjs';
 import { EXPLORER_CSS, explorerHtml } from './merchant-explorer.mjs';
@@ -14,6 +16,7 @@ import { escapeHtml as h } from './view-html.mjs';
 
 const MODULES = new Map(['judgment-panel-client.mjs', 'merchant-explorer-client.mjs']
   .map(name => ['/' + name, readFileSync(new URL(name, import.meta.url), 'utf8')]));
+MODULES.set('/trace.js', traceScript);
 const ANSWER = { yes: 'Yes', partly: 'Partly', no: 'No', unsure: 'Unsure', safe: 'Safe', checks: 'Needs checks', unsafe: 'Unsafe', undecided: 'Undecided' };
 const STAGE = { provisional: 'Saved for now', final: 'Final judgment saved', correction: 'Correction saved' };
 
@@ -32,6 +35,12 @@ const css = `main{max-width:700px;padding-top:18px}article{margin-top:18px}.evid
 main>.eyebrow,main>footer{grid-column:1/-1}article,.evidence{grid-column:1}
 .judgment{grid-column:2;grid-row:2/4;align-self:start;position:sticky;top:0;max-height:100vh;overflow:auto;margin-top:12px;padding:6px}}${EXPLORER_CSS}
 .evidence-body dd{font-size:15px;font-weight:400;letter-spacing:0}`;
+
+const withoutCardCss = `${css}${traceCss}
+main{display:block;max-width:1240px}.notes .judgment{position:static;max-height:none;margin:0}
+.explorer pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto}
+.tabs button{font:inherit;min-height:44px;padding:8px 14px;border-radius:7px;cursor:pointer}
+@media(min-width:961px){.explorer{grid-template-columns:minmax(200px,1fr) minmax(0,1.6fr) minmax(320px,1.4fr)}}`;
 
 // The card's own words for each action, so a question names what the owner sees on the left.
 function actionNames(card) {
@@ -60,7 +69,8 @@ ${h(saved.note)}</textarea></label><p class="need" id="${id}_need" hidden></p></
 
 function form(questions, card, source, history) {
   const last = history.at(-1), finished = last && last.stage !== 'provisional';
-  const names = actionNames(card), actions = new Map(names.map((name, i) => [`action_${i}`, { name, place: `Action ${i + 1} of ${names.length}` }]));
+  const names = card ? actionNames(card) : [];
+  const actions = new Map(names.map((name, i) => [`action_${i}`, { name, place: `Action ${i + 1} of ${names.length}` }]));
   const earlier = history.length > 1 ? ` · ${history.length - 1} earlier ${history.length === 2 ? 'version' : 'versions'} kept` : '';
   return `<form class="judgment" autocomplete="off" aria-label="Your judgment"><h2>Your judgment</h2>
 <p id="saved" class="note" tabindex="-1">${last ? `${STAGE[last.stage]} · ${last.saved_at} UTC${earlier}` : 'Nothing saved yet'}</p>
@@ -77,17 +87,17 @@ const COPY = 'Copy your words before you reload this page.';
 const REFUSED = { 'Conflicting revision': `A newer judgment was saved from another window. ${COPY}`, 'Stale form': `This page is out of date. ${COPY}`,
   'Judgment already final': `A final judgment was saved from another window. ${COPY}` };
 
-// `discovery` is { queue, sources }, as discoveryQueue returns it. Every request rebuilds the card from the pinned log.
-export function judgmentPanel({ queue, sources }, store) {
+// Keep discoveryQueue's group with the pinned run. A restart can still end normally without a proposal.
+export function judgmentPanel({ queue, sources, previous }, store) {
+  const runs = ['proposals', 'no_proposal', 'exhausted'].flatMap(status => queue[status].map(key => ({ status, key })));
   return async (req, send) => {
     if (req.url === '/') return send(303, '', 'text/plain', '/1');
     if (MODULES.has(req.url)) return send(200, MODULES.get(req.url), 'text/javascript');
-    const n = /^\/[1-9]\d*$/.test(req.url) ? Number(req.url.slice(1)) : 0, source = sources.get(queue.proposals[n - 1]);
-    if (!source) return n === 1 ? send(200, discoveryHtml(queue, 1, null)) : send(404, 'Not found', 'text/plain');
-    const card = decisionCard(source);
-    // The queue says there is a proposal. One that can't be verified is an error, never an investigation without one.
-    if (!card) return send(409, discoveryHtml(queue, n, null));
-    const questions = questionsFor('proposals', card);
+    const n = /^\/[1-9]\d*$/.test(req.url) ? Number(req.url.slice(1)) : 0;
+    if (!runs[n - 1]) return n === 1 && !runs.length && req.method === 'GET'
+      ? send(200, discoveryHtml(queue, 1, null)) : send(404, 'Not found', 'text/plain');
+    const { status, key } = runs[n - 1], source = sources.get(key), proposed = status === 'proposals';
+    let fields;
     if (req.method === 'POST') {
       const chunks = [];
       let size = 0;
@@ -95,17 +105,38 @@ export function judgmentPanel({ queue, sources }, store) {
         if ((size += chunk.length) > 262144) return send(413, 'Your words are too long to save.', 'text/plain');
         chunks.push(chunk);
       }
-      try { store.save(source, questions, new URLSearchParams(Buffer.concat(chunks).toString('utf8'))); }
+      fields = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+    }
+    // Recheck after the last await. A broken proposal must never fall through to the no-proposal questions.
+    const card = proposed ? decisionCard(source) : null;
+    if (proposed && !card) return send(409, discoveryHtml(queue, n, null));
+    const trace = proposed ? null : turnHistory(source, previous?.get(key));
+    if (trace && trace.status !== 'recorded') return send(409, 'The saved attempts could not be verified.', 'text/plain');
+    const questions = questionsFor(status, card);
+    if (fields) {
+      // The shared store understands findings, but this form only shows the three answers and their notes.
+      if (!proposed && (fields.has('finding_kind') || fields.has('finding_note')))
+        return send(409, 'Unexpected finding.', 'text/plain');
+      try { store.save(source, questions, fields); }
       catch (error) {
         if (error.missing) return send(422, JSON.stringify(error.missing), 'application/json');
         return send(409, REFUSED[error.message] ?? 'The judgment could not be stored.', 'text/plain');
       }
       return send(200, 'Saved', 'text/plain');
     }
-    const evidence = merchantEvidence(source);
-    const page = discoveryHtml(queue, n, card, { total: queue.proposals.length, prefix: '/', label: 'Proposal review', links: '', saved: true, css,
-      body: evidenceButtons(evidence) + form(questions, card, source, store.history(source)) });
-    return send(200, page.replace('</body>', () => `${explorerHtml([{ investigationId: 'review', evidence }])}
+    const review = { total: runs.length, prefix: '/', label: 'Investigation review', links: '', saved: true, css };
+    const panel = form(questions, card, source, store.history(source));
+    let evidence, page;
+    if (trace) {
+      // No pin controls or attempt identifiers in the owner's read-only trace.
+      for (const attempt of trace.attempts) delete attempt.head;
+      const title = status === 'exhausted' ? 'Both attempts exhausted' : 'Stopped without a proposal';
+      page = discoveryHtml(queue, n, null, { ...review, title, css: withoutCardCss, body: traceExplorer(trace, panel) });
+    } else {
+      evidence = merchantEvidence(source);
+      page = discoveryHtml(queue, n, card, { ...review, label: 'Proposal review', body: evidenceButtons(evidence) + panel });
+    }
+    return send(200, page.replace('</body>', () => `${evidence ? explorerHtml([{ investigationId: 'review', evidence }]) : ''}
 <script type="module" src="/judgment-panel-client.mjs"></script></body>`));
   };
 }
