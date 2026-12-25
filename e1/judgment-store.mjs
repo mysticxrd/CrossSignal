@@ -33,7 +33,7 @@ export function openJudgments(file) {
     const history = source => rows(source).map(({ data, ...row }) => ({ ...row, judgment: JSON.parse(data) }));
 
     // The form asks for 'provisional' or 'final'. A final judgment saved after another one is stored as a correction.
-    function save(source, questions, form) {
+    function save(source, questions, form, targets) {
       const about = ['stage', 'revision', 'binding'];
       if (about.some(name => form.getAll(name).length !== 1)) throw Error('Stale form');
       const stage = form.get('stage'), revision = Number(form.get('revision'));
@@ -42,7 +42,7 @@ export function openJudgments(file) {
           || form.get('binding') !== judgmentBinding(source, revision)) throw Error('Stale form');
       const answers = new URLSearchParams(form);
       for (const name of about) answers.delete(name);
-      const { judgment, missing } = readJudgment(questions, answers), data = JSON.stringify(judgment);
+      const { judgment, missing } = readJudgment(questions, answers, targets), data = JSON.stringify(judgment);
       if (stage === 'final' && missing.length) throw Object.assign(Error('Incomplete judgment'), { missing });
       const same = row => row?.data === data && (row.stage === 'provisional') === (stage === 'provisional');
 

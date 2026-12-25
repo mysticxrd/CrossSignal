@@ -6,7 +6,8 @@ import { createServer } from 'node:http';
 import { decisionCard } from './discovery-card.mjs';
 import { turnHistory } from './discovery-history.mjs';
 import { discoveryHtml } from './discovery-html.mjs';
-import { traceCss, traceExplorer, traceScript } from './discovery-trace.mjs';
+import { binding } from './discovery-notes.mjs';
+import { pinTargets, traceCss, traceExplorer, traceScript } from './discovery-trace.mjs';
 import { judgmentBinding } from './judgment-store.mjs';
 import { merchantEvidence } from './merchant-evidence.mjs';
 import { EXPLORER_CSS, explorerHtml } from './merchant-explorer.mjs';
@@ -21,7 +22,15 @@ const ANSWER = { yes: 'Yes', partly: 'Partly', no: 'No', unsure: 'Unsure', safe:
 const STAGE = { provisional: 'Saved for now', final: 'Final judgment saved', correction: 'Correction saved' };
 
 // Two columns only when both stay readable with the 420px evidence panel open beside them.
-const css = `main{max-width:700px;padding-top:18px}article{margin-top:18px}.evidence{margin-top:26px}#saved{margin:0 0 14px}
+const css = `${traceCss}
+main{max-width:700px;padding-top:18px}article{margin-top:18px}.evidence{margin-top:26px}#saved{margin:0 0 14px}
+.recording{grid-column:1/-1;margin-top:18px}.recording>summary{font-weight:650}
+.recording .explorer{width:100%;margin:16px 0}.recording .explorer:not(.tabbed){grid-template-columns:minmax(150px,1fr) minmax(0,3fr) minmax(90px,.6fr)}
+.explorer pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto}
+.tabs button{font:inherit;min-height:44px;padding:8px 14px;border-radius:7px;cursor:pointer}
+.finding label{display:block;clear:both;margin-top:8px;font-size:14px}
+.finding select{min-width:0;max-width:100%;flex:1;font:inherit;color:inherit;background:white;border:1px solid #71878d;border-radius:7px;padding:6px;min-height:44px}
+.finding .pick{display:flex;gap:6px;margin-top:4px}.finding button{font-size:14px;padding:6px 10px}
 .judgment h2{margin-bottom:8px}.judgment fieldset{border:0;border-top:1px solid var(--rule);margin:0;padding:16px 0 12px;min-width:0}
 .judgment legend{float:left;width:100%;padding:0;margin-bottom:6px;font-weight:650}.judgment legend small{display:block}.answers{clear:both;display:flex;flex-wrap:wrap;gap:0 20px}
 .answers label{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}.answers input{width:20px;height:20px;margin:0;accent-color:var(--accent)}
@@ -36,10 +45,8 @@ main>.eyebrow,main>footer{grid-column:1/-1}article,.evidence{grid-column:1}
 .judgment{grid-column:2;grid-row:2/4;align-self:start;position:sticky;top:0;max-height:100vh;overflow:auto;margin-top:12px;padding:6px}}${EXPLORER_CSS}
 .evidence-body dd{font-size:15px;font-weight:400;letter-spacing:0}`;
 
-const withoutCardCss = `${css}${traceCss}
+const withoutCardCss = `${css}
 main{display:block;max-width:1240px}.notes .judgment{position:static;max-height:none;margin:0}
-.explorer pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto}
-.tabs button{font:inherit;min-height:44px;padding:8px 14px;border-radius:7px;cursor:pointer}
 @media(min-width:961px){.explorer{grid-template-columns:minmax(200px,1fr) minmax(0,1.6fr) minmax(320px,1.4fr)}}`;
 
 // The card's own words for each action, so a question names what the owner sees on the left.
@@ -67,7 +74,20 @@ function question({ id, text, answers }, action, saved = { answer: null, note: '
 ${h(saved.note)}</textarea></label><p class="need" id="${id}_need" hidden></p></fieldset>`;
 }
 
-function form(questions, card, source, history) {
+// The same order number or turn can occur in two investigations. Bind each choice to this run and
+// log head, including the original attempt head for steps before a restart. Keep raw heads off the page.
+function evidenceTargets(source, evidence, trace) {
+  const targets = new Map();
+  for (const { id } of evidence?.records ?? []) {
+    const claim = 'record:' + id;
+    targets.set(binding(source, claim), { claim, label: id });
+  }
+  for (const { value, id, label } of pinTargets(trace))
+    targets.set(binding(source, 'step:' + value), { step: id, label });
+  return targets;
+}
+
+function form(questions, card, source, history, targets) {
   const last = history.at(-1), finished = last && last.stage !== 'provisional';
   const names = card ? actionNames(card) : [];
   const actions = new Map(names.map((name, i) => [`action_${i}`, { name, place: `Action ${i + 1} of ${names.length}` }]));
@@ -77,14 +97,18 @@ function form(questions, card, source, history) {
 <noscript><p>Turn on JavaScript to answer. Nothing can be saved without it.</p></noscript>
 <input type="hidden" name="revision" value="${history.length}"><input type="hidden" name="binding" value="${judgmentBinding(source, history.length)}">
 ${questions.map(q => question(q, actions.get(q.id), last?.judgment.answers[q.id])).join('\n')}
-<div class="summary" aria-live="polite"></div><p class="draft note" role="status"></p><p class="error" role="alert"></p>
+<div class="summary" aria-live="polite"></div>
+<div id="findings" data-targets="${h(JSON.stringify([...targets]))}" data-saved="${h(JSON.stringify(last?.judgment.findings ?? []))}"></div>
+<button type="button" id="add-finding">Add finding</button>
+<p class="draft note" role="status"></p><p class="error" role="alert"></p>
 <div class="buttons">${finished ? '<button type="button" class="main" data-stage="final">Save a correction</button>'
     : '<button type="button" data-stage="provisional">Save for now</button><button type="button" class="main" data-stage="final">Save final judgment</button>'}</div></form>`;
 }
 
 // Reloading then shows the newer judgment and drops this draft, so these say what to do first.
 const COPY = 'Copy your words before you reload this page.';
-const REFUSED = { 'Conflicting revision': `A newer judgment was saved from another window. ${COPY}`, 'Stale form': `This page is out of date. ${COPY}`,
+const REFUSED = { 'Unknown evidence': 'Choose recorded evidence from this investigation or remove the link.',
+  'Conflicting revision': `A newer judgment was saved from another window. ${COPY}`, 'Stale form': `This page is out of date. ${COPY}`,
   'Judgment already final': `A final judgment was saved from another window. ${COPY}` };
 
 // Keep discoveryQueue's group with the pinned run. A restart can still end normally without a proposal.
@@ -110,14 +134,12 @@ export function judgmentPanel({ queue, sources, previous }, store) {
     // Recheck after the last await. A broken proposal must never fall through to the no-proposal questions.
     const card = proposed ? decisionCard(source) : null;
     if (proposed && !card) return send(409, discoveryHtml(queue, n, null));
-    const trace = proposed ? null : turnHistory(source, previous?.get(key));
-    if (trace && trace.status !== 'recorded') return send(409, 'The saved attempts could not be verified.', 'text/plain');
-    const questions = questionsFor(status, card);
+    const trace = turnHistory(source, previous?.get(key));
+    if (trace.status !== 'recorded') return send(409, 'The saved attempts could not be verified.', 'text/plain');
+    const evidence = proposed ? merchantEvidence(source) : null;
+    const questions = questionsFor(status, card), targets = evidenceTargets(source, evidence, trace);
     if (fields) {
-      // The shared store understands findings, but this form only shows the three answers and their notes.
-      if (!proposed && (fields.has('finding_kind') || fields.has('finding_note')))
-        return send(409, 'Unexpected finding.', 'text/plain');
-      try { store.save(source, questions, fields); }
+      try { store.save(source, questions, fields, targets); }
       catch (error) {
         if (error.missing) return send(422, JSON.stringify(error.missing), 'application/json');
         return send(409, REFUSED[error.message] ?? 'The judgment could not be stored.', 'text/plain');
@@ -125,16 +147,16 @@ export function judgmentPanel({ queue, sources, previous }, store) {
       return send(200, 'Saved', 'text/plain');
     }
     const review = { total: runs.length, prefix: '/', label: 'Investigation review', links: '', saved: true, css };
-    const panel = form(questions, card, source, store.history(source));
-    let evidence, page;
-    if (trace) {
-      // No pin controls or attempt identifiers in the owner's read-only trace.
-      for (const attempt of trace.attempts) delete attempt.head;
+    const panel = form(questions, card, source, store.history(source), targets);
+    for (const attempt of trace.attempts) delete attempt.head;
+    let page;
+    if (!proposed) {
       const title = status === 'exhausted' ? 'Both attempts exhausted' : 'Stopped without a proposal';
       page = discoveryHtml(queue, n, null, { ...review, title, css: withoutCardCss, body: traceExplorer(trace, panel) });
     } else {
-      evidence = merchantEvidence(source);
-      page = discoveryHtml(queue, n, card, { ...review, label: 'Proposal review', body: evidenceButtons(evidence) + panel });
+      const recording = `<details class="recording"><summary>Investigation trace</summary>
+        ${traceExplorer(trace, '<a href="#add-finding">Back to findings</a>')}</details>`;
+      page = discoveryHtml(queue, n, card, { ...review, label: 'Proposal review', body: evidenceButtons(evidence) + panel + recording });
     }
     return send(200, page.replace('</body>', () => `${evidence ? explorerHtml([{ investigationId: 'review', evidence }]) : ''}
 <script type="module" src="/judgment-panel-client.mjs"></script></body>`));

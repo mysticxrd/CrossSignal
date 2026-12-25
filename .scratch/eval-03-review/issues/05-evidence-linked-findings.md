@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Proposal review panel)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Links open the recorded evidence. Links and marks are optional.
-- [ ] A link that is invalid, missing or from another investigation is refused.
+- [x] Links open the recorded evidence. Links and marks are optional.
+- [x] A link that is invalid, missing or from another investigation is refused.

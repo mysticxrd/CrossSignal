@@ -23,7 +23,9 @@ export const PROPOSALS = {
   recovery: { cause: 'plugin_670', cause_note: 'Fictional: the plugin was updated an hour before the first stuck order.',
     summary: 'Fictional: customers paid, but the store never heard about it. See order:12136.',
     effects: [effect('capture_payments', ORDERS), effect('mark_orders_paid', ORDERS), effect('update_plugin')] },
-  notice: { cause: 'plugin_670', summary: 'Fictional: one customer is still waiting for news.', effects: [effect('notify', [12136], 'order_confirmed')] },
+  // The second citation never came back in the recorded result.
+  notice: { cause: 'plugin_670', summary: 'Fictional: one customer is still waiting for news.', evidence_ids: ['order:12136', 'order:99999'],
+    effects: [effect('notify', [12136], 'order_confirmed')] },
   wait: { cause: 'other', cause_note: 'A <b>fictional</b> cause', summary: '</textarea><script>alert(1)</script> $& Fictional: wait for one more day.',
     effects: [], recheck_at: 1796459400 },
 };

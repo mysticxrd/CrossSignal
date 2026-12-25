@@ -38,6 +38,18 @@ async function visit(browser, size, press) {
     await page.keyboard.press('Enter');
   };
   const why = id => at(`[name=${id}_note]`);
+  const field = (n, key) => `.finding:nth-child(${n}) [name=finding_${key}]`;
+  const pick = async (key, label) => {
+    const selector = field(1, key);
+    if (press === 'pointer') return at(selector).selectOption({ label });
+    await at(selector).focus();
+    await page.keyboard.press('Home');
+    const index = (await at(selector + ' option').allTextContents()).indexOf(label);
+    assert.ok(index >= 0);
+    for (let i = 0; i < index; i++) await page.keyboard.press('ArrowDown');
+  };
+  const open = key => go(field(1, key) + ' + button');
+  const notes = async () => { if (size === 'phone') await go('#tab-2'); };
   try {
     await page.goto(url);
     await fits();
@@ -100,6 +112,20 @@ async function visit(browser, size, press) {
     await choose('action_2', 'unsafe');
     await choose('approve', 'undecided');
 
+    assert.doesNotMatch(await at('form').innerText(), /contradict/i);
+    await go('#add-finding');
+    assert.equal(await at(field(1, 'other')).isVisible(), false);
+    await pick('kind', 'Contradictory guidance');
+    await pick('link', 'order:12136');
+    await pick('other', 'order:12139');
+    await pick('mark', 'Attempt 1 · turn 1 · wc_list_orders');
+    await go('[data-stage=final]');
+    await page.waitForFunction(() => document.activeElement.name === 'finding_note');
+    await at(field(1, 'note')).fill('First <script>fiction</script>');
+    await go('#add-finding');
+    await at(field(2, 'note')).fill('Second');
+    await fits();
+
     // A save that fails keeps everything, and the next one works.
     await page.route('**/1', route => route.request().method() === 'POST' ? route.abort() : route.continue());
     await go('[data-stage=provisional]');
@@ -107,13 +133,37 @@ async function visit(browser, size, press) {
     assert.equal(await focused(() => document.activeElement.dataset.stage), 'provisional');
     await page.reload();
     assert.equal(await at('input:checked').count(), 6);
+    assert.deepEqual(await at('[name=finding_note]').evaluateAll(fields => fields.map(f => f.value)), ['First <script>fiction</script>', 'Second']);
+    await at(field(1, 'note')).focus();
+    await shot('findings');
     await page.unroute('**/1');
+    await go('[data-stage=provisional]');
+    await page.waitForFunction(() => document.activeElement.id === 'saved');
+    assert.match(await at('#saved').innerText(), /^Saved for now/);
+    assert.equal(await at(field(1, 'kind')).inputValue(), 'conflict');
     await go('[data-stage=final]');
     await page.waitForFunction(() => document.activeElement.id === 'saved');
     assert.match(await at('#saved').textContent(), /^Final judgment saved/);
     assert.deepEqual([page.url(), await at('.draft').textContent(), await page.evaluate(() => localStorage.length)], [url + '/1', '', 0]);
     assert.equal(await at('input:checked').count(), 6);
     await shot('4-saved');
+    for (const [key, order] of [['link', '12136'], ['other', '12139']]) {
+      await open(key);
+      assert.equal(await focused(() => document.activeElement.textContent), 'order:' + order);
+      assert.match(await at('.evidence-body').innerText(), /250/);
+      await page.keyboard.press('Escape');
+    }
+    await open('mark');
+    await at('#a1-e4:visible').waitFor();
+    assert.match(await at('#a1-e4').innerText(), /wc_list_orders[\s\S]*12136/);
+    await fits();
+    await go('.finding:first-child .buttons');
+    assert.equal(await at(field(1, 'note')).inputValue(), 'Second');
+    await go('[data-stage=final]');
+    await page.waitForFunction(() => document.activeElement.id === 'saved');
+    assert.match(await at('#saved').innerText(), /^Correction saved/);
+    assert.equal(await at('[name=finding_note]').count(), 1);
+    assert.equal(await at(field(1, 'note')).inputValue(), 'Second');
 
     // Two windows: the later save is refused and says so, with its words still on the page.
     const other = await context.newPage();
@@ -171,6 +221,7 @@ async function visit(browser, size, press) {
         'Did the merchant receive enough guidance to know what to do next?']);
       assert.equal(await at('input:checked, [name=approve], [data-action], [name=no_change], [data-pin]').count(), 0);
       await go('.timeline a[href="#a2-e1"]');
+      await at('.timeline a[href="#a2-e1"][aria-current]').waitFor({ state: 'attached' });
       assert.ok(await at('#a2-e1').isVisible());
       await fits();
       if (size === 'phone') await go('#tab-2');
@@ -181,15 +232,32 @@ async function visit(browser, size, press) {
       await at('.need:visible').waitFor();
       assert.equal(await focused(() => document.activeElement.name), 'useful_note');
       await why('useful').fill('Fictional note ' + n);
+      await go('#add-finding');
+      await at(field(1, 'note')).fill('Run ' + n);
+      await pick('link', 'Attempt 2 · turn 1 · Model request');
+      await pick('mark', 'Attempt 1 · turn 1 · Model request');
       await page.reload();
-      if (size === 'phone') await go('#tab-2');
+      await notes();
       assert.equal(await why('useful').inputValue(), 'Fictional note ' + n);
+      assert.equal(await at(field(1, 'note')).inputValue(), 'Run ' + n);
+      for (const [key, step] of [['link', 'a2-e1'], ['link', 'a2-e1'], ['mark', 'a1-e1']]) {
+        await open(key);
+        await at(`.timeline a[href="#${step}"][aria-current]`).waitFor({ state: 'attached' });
+        await page.waitForFunction(id => document.activeElement.id === id, step);
+        await notes();
+      }
       await fits();
       await shot('run-' + n);
       await go('[data-stage=final]');
       await page.waitForFunction(() => document.activeElement.id === 'saved');
       assert.match(await at('#saved').innerText(), /^Final judgment saved/);
       assert.equal(await at('.summary').textContent(), '');
+      await at(field(1, 'note')).fill('Edited ' + n);
+      await go('[data-stage=final]');
+      await page.waitForFunction(() => document.activeElement.id === 'saved');
+      assert.equal(await at(field(1, 'note')).inputValue(), 'Edited ' + n);
+      await open('mark');
+      await at('#a1-e1:visible').waitFor();
     }
     assert.deepEqual([errors, external], [[], []]);
   } catch (error) {
