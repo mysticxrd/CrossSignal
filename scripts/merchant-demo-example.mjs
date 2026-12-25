@@ -87,7 +87,7 @@ export function example() {
         { id: 'rest-of-gap', text: 'Why the other ₹20,000 is missing. Razorpay took fewer payments than a week earlier, and nothing checked explains it.', claim: null },
       ],
       evidence,
-      proposal: { action: 'mark_orders_paid', orders: ORDERS.map(o => ({ id: o.id, paise: o.inr * 100 })) },
+      proposal: { actions: ['mark_orders_paid'], orders: ORDERS.map(o => ({ id: o.id, paise: o.inr * 100 })) },
       branches: {
         // The six orders count on the day they are marked paid. Sales then stay below normal: the fix worked, the drop did not go away.
         approve: { applied: ORDERS.map(o => o.id), windows: [followUp(NOW, 9400000), followUp(NOW + DAY, 8200000)] },
