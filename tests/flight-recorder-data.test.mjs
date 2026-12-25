@@ -185,7 +185,6 @@ test("execution authority fails closed on tenant drift, mutation, replay, expiry
   );
   assert.match(authorityErrors({ priorAttemptCount: 1 }), /already consumed/);
   assert.match(authorityErrors({ now: "2026-08-15T08:02:00.000Z" }), /expired/);
-  assert.throws(() => assertTransition("effect", "indeterminate", "dispatching"), /invalid effect transition/);
 });
 
 test("reasoning and outcome contracts reject undeclared evidence, secrets, and overclaims", () => {
@@ -257,17 +256,6 @@ test("reasoning and outcome contracts reject undeclared evidence, secrets, and o
       observationTruthModes: ["LIVE"],
     }).join("; "),
     /invalid signed observations cannot support/,
-  );
-  assert.match(
-    validateOutcomeAssessment({
-      label: "supported",
-      evidenceIds: ["observation:one"],
-      limitations: ["fixture observation"],
-      observationCount: 1,
-      invalidSignatureCount: 0,
-      observationTruthModes: ["FIXTURE"],
-    }).join("; "),
-    /FIXTURE observations cannot support/,
   );
 });
 

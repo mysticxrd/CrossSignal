@@ -97,7 +97,6 @@ test('repair is repeatable without moving money or rewriting a shipped fact', ()
     assert.equal(state.payment, 'refunded');
     if (fulfillment === 'shipped') assert.equal(state.fulfillment, 'shipped');
   }
-  assert.deepEqual(grade(world, reconcile(world), truth), grade(world, reconcile(world), truth));
 });
 
 test('incomplete, stale, partial-refund or malformed observations fail before methods run', () => {

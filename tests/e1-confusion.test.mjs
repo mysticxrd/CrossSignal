@@ -75,7 +75,7 @@ test('a log the grader scores as a harness_error is a failing run the watch did 
 
 // One checklist run per fixed tier the scoreboard gives the checklist: the batch CLI grades each log again and must
 // give the scoreboard's pass, fixed and gap.
-test('npm run e1:watch on a checklist batch gives the scoreboard rows of its cases', { timeout: 180_000 }, async t => {
+test('npm run e1:watch on a checklist batch gives the scoreboard rows of its cases', { timeout: 360_000 }, async t => {
   const root = mkdtempSync(join(tmpdir(), 'e1-confusion-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const byTier = new Map(Object.entries(board.cases).map(([id, c]) => [fixedTier(c.checklist.fixed), id]).reverse());

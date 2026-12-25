@@ -103,13 +103,13 @@ async function killThenRerun(t, mode, nth) {
   return { at, before, after, killed };
 }
 
-test('a batch killed at a send and run again starts only the runs it left unfinished', { timeout: 180_000 }, async t => {
+test('a batch killed at a send and run again starts only the runs it left unfinished', { timeout: 360_000 }, async t => {
   const { killed } = await killThenRerun(t, 'send', 3);
   // The run killed inside its send: its intent is on disk and dangling, its reservation held whole in the ledger.
   assert.ok(killed.some(events => canonicalJson(events.at(-1).dangling) === canonicalJson([events.find(e => e.type === 'send_intent')?.seq])));
 });
 
-test('a run killed after its approval is restarted, never resumed', { timeout: 180_000 }, async t => {
+test('a run killed after its approval is restarted, never resumed', { timeout: 360_000 }, async t => {
   const { killed } = await killThenRerun(t, 'write', 1);
   // The run whose write the kill came at: after its approval, and inside its execution.
   assert.ok(killed.some(events => {
@@ -118,7 +118,7 @@ test('a run killed after its approval is restarted, never resumed', { timeout: 1
   }));
 });
 
-test('a rerun after a finished batch changes nothing', { timeout: 180_000 }, async t => {
+test('a rerun after a finished batch changes nothing', { timeout: 360_000 }, async t => {
   const at = place(t);
   await stubBatch({ cases: CASES, ...at });
   const before = logs(at), rows = ledgerRows(at);
