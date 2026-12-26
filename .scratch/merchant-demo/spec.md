@@ -15,7 +15,7 @@ This is a hiring demo, so it must be understood quickly and must never overstate
 
 ## Build order
 
-01 to 04, then 10 (the first recording), 05 to 08, 11 (its simulator branches) and 12 (ready to share). Then the second incident: 09, 13, 14 and 15. Numbers are kept from before the order changed.
+01 to 04, then 10 (the first recording), 05 to 08, 11 (its simulator branches) and 12 (ready to share). Then the second incident: 09, 13, 14 and 15. Last, 16 cleans up every screen. Numbers are kept from before the order changed.
 
 The recording comes early because a real investigation may not fit screens built on made-up data. If work stops after 12, the demo is complete but does not show the investigator choosing to do nothing, and it must not suggest that it does.
 
