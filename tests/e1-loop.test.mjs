@@ -427,10 +427,28 @@ test('spend past the run cap after a forced proposal voids the run as reservatio
   assert.ok(events.at(-1).spent_micros > caps.run_micros);
 });
 
-test('a fractional wall time left still gives the transport a whole-millisecond deadline', async t => {
+test('a fractional wall time left still gives the transport a deadline it can use', async t => {
   // A shortened wall cap and a fractional clock: the deadline is under 180 s and not a whole number of milliseconds.
   const caps = { ...LOOP_CAPS, wall_ms: 1000.5 };
   const r = await run(t, [{ calls: [['propose', { cause: 'none' }]] }], { caps, ms: () => 0.25 });
   assert.equal(r.error, null);
   assert.equal(r.result.status, 'proposed');
+});
+
+test('an attempt that timed out is retried, logged, and left off agent time', async t => {
+  let now = 0, posts = 0;
+  const stub = stubProvider(card, [{ calls: [['propose', { cause: 'none' }]] }]);
+  // The first request hangs for 16 minutes of the run's clock, past the 15 of agent time, until its timer aborts it.
+  const fetchImpl = (url, init) => {
+    if (++posts > 1) { now += 1000; return stub.fetchImpl(url, init); }
+    return new Promise((_, reject) => {
+      const alive = setTimeout(() => {}, 5000);
+      init.signal.addEventListener('abort', () => { clearTimeout(alive); now += 16 * 60000; reject(init.signal.reason); }, { once: true });
+    });
+  };
+  const r = await run(t, [], { fetchImpl, ms: () => now, caps: { ...LOOP_CAPS, send_ms: 30 } });
+  assert.equal(r.result.status, 'proposed');
+  assert.deepEqual([r.result.agent_ms, r.result.wall_ms], [1000, 16 * 60000 + 1000]);
+  assert.deepEqual(of(r.events(), 'send_attempt').map(a => [a.attempt, a.http_status, a.error]), [[1, null, 'request_timeout'], [2, 200, undefined]]);
+  assert.equal(r.budget.usedMicros(), r.result.spent_micros, 'the lost attempt stays counted in full');
 });

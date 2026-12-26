@@ -8,9 +8,9 @@
 // and the crash closer (run-log.mjs) closes the file `crashed`.
 //
 // Provider trouble voids the run (ticket 15b), citing every attempt. Two clocks (spec F6): agent time counts model
-// and tool time only, and 15 minutes of it fails the run as `run_timeout`; the provider's backoff stays off it, and
-// 30 minutes of wall time voids the run as `provider_unavailable`. A send error the loop doesn't know is not
-// caught: the run log stays open and the crash closer closes it.
+// and tool time only, and 15 minutes of it fails the run as `run_timeout`; the provider's backoff and an attempt that
+// timed out with no answer stay off it, and 30 minutes of wall time voids the run as `provider_unavailable`. A send
+// error the loop doesn't know is not caught: the run log stays open and the crash closer closes it.
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { canonicalJson } from './canonical.mjs';
@@ -297,8 +297,7 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
     let result;
     try {
       result = await sendE1({ body, card, key, budget, runId, send: sent, fetchImpl, wait, utc,
-        // AbortSignal.timeout takes whole milliseconds only, and performance.now() is fractional.
-        timeoutMs: Math.max(1, Math.floor(Math.min(caps.send_ms, caps.wall_ms - (ms() - start)))),
+        timeoutMs: caps.send_ms, deadlineMs: Math.max(1, caps.wall_ms - (ms() - start)), ms,
         persist: async answer => {
           for (const a of answer.attempts) log.append('send_attempt', attemptFields(intent.seq, a));
           log.append('send_outcome', { intent: intent.seq, turn, response: answer.raw, settled_micros: answer.attempts.at(-1).settledMicros,
@@ -317,14 +316,17 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
           latency_ms: Math.round(ms() - before), backoff_ms: Math.round(waited), t_ms: at() });
       }
       charge(made, false);
-      agentMs += ms() - before - waited;
+      agentMs += ms() - before - waited - timedOut(made);
       return { voided: [status, { error: error.message, send: intent.seq, attempts: made.length }] };
     }
     charge(result.attempts, true);
-    agentMs += ms() - before - waited;
+    agentMs += ms() - before - waited - timedOut(result.attempts);
     return { result, intent: intent.seq };
   }
 }
+
+// Time spent on attempts that timed out: the provider's, not the agent's, as backoff is.
+const timedOut = attempts => attempts.reduce((sum, a) => sum + (a.timedOutMs ?? 0), 0);
 
 // One transport attempt as the run log keeps it (section 7 decision 13), with only the fields the attempt has.
 function attemptFields(intent, a) {

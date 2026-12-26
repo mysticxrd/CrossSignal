@@ -100,3 +100,8 @@ test('a changed harness reports the first differing turn, but a wrong recorded w
     }
   }
 });
+
+test('a send whose attempt timed out after its 200 headers is unreproducible, not a mismatch', async t => {
+  const changed = altered(t, 'no-action.jsonl', events => { events.find(e => e.type === 'send_attempt').error = 'request_timeout'; });
+  assert.equal((await checkLog(changed)).status, 'unreproducible');
+});

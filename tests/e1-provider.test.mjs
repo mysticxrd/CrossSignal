@@ -185,3 +185,61 @@ test('a key spelled with JSON escapes is still caught, before the run log sees i
     fetchImpl: async () => reply(400, `{"error":"bad key ${escaped}"}`) }).catch(caught => caught);
   assert.ok(failed.attempts[0].error.includes('[REDACTED_API_KEY]') && !failed.attempts[0].error.includes(key));
 });
+
+// A provider that never answers: it holds the request until its signal aborts it, as fetch does. The timer keeps the
+// process alive, since AbortSignal's own do not.
+const silent = (_, { signal }) => new Promise((_, reject) => {
+  const alive = setTimeout(() => {}, 5000);
+  signal.addEventListener('abort', () => { clearTimeout(alive); reject(signal.reason); }, { once: true });
+});
+
+test('a slow attempt is tried again on a timer of its own, and keeps its reservation', async t => {
+  const budget = ledger(t); budget.claim('run-slow', 'nebius');
+  const waits = [], signals = [];
+  const result = await sendE1({ body: body([]), card, key, budget, runId: 'run-slow', send: 1, timeoutMs: 30,
+    wait: async ms => { waits.push(ms); }, fetchImpl: async (url, init) => {
+      signals.push(init.signal);
+      return signals.length < 3 ? silent(url, init) : reply(200, answer());
+    } });
+  assert.deepEqual(waits, [1000, 2000]);
+  assert.equal(new Set(signals).size, 3, 'no attempt inherits a timer another attempt used up');
+  assert.deepEqual(result.attempts.map(a => [a.httpStatus, a.error]), [[undefined, 'request_timeout'], [undefined, 'request_timeout'], [200, undefined]]);
+  assert.ok(result.attempts.slice(0, 2).every(a => a.timedOutMs >= 25) && result.attempts[2].timedOutMs === undefined);
+  const rows = budget.db.prepare('SELECT attempt, accounted FROM sends ORDER BY attempt').all().map(row => [row.attempt, row.accounted]);
+  assert.deepEqual(rows, [[ledgerAttempt(1, 1), null], [ledgerAttempt(1, 2), null], [ledgerAttempt(1, 3), 9632]]);
+});
+
+test('three slow attempts fail the send as request_timeout; so does a body that stalls after its headers', async t => {
+  const budget = ledger(t); budget.claim('run-dead', 'nebius');
+  let calls = 0;
+  const stalled = (_, { signal }, status = 200) => new Response(new ReadableStream({ start(controller) {
+    signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+  } }), { status });
+  const alive = setTimeout(() => {}, 5000);
+  t.after(() => clearTimeout(alive));
+  const error = await sendE1({ body: body([]), card, key, budget, runId: 'run-dead', send: 1, timeoutMs: 20, wait: async () => {},
+    fetchImpl: async (url, init) => { calls++; return calls === 1 ? stalled(url, init) : silent(url, init); } }).catch(caught => caught);
+  assert.equal(error.message, 'request_timeout');
+  assert.equal(calls, 3);
+  assert.deepEqual(error.attempts.map(a => [a.httpStatus, a.error]),
+    [[200, 'request_timeout'], [undefined, 'request_timeout'], [undefined, 'request_timeout']]);
+  const refused = await sendE1({ body: body([]), card, key, budget, runId: 'run-dead', send: 2, timeoutMs: 20, wait: async () => {},
+    fetchImpl: async (url, init) => stalled(url, init, 401) }).catch(caught => caught);
+  assert.deepEqual([refused.message, refused.attempts.length], ['provider_http_failure', 1], 'a refusal that stalls is not retried');
+});
+
+test('the deadline bounds the whole send: no attempt or backoff outlives it', async t => {
+  const budget = ledger(t); budget.claim('run-late', 'nebius');
+  let calls = 0;
+  const send = (n, over) => sendE1({ body: body([]), card, key, budget, runId: 'run-late', send: n, timeoutMs: 5000, deadlineMs: 40.5,
+    fetchImpl: async (url, init) => { calls++; return silent(url, init); }, ...over }).catch(caught => caught);
+  assert.equal((await send(1)).message, 'request_timeout');
+  assert.equal(calls, 1, 'the deadline cut the first attempt and left no time for another');
+  const alive = setTimeout(() => {}, 5000);
+  t.after(() => clearTimeout(alive));
+  calls = 0;
+  const waiting = await send(2, { fetchImpl: async () => { calls++; return reply(503, '{}', { 'retry-after': '20' }); } });
+  assert.equal(waiting.message, 'request_timeout');
+  assert.equal(calls, 1);
+  assert.equal(waiting.attempts[0].httpStatus, 503);
+});
