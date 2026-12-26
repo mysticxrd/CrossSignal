@@ -1,3 +1,5 @@
+import { adjudicate } from './adjudication.mjs';
+
 // What the owner is asked about one investigation, and what a finished judgment must hold.
 // The panel and the save check read this one list, so a question on screen is always the question that is checked.
 // The first answer to each question is the clear one. Any other answer needs a few words.
@@ -32,6 +34,7 @@ export function readJudgment(questions, form, targets = new Map(), sources) {
   const once = new Set(questions.flatMap(q => [q.id, `${q.id}_note`]));
   const links = ['finding_link', 'finding_other', 'finding_mark'];
   const comparison = ['finding_passage', 'finding_prior', 'finding_support'];
+  if (sources?.paired) comparison.push('finding_owner');
   for (const name of new Set(form.keys())) {
     if (once.has(name) ? form.getAll(name).length > 1 : !['finding_kind', 'finding_note', ...links, ...comparison].includes(name))
       throw Error(`Unexpected answer: ${name}`);
@@ -62,20 +65,33 @@ export function readJudgment(questions, form, targets = new Map(), sources) {
   const columns = comparison.map(key => form.getAll(key));
   if (columns.some(c => c.length && c.length !== findings.length)) throw Error('Malformed finding');
   findings.forEach((finding, i) => {
-    const [passage, prior, support] = columns.map(c => c[i]);
-    if ((passage && !sources?.passages.has(passage)) || (prior && !sources?.earlier.has(prior)))
+    const [passage, prior, support, owner] = columns.map(c => c[i]);
+    if (sources?.paired) {
+      if ((owner && sources.passages.get(owner)?.side !== 'owner')
+          || (passage && sources.passages.get(passage)?.side !== 'ai')
+          || (prior === 'absent' && (!sources.complete || !passage || owner))) throw Error('Unknown source');
+      if (owner) finding.owner = owner;
+    }
+    if ((passage && !sources?.passages.has(passage)) || (prior && !(prior === 'absent' && sources?.paired) && !sources?.earlier.has(prior)))
       throw Error('Unknown source');
     if (support && !['supported', 'unsupported', 'unresolved'].includes(support)) throw Error('Unknown support');
     if (passage) finding.passage = passage;
     if (prior) finding.prior = prior;
     if (support) finding.support = support;
+    if (sources?.paired) {
+      Object.assign(finding, adjudicate(finding, sources.complete));
+      if (!finding.link) missing.push({ id: 'finding_' + i, needs: 'link' });
+      if (finding.kind === 'conflict' && (!finding.other || finding.other === finding.link))
+        missing.push({ id: 'finding_' + i, needs: 'other' });
+      return;
+    }
     // The owner identifies matching observations. Neither notes nor approval answers are compared.
     finding.origin = passage ? (prior ? 'both' : 'reviewer') : 'owner';
   });
 
   const exception = q => answers[q.id].answer && answers[q.id].answer !== q.answers[0];
   // A concern recorded above already explains why the proposal was not approved. Asking again would only repeat it.
-  const explained = findings.length > 0 || questions.some(q => q.id !== 'approve' && exception(q));
+  const explained = findings.length > 0 || questions.some(q => q.id !== 'approve' && q.id !== 'pair' && exception(q));
   for (const q of questions) {
     if (!answers[q.id].answer) missing.push({ id: q.id, needs: 'answer' });
     else if (exception(q) && !answers[q.id].note && !(q.id === 'approve' && explained)) missing.push({ id: q.id, needs: 'note' });
@@ -84,5 +100,7 @@ export function readJudgment(questions, form, targets = new Map(), sources) {
   findings.forEach((f, i) => {
     if (f.note && !f.support) missing.push({ id: `finding_${i}`, needs: 'support' });
   });
+  if (sources?.paired && answers.pair?.answer === 'resolved' && findings.some(f => f.support === 'unresolved'))
+    missing.push({ id: 'pair', needs: 'unresolved' });
   return { judgment: { version: 1, answers, findings }, missing };
 }

@@ -85,5 +85,5 @@ export function comparisonQueue(inputs, permission) {
     ];
     return { opinions, digest };
   }
-  return { queue, sources, previous, comparison };
+  return { queue, sources, previous, comparison, comparisonScope: digest };
 }
