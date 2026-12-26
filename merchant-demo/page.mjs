@@ -23,7 +23,8 @@ h1{font-size:28px;line-height:1.2;margin:4px 0 8px}h1:focus{outline:none}
 .steps li{margin:14px 0}.steps h3{font-size:15px;margin:0}
 .of{display:block;font-size:13px;font-weight:400;color:var(--muted)}[data-screen^=check] .learned{font-size:18px}
 @media(prefers-reduced-motion:no-preference){[data-screen^=check]{animation:arrive .25s ease-out}@keyframes arrive{from{opacity:0;transform:translateY(8px)}}}
-button{min-height:44px;cursor:pointer}.go{background:var(--ink);color:var(--card);font-weight:600}
+details{margin:12px 0}summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}.fix{font-size:18px}
+button{min-height:44px;cursor:pointer}button:disabled{color:var(--muted);border-style:dashed;cursor:not-allowed}.go{background:var(--ink);color:var(--card);font-weight:600}
 :focus-visible{outline:3px solid #bd5d12;outline-offset:2px}
 `;
 
@@ -89,15 +90,6 @@ const group = (standing, findings) => {
 <ul>${own.map(f => `<li>${h(f.text)}</li>`).join('\n')}</ul></div>` : '';
 };
 
-// What the proposed fix rests on and leaves out, whenever that is less than a reader would assume.
-const fixNotes = proposal => {
-  const notes = [proposal?.matched_by === 'report' && 'That these orders were paid comes from a report comparing the store with Razorpay. Its count and total match them exactly. The investigation did not open the payment records themselves, so it did not see what each payment was worth.',
-    proposal?.leaves_connection && 'It does not repair the connection that Razorpay’s messages use, so new orders could still get stuck.'].filter(Boolean);
-  return notes.length ? `<h2>About the proposed fix</h2>
-<p>The investigation proposed marking ${proposal.orders.length} orders worth ${h(inr(proposal.recoverable_paise))} as paid.</p>
-<ul class="fix">${notes.map(note => `<li>${note}</li>`).join('\n')}</ul>` : '';
-};
-
 // Every check is here too, for whoever skipped them.
 const findingsScreen = ({ alert, gap, findings, steps, proposal }) => `<section data-screen="findings" hidden>
 <h1 tabindex="-1">What was found</h1>
@@ -106,12 +98,52 @@ const findingsScreen = ({ alert, gap, findings, steps, proposal }) => `<section 
 ${gapParts(gap)}
 </dl>
 ${Object.keys(STANDING).map(standing => group(standing, findings)).join('\n')}
-${fixNotes(proposal)}
 <h2>Every check behind this</h2>
 <ol class="steps">
 ${steps.map(s => `<li><h3>${h(s.checked)}</h3>${step(s)}</li>`).join('\n')}
 </ol>
-${go('check-1', 'Replay the checks')}${go('alert', 'Back to the alert')}</section>`;
+${go('decision', proposal ? 'See the proposed fix' : 'See the decision', true)}${go('check-1', 'Replay the checks')}${go('alert', 'Back to the alert')}</section>`;
+
+const count = n => `${n} order${n === 1 ? '' : 's'}`;
+const ACTION = {
+  mark_orders_paid: ({ orders }) => `Mark ${count(orders.length)} as paid in your store.`,
+  repair_connection: () => 'Repair the connection that Razorpay’s messages use, so your store can be told about later payments.',
+};
+
+// What the fix rests on and leaves out, whenever that is less than a reader would assume, and what it never does.
+const limits = ({ matched_by, leaves_connection, recoverable_paise }, { explained_paise, untimed_paise, unexplained_paise }) => [
+  'Nobody is charged again. Marking an order as paid takes no money.',
+  untimed_paise + unexplained_paise > 0 && 'It does not show that the revenue drop is solved.',
+  recoverable_paise > explained_paise && `${explained_paise ? `Only ${h(inr(explained_paise))}` : 'None'} of the ${h(inr(recoverable_paise))} is known to explain the drop.`,
+  leaves_connection && 'It does not repair the connection that Razorpay’s messages use, so new orders could still get stuck.',
+  matched_by === 'report' && 'The proof of payment is a report comparing the store with Razorpay. Its count and total match this fix exactly. The investigation did not open the payment records themselves, so it did not see what each payment was worth.',
+].filter(Boolean).map(text => `<li>${text}</li>`).join('\n');
+
+// A choice can be made only when what follows it was prepared. Ticket 07 makes a prepared one lead there.
+const CHOICES = [['approve', 'Approve'], ['reject', 'Reject']];
+const choices = branches => {
+  const missing = CHOICES.filter(([name]) => !branches[name]).map(([, text]) => text);
+  return `${CHOICES.map(([name, text]) => `<button type="button" data-decide="${name}"${branches[name] ? '' : ' disabled aria-describedby="unavailable"'}>${text} (simulated store)</button>`).join('')}
+${missing.length ? `<p id="unavailable" class="muted">Not available yet: ${missing.join(' and ')}. What would follow has not been prepared.</p>` : ''}`;
+};
+
+const decisionScreen = ({ proposal, gap, branches }) => `<section data-screen="decision" hidden>
+${proposal ? `<h1 tabindex="-1">The proposed fix</h1>
+<ul class="fix">${proposal.actions.map(action => `<li>${ACTION[action](proposal)}</li>`).join('\n')}</ul>
+<dl class="figures split">
+${figure('Worth', inr(proposal.recoverable_paise), `The total of the ${count(proposal.orders.length)} it marks as paid.`)}
+${gapParts({ ...gap, explained_paise: 0 })}
+</dl>
+<details><summary>List the ${count(proposal.orders.length)}</summary>
+<ul>${proposal.orders.map(o => `<li>Order ${o.id}: ${h(inr(o.paise))}</li>`).join('\n')}</ul></details>
+<h2>Before you decide</h2>
+<ul class="limits">${limits(proposal, gap)}</ul>
+${choices(branches)}` : `<h1 tabindex="-1">No change is proposed</h1>
+<p>The investigation did not propose a fix, so there is nothing to approve.</p>
+<dl class="figures split">
+${gapParts(gap)}
+</dl>`}
+<div>${go('findings', 'Back to the findings')}</div></section>`;
 
 export const demoHtml = incident => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -121,6 +153,7 @@ ${disclosure(incident.disclosure)}
 ${alertScreen(incident.alert)}
 ${incident.steps.map(checkScreen).join('\n')}
 ${findingsScreen(incident)}
+${decisionScreen(incident)}
 <noscript><p>This demonstration needs JavaScript to move past the alert.</p></noscript>
 </main><script type="module">${CLIENT}</script></body></html>
 `;

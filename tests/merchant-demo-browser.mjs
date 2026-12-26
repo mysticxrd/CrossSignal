@@ -43,6 +43,19 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   const amounts = await page.locator('[data-screen=findings] .figures b').evaluateAll(all => all.map(b => [b.textContent, getComputedStyle(b).fontSize, b.getBoundingClientRect().bottom <= innerHeight]));
   assert.deepEqual(amounts, [['₹27,247.47', '26px', true], ['₹87,993.81', '26px', true]], `${size}: both parts of the gap, as large as each other and seen without scrolling`);
   await shot('findings');
+  // The decision card: nothing is prepared for this incident yet, so neither choice can be pressed.
+  await go('decision', true);
+  await seen({ ...alert, screens: ['decision'], focus: 'The proposed fix' }, 'the decision card');
+  await shot('decision');
+  await page.locator('summary').press('Enter');
+  assert.equal(await page.locator('[data-screen=decision] details li').filter({ visible: true }).count(), 7, `${size}: the orders are listed`);
+  assert.equal((await look()).sideways, false);
+  assert.deepEqual(await page.locator('[data-decide]').evaluateAll(all => all.map(b => [b.textContent, b.disabled])), [['Approve (simulated store)', true], ['Reject (simulated store)', true]], size);
+  if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-decision-full.png`), fullPage: true });
+  await go('findings');
+  await seen(findings, 'back from the decision card');
+  await page.goBack();
+  await page.goBack();
   // The browser's own Back and Forward move between screens and never leave the demo.
   await page.goBack();
   await seen(check(1, 'Store orders against Razorpay payments'), 'browser Back');
