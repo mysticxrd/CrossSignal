@@ -28,6 +28,8 @@ main{max-width:700px;padding-top:18px}article{margin-top:18px}.evidence{margin-t
 .recording .explorer{width:100%;margin:16px 0}.recording .explorer:not(.tabbed){grid-template-columns:minmax(150px,1fr) minmax(0,3fr) minmax(90px,.6fr)}
 .explorer pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto}
 .tabs button{font:inherit;min-height:44px;padding:8px 14px;border-radius:7px;cursor:pointer}
+.pair{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));overflow-wrap:anywhere}
+.pair>.opinion{min-width:0}.pair .note{white-space:pre-wrap}
 .opinion{border-top:1px solid var(--rule);margin-top:12px;padding:8px 0}.opinion summary{cursor:pointer;font-weight:650}
 .opinion .words{white-space:pre-wrap}.opinion span:focus{background:#dcf3ec}.origin{font-weight:600;color:var(--accent)}
 .finding label{display:block;clear:both;margin-top:8px;font-size:14px}
@@ -121,17 +123,24 @@ function findingSources(source, reveal, allowed, history) {
   return { passages, earlier };
 }
 
+function coverage(o) {
+  if (!o.coverage) return '<p class="note">Evidence coverage unknown</p>';
+  return '<p class="note">Pin: ' + h(o.pin ?? 'None') + '</p>' + o.coverage.map(([label, refs]) =>
+    '<details><summary>' + h(label) + ' (' + refs.length + ')</summary><p class="note">' +
+    h(refs.join('\n') || 'None') + '</p></details>').join('');
+}
+
 function originals(reveal, allowed) {
   if (!reveal) return '';
   if (allowed?.receipt !== reveal.opinions) return '<p>Reviewer opinions unavailable.</p>';
   return `<section aria-label="Reviewer opinions"><h2>Reviewer opinions</h2>
 <p class="note">Revealed ${h(reveal.shown_at)} UTC. Your earlier answers are saved.</p>
-${allowed.opinions.map((o, i) => `<details class="opinion"><summary>Opinion ${i + 1} · ${h(o.reviewer ?? 'Reviewer identity uncertain')}</summary>
-<p class="note">${Array.isArray(o.evidence) ? 'Evidence available: ' + h(o.evidence.join(', ') || 'None') : 'Evidence unknown'}</p>
-<p class="words">${o.words.split('\n').map((line, j) => `<span id="op-${i}-${j}" tabindex="-1">${h(line)}</span>`).join('\n')}</p></details>`).join('')}</section>`;
+<div class="${allowed.paired ? 'pair' : ''}">${allowed.opinions.map((o, i) => `<details class="opinion"${allowed.paired ? ' open' : ''}><summary>Opinion ${i + 1} · ${h(o.reviewer ?? 'Reviewer identity uncertain')}</summary>
+${allowed.paired ? coverage(o) : `<p class="note">${Array.isArray(o.evidence) ? 'Evidence available: ' + h(o.evidence.join(', ') || 'None') : 'Evidence unknown'}</p>`}
+<p class="words">${o.words.split('\n').map((line, j) => `<span id="op-${i}-${j}" tabindex="-1">${h(line)}</span>`).join('\n')}</p></details>`).join('')}</div></section>`;
 }
 
-function form(questions, card, source, history, targets, reveal, allowed, sources, complete) {
+function form(questions, card, source, history, targets, reveal, allowed, sources, complete, scope) {
   const last = history.at(-1), finished = last && last.stage !== 'provisional';
   const names = card ? actionNames(card) : [];
   const actions = new Map(names.map((name, i) => [`action_${i}`, { name, place: `Action ${i + 1} of ${names.length}` }]));
@@ -141,14 +150,14 @@ function form(questions, card, source, history, targets, reveal, allowed, source
 ${complete ? '<p role="status">All judgments are final. Review complete.</p>' : last?.judgment.deferred ? '<p>Deferred · still needs a final judgment</p>' : ''}
 ${originals(reveal, allowed)}
 <noscript><p>Turn on JavaScript to answer. Nothing can be saved without it.</p></noscript>
-<input type="hidden" name="revision" value="${history.length}"><input type="hidden" name="binding" value="${judgmentBinding(source, history.length)}">
+<input type="hidden" name="revision" value="${history.length}"><input type="hidden" name="binding" value="${judgmentBinding(source, history.length, scope)}">
 ${questions.map(q => question(q, actions.get(q.id), last?.judgment.answers[q.id])).join('\n')}
 <div class="summary" aria-live="polite"></div>
 <div id="findings" data-passages="${h(JSON.stringify([...sources.passages]))}" data-earlier-notes="${h(JSON.stringify([...sources.earlier]))}" data-targets="${h(JSON.stringify([...targets]))}" data-saved="${h(JSON.stringify(last?.judgment.findings ?? []))}"></div>
 <button type="button" id="add-finding">Add finding</button>
 <p class="draft note" role="status"></p><p class="error" role="alert"></p>
 <div class="buttons">${finished ? '<button type="button" class="main" data-stage="final">Save a correction</button>'
-    : '<button type="button" data-stage="provisional">Save for now</button><button type="button" data-stage="defer">Defer and continue</button><button type="button" class="main" data-stage="final">Save final judgment</button>'}</div>
+    : `<button type="button" data-stage="provisional">Save for now</button><button type="button" data-stage="defer">Defer and continue</button>${scope && !reveal ? '' : '<button type="button" class="main" data-stage="final">Save final judgment</button>'}`}</div>
 ${finished || reveal ? '' : '<p class="note">Save your answers so far, including gaps, before reading other opinions.</p><button type="button" data-stage="reveal">Save and reveal reviewer opinions</button>'}</form>`;
 }
 
@@ -161,7 +170,7 @@ const REFUSED = { 'Unknown source': 'Choose a source from the current reveal or 
   'Judgment already final': `A final judgment was saved from another window. ${COPY}` };
 
 // Keep discoveryQueue's group with the pinned run. A restart can still end normally without a proposal.
-export function judgmentPanel({ queue, sources, previous, fictionalReviews }, store) {
+export function judgmentPanel({ queue, sources, previous, fictionalReviews, comparison }, store) {
   const runs = ['proposals', 'no_proposal', 'exhausted'].flatMap(status => queue[status].map(key => ({ status, key })));
   // Start after the run just reviewed, wrap once, and return to deferred work last.
   function next(position) {
@@ -201,11 +210,21 @@ export function judgmentPanel({ queue, sources, previous, fictionalReviews }, st
     const evidence = proposed ? merchantEvidence(source) : null;
     const questions = questionsFor(status, card), targets = evidenceTargets(source, evidence, trace);
     const reveal = store.reveal(source), history = store.history(source);
-    const allowed = (reveal || fields?.get('stage') === 'reveal') && permitted(source, fictionalReviews?.get(key));
+    let allowed, scope;
+    if (comparison) {
+      try {
+        const { opinions, digest } = comparison(source, status, trace);
+        scope = digest;
+        const receipt = JSON.stringify({ digest, permission: opinionPermission(source, opinions) });
+        if ((reveal && reveal.opinions !== receipt) || (!reveal && fields?.get('stage') === 'final'))
+          return send(403, 'Comparison unavailable.', 'text/plain');
+        if (reveal || fields?.get('stage') === 'reveal') allowed = { opinions, receipt, paired: true };
+      } catch { return send(403, 'Comparison unavailable.', 'text/plain'); }
+    } else allowed = (reveal || fields?.get('stage') === 'reveal') && permitted(source, fictionalReviews?.get(key));
     const links = findingSources(source, reveal, allowed, history);
     if (fields) {
       try {
-        store.save(source, questions, fields, targets, allowed?.receipt, links);
+        store.save(source, questions, fields, targets, allowed?.receipt, links, scope);
       } catch (error) {
         if (error.missing) return send(422, JSON.stringify(error.missing), 'application/json');
         return send(409, REFUSED[error.message] ?? 'The judgment could not be stored.', 'text/plain');
@@ -214,7 +233,7 @@ export function judgmentPanel({ queue, sources, previous, fictionalReviews }, st
       return send(200, 'Saved', 'text/plain', undefined, advance && next(n));
     }
     const review = { total: runs.length, prefix: '/', label: 'Investigation review', links: '', saved: true, css };
-    const panel = form(questions, card, source, history, targets, reveal, allowed, links, !next(0));
+    const panel = form(questions, card, source, history, targets, reveal, allowed, links, !next(0), scope);
     for (const attempt of trace.attempts) delete attempt.head;
     let page;
     if (!proposed) {

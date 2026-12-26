@@ -116,7 +116,7 @@ export function openNotes(file, receipt = null) {
         throw error;
       }
     }
-    return { ...notes, finalized, snapshot, finish };
+    return { ...notes, receipt, finalized, snapshot, finish };
   } catch (error) {
     db.close();
     throw error;

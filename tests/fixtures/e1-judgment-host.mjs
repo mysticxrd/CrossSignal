@@ -74,9 +74,10 @@ function withoutProposal(folder, name, exhausted) {
 }
 
 // Fixed fictional slots only. Distinct headers also bind each restart to its own first attempt.
-export function fictionalSlot(folder, slot) {
+export function fictionalSlot(folder, slot, copy = 0) {
+  if (!Number.isSafeInteger(copy)) throw Error("Invalid fixture copy");
   if (!Number.isInteger(slot) || slot < 1 || slot > 12) throw Error("Unknown slot");
-  const key = "pilot-" + slot;
+  const key = "pilot-" + slot + (copy ? "-" + copy : "");
   if (slot <= 8) return { key, ending: "proposals", source: write(folder, key, PROPOSALS.recovery, key) };
   return { key, ending: slot <= 10 ? "no_proposal" : "exhausted", ...withoutProposal(folder, key, slot > 10) };
 }

@@ -6,7 +6,8 @@ import { readJudgment } from './owner-judgment.mjs';
 
 // The owner's judgments, in a file of their own. The independent reviews live in another file that this never opens.
 // A form carries the token for its exact run, log head and revision, so a retry is recognised even after a restart.
-export const judgmentBinding = (source, revision) => binding(source, `judgment:${revision}`);
+export const judgmentBinding = (source, revision, scope) =>
+  binding(source, scope ? ['comparison', scope, revision] : `judgment:${revision}`);
 
 // A saved row is never changed, removed or replaced. INSERT needs its own check: INSERT OR REPLACE runs no DELETE trigger.
 const keep = (change, when = '') => `CREATE TRIGGER IF NOT EXISTS keep_on_${change} BEFORE ${change} ON judgments_v1 ${when}
@@ -46,7 +47,7 @@ export function openJudgments(file) {
     const history = source => rows(source).map(({ data, ...row }) => ({ ...row, judgment: JSON.parse(data) }));
 
     // Reveal saves a provisional judgment. A final judgment after another final is a correction.
-    function save(source, questions, form, targets, opinions, sources) {
+    function save(source, questions, form, targets, opinions, sources, scope) {
       const about = ['stage', 'revision', 'binding'];
       if (about.some(name => form.getAll(name).length !== 1)) throw Error('Stale form');
       const revealing = form.get('stage') === 'reveal';
@@ -55,7 +56,7 @@ export function openJudgments(file) {
       const stage = revealing || deferred ? 'provisional' : form.get('stage'), revision = Number(form.get('revision'));
       if (!['provisional', 'final'].includes(stage)) throw Error('Unknown stage');
       if (form.get('revision') !== String(revision) || !Number.isSafeInteger(revision) || revision < 0
-          || form.get('binding') !== judgmentBinding(source, revision)) throw Error('Stale form');
+          || form.get('binding') !== judgmentBinding(source, revision, scope)) throw Error('Stale form');
       const answers = new URLSearchParams(form);
       for (const name of about) answers.delete(name);
       const { judgment, missing } = readJudgment(questions, answers, targets, sources);
