@@ -7,6 +7,8 @@ import { leaks } from '../e1/export.mjs';
 import { verifyChain } from '../e1/run-log.mjs';
 import { readIncident } from '../merchant-demo/incident.mjs';
 import { demoHtml } from '../merchant-demo/page.mjs';
+import { runBranch } from '../merchant-demo/branches.mjs';
+import { demoStore } from '../merchant-demo/recording.mjs';
 import { LOG, RECORDED, STEPS, recordedText, returned, unsupported } from '../scripts/merchant-demo-recorded.mjs';
 
 const committed = readFileSync(RECORDED, 'utf8').replace(/\r\n/g, '\n');
@@ -15,9 +17,9 @@ const calls = returned();
 const ORIGINAL = 'outputs/merchant-demo/merchant-demo-1/merchant-demo-1-r1-84af391be34a.jsonl';
 const claim = (raw, id) => raw.evidence.claims.find(c => c.id === id);
 
-test('the committed alert, proposal and words are what the masked log and the store make', () => assert.equal(recordedText(), committed));
+test('the committed alert, proposal and words are what the masked log and the store make, and so is what follows each decision', async () => assert.equal(await recordedText(), committed));
 
-test('the original log makes the committed incident, evidence included', { skip: !existsSync(ORIGINAL) && 'the original log is private' }, () => assert.equal(recordedText(ORIGINAL), committed));
+test('the original log makes the committed incident, evidence included', { skip: !existsSync(ORIGINAL) && 'the original log is private' }, async () => assert.equal(await recordedText(ORIGINAL), committed));
 
 test('every figure and record in the evidence is in the log', () => {
   const odd = edit => { const { evidence } = JSON.parse(committed); edit(evidence); return unsupported(evidence); };
@@ -43,11 +45,36 @@ test('it reads as recorded, with the report as the proof of payment and the conn
   assert.deepEqual([proposal.actions, proposal.matched_by, proposal.leaves_connection], [['mark_orders_paid'], 'report', true]);
   assert.deepEqual(findings.map(f => f.standing), ['confirmed', 'confirmed', 'confirmed', 'likely', 'unknown', 'unknown']);
   assert.match(disclosure.investigation, /DeepSeek-V4\.1-Flash.*recorded 2026-12-25\. The short captions are ours/);
-  assert.match(disclosure.consequences, /not prepared yet/);
+  assert.match(disclosure.consequences, /prepared in a simulator/);
   const html = demoHtml(read());
-  for (const text of ['did not open the payment records themselves', 'does not repair the connection', 'Mark 7 orders as paid', 'Not available yet: Approve and Reject']) assert.ok(html.includes(text), text);
-  assert.doesNotMatch(html, /turn(ed)? back on|merchant-demo-1/);
+  for (const text of ['did not open the payment records themselves', 'does not repair the connection', 'Mark 7 orders as paid']) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /Not available yet|turn(ed)? back on|merchant-demo-1/);
 });
+
+const { events } = verifyChain(readFileSync(LOG, 'utf8')), logged = type => events.filter(e => e.type === type);
+const branch = (over = {}) => runBranch({ store: demoStore(), proposal: logged('proposal')[0].arguments, approved: true, follows: 'a'.repeat(64),
+  starts_at: logged('decision')[0].approval.world_state_hash, ...over });
+
+test('approving marks the seven paid and repairs nothing, and gives the revenue the recorded run itself went on to see', () => {
+  const { approve } = read().branches;
+  assert.deepEqual([approve.changed, approve.connection_repaired, approve.revenue.fixed], ['all', false, 'resolved']);
+  assert.deepEqual(approve.windows.map(w => [w.from, w.revenue_paise, w.weeks]), logged('watch_window').map(w => [w.from, w.revenue_paise, w.weeks]));
+});
+
+test('rejecting changes nothing in the store, and the money stays unrecovered', async () => {
+  const { reject } = read().branches;
+  assert.deepEqual([reject.changed, reject.recovered_paise, reject.connection_repaired], ['none', 0, false]);
+  // The run itself refuses a rejection after which the store's own hash is different.
+  assert.deepEqual(await branch({ approved: false }), { follows: 'a'.repeat(64), applied: [], connection_repaired: false, windows: [] });
+});
+
+test('a branch says the connection was repaired when the store says so', async () => {
+  const { effects, ...rest } = logged('proposal')[0].arguments;
+  const both = await branch({ proposal: { ...rest, effects: [...effects, { type: 'enable_webhook', order_ids: [] }] } });
+  assert.deepEqual([both.applied.length, both.connection_repaired], [7, true]);
+});
+
+test('a decision is not carried out on a store other than the one the recording’s decision saw', () => assert.rejects(branch({ starts_at: 'b'.repeat(64) }), /not the one the recording’s decision saw/));
 
 test('every step stands for calls that ran, in the order of their main calls', () => {
   const first = STEPS.map(({ tools }) => tools.map(tool => calls.find(c => c.tool === tool)?.seq));

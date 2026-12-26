@@ -54,6 +54,7 @@ function disclosureOf(source, prepared) {
   }
   const simulated = kindOf(consequences, CONSEQUENCES, 'source.consequences') === 'simulated';
   if (simulated) words(consequences.world_version, 'source.consequences.world_version');
+  need(!simulated || recorded, 'source.consequences are simulated, but there is no recording for them to follow');
   return {
     store: 'Simulated store',
     investigation: recorded ? `AI investigation by ${investigation.model}, recorded ${investigation.recorded_on}. The short captions are ours, not the AI's.` : 'Example investigation written by hand. No AI ran.',
@@ -216,13 +217,17 @@ function besideUsual(w) {
   return { ...w, usual_paise: n ? Math.round(total / n) : null, below_pct: total ? Math.round((total - w.revenue_paise * n) * 10000 / total) / 100 : null };
 }
 
-// One decision's prepared branch, or null when none was prepared. `applied` holds the orders really changed. `windows`
+// One decision's prepared branch, or null when none was prepared. `applied` holds the orders really changed, and
+// `connection_repaired` whether the connection was. `follows` is the log of the recording it was carried out on. `windows`
 // are the two 24-hour checks the session's watch makes (e1/watch.mjs), whose rule gives the verdict here too.
-function readBranch(branch, name, { orders, now }) {
+function readBranch(branch, name, { orders, now, repairs, follows }) {
   if (branch === null) return null;
   const where = `branches.${name}`;
-  fields(branch, ['applied', 'windows'], where);
+  fields(branch, ['follows', 'applied', 'connection_repaired', 'windows'], where);
   const { applied, windows } = branch;
+  need(branch.follows === follows, `${where} does not follow this incident's recording`);
+  need(typeof branch.connection_repaired === 'boolean', `${where} does not say whether the connection was repaired`);
+  need(!branch.connection_repaired || (name === 'approve' && repairs), `${where} repairs a connection nobody approved repairing`);
   unique(list(applied, `${where}.applied`, 0), `${where}.applied`);
   need(name === 'approve' || applied.length === 0, `${where} changes orders nobody approved`);
   for (const id of applied) need(orders.some(o => o.id === id), `${where} changes order ${id}, which was not proposed`);
@@ -279,7 +284,8 @@ export function readIncident(raw) {
 
   const { proposal, ...paid } = readProposal(raw.proposal, raw.evidence, raw.alert.dip_window);
   fields(raw.branches, proposal ? ['approve', 'reject'] : ['monitor'], 'branches');
-  const at = { orders: proposal?.orders ?? [], now: raw.alert.now };
+  const at = { orders: proposal?.orders ?? [], now: raw.alert.now, repairs: Boolean(proposal?.actions.includes('repair_connection')),
+    follows: raw.source.consequences.kind === 'simulated' ? raw.source.investigation.log_sha256 : null };
   const branches = Object.fromEntries(Object.entries(raw.branches).map(([name, branch]) => [name, readBranch(branch, name, at)]));
   return { ...raw, disclosure, findings, gap: splitGap(raw.alert.gap_paise, paid), proposal, branches };
 }

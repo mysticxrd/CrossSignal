@@ -1,0 +1,45 @@
+// Ticket 11: what follows a decision on a recorded incident. The simulator carries the decision out on a fresh copy of
+// the recording's own store, by the path a real run takes (e1/approval.mjs, e1/executor.mjs, e1/watch.mjs). No model runs.
+// An approval's values are read from the store afterwards. A rejection's are fixed, once the store's hash shows no change.
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { requireThat } from '../db/benchmark/contracts.mjs';
+import { decide, fixedRule, pricedProposal } from '../e1/approval.mjs';
+import { openCaseClock } from '../e1/clock.mjs';
+import { NO_CONTROLS } from '../e1/controls.mjs';
+import { execute } from '../e1/executor.mjs';
+import { gapAt } from '../e1/finish.mjs';
+import { createRunLog, verifyChain } from '../e1/run-log.mjs';
+import { openSimulator } from '../e1/simulator.mjs';
+import { watchResult } from '../e1/watch.mjs';
+
+// One branch of `store` (demoStore's shape). `follows` is the recording's log hash, and `starts_at` the state its own
+// decision saw, which the fresh store must match.
+export async function runBranch({ store, proposal, approved, follows, starts_at }) {
+  const { id, key, world, rebuild } = store, dir = mkdtempSync(join(tmpdir(), 'merchant-demo-')), path = join(dir, 'run.jsonl');
+  const header = { run_id: `${id}-${approved ? 'approve' : 'reject'}`, world_version: key.world_version, case_id: id, world: 'simulated' };
+  const clock = openCaseClock({ world, now: key.now }), log = createRunLog(path, header);
+  const sim = openSimulator({ world, clock: clock.now, journal: join(dir, 'run.sim.jsonl'), rebuild }), { backend, stateHash } = sim;
+  try {
+    requireThat(stateHash() === starts_at, 'merchant demo: the store is not the one the recording’s decision saw');
+    const priced = await pricedProposal(proposal, { backend, gapPaise: gapAt(world, key.now) });
+    await decide({ log, header, priced, backend, controls: NO_CONTROLS, stateHash, by: { ...fixedRule(priced), approved } });
+    const { status, refusal } = await execute({ log, events: verifyChain(readFileSync(path, 'utf8')).events, proposal, backend, controls: NO_CONTROLS });
+    if (!approved) {
+      requireThat(refusal === 'not_approved' && stateHash() === starts_at, 'merchant demo: rejecting changed the store');
+      return { follows, applied: [], connection_repaired: false, windows: [] };
+    }
+    requireThat(status === 'applied', `merchant demo: the approved fix was ${status} (${refusal})`);
+    const orders = proposal.effects.filter(e => e.type === 'mark_orders_paid').flatMap(e => e.order_ids), applied = [];
+    for (const order of orders) if ((await backend.wcGetOrder(order)).body.status === 'processing') applied.push(order);
+    const { windows } = await watchResult({ backend, clock, events: [], calendar: world.calendar });
+    return { follows, applied,
+      // A repair that was carried out and holds 48 hours on. A connection that is only working was not repaired, and a broken
+      // one still reads as active at the alert: Razorpay switches it off after a day of failures.
+      connection_repaired: proposal.effects.some(e => e.type === 'enable_webhook') && (await backend.fetchWebhook()).body.active,
+      windows: windows.map(({ from, to, revenue_paise, sale_week, weeks }) => ({ from, to, revenue_paise, sale_week, weeks })) };
+  } finally {
+    try { sim.close(); log.close('crashed'); } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+}

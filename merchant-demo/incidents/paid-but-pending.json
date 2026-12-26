@@ -1277,6 +1277,7 @@
  },
  "branches": {
   "approve": {
+   "follows": null,
    "applied": [
     1041,
     1042,
@@ -1285,6 +1286,7 @@
     1045,
     1046
    ],
+   "connection_repaired": false,
    "windows": [
     {
      "from": 1796373000,
@@ -1329,7 +1331,9 @@
    ]
   },
   "reject": {
+   "follows": null,
    "applied": [],
+   "connection_repaired": false,
    "windows": []
   }
  }

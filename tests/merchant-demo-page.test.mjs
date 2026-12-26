@@ -137,8 +137,16 @@ test('a fix that was only partly applied says so and counts only the orders that
   assert.doesNotMatch(none, /Marked as paid Order|now counts/);
 });
 
-test('an approved repair is not called done, because no branch says whether it was', () => {
-  assert.match(result('approve', raw => { raw.proposal.actions = ['repair_connection', 'mark_orders_paid']; }), /Whether the connection was repaired\. This demonstration has no result/);
+test('the connection is said to be repaired only when the branch says so, and an approved repair that failed is not a whole fix', () => {
+  const fix = (repaired, applied) => raw => { raw.proposal.actions = ['repair_connection', 'mark_orders_paid']; Object.assign(raw.branches.approve, { connection_repaired: repaired, ...applied && { applied } }); };
+  for (const [repaired, said, answer] of [[true, /messages use was repaired\./, /applied\? Yes\. All 6/], [false, /messages use was not repaired\./, /applied\? Only in part\. All 6/]]) {
+    for (const name of ['approve', 'later']) assert.match(result(name, fix(repaired)), said);
+    assert.match(result('later', fix(repaired)), answer);
+  }
+  assert.match(result('later', fix(true, [])), /applied\? Only in part\. No order was/);
+  assert.match(result('later', fix(false, [])), /applied\? No\. No order was/);
+  // The fix that leaves the connection out worked as approved, and the follow-up still says what it left.
+  assert.match(result('later'), /Yes\. All 6 .*was not part of this fix\. It is still not repaired, so new orders can still get stuck/);
 });
 
 test('rejecting shows no change, no recovered money and a closed incident', () => {
@@ -168,7 +176,7 @@ test('48 hours later, the fix and the revenue are two answers, and either can ch
 
 test('a partly applied fix names the orders left out 48 hours later, and counts only the others', () => {
   const some = result('later', raw => { raw.branches.approve.applied = [1041, 1042, 1043, 1044]; });
-  assert.match(some, /Only in part\. 4 of 6 orders were marked as paid\. Still unpaid in your store: Order 1045: ₹1,000 Order 1046: ₹3,000 Did .*includes ₹8,000 from/);
+  assert.match(some, /Only in part\. 4 of 6 orders were marked as paid\. Still unpaid in your store: Order 1045: ₹1,000 Order 1046: ₹3,000 .*Did .*includes ₹8,000 from/);
   assert.doesNotMatch(some, /Order 104[1-4]/);
 });
 

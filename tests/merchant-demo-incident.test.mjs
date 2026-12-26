@@ -10,7 +10,12 @@ const committed = readFileSync(EXAMPLE, 'utf8').replace(/\r\n/g, '\n');
 const changed = edit => { const raw = JSON.parse(committed); edit(raw); return raw; };
 const read = (edit = () => {}) => readIncident(changed(edit));
 const RECORDED = { kind: 'recorded', model: 'example-model', recorded_on: '2026-12-20', log_sha256: 'a'.repeat(64) };
-const noChange = raw => { raw.proposal = null; raw.branches = { monitor: { applied: [], windows: raw.branches.approve.windows } }; };
+const noChange = raw => { raw.proposal = null; raw.branches = { monitor: { ...raw.branches.approve, applied: [] } }; };
+// The example as if a simulator had carried each decision out on a recording of it.
+const simulated = raw => {
+  raw.source = { investigation: RECORDED, consequences: { kind: 'simulated', world_version: 'example-world' } };
+  for (const branch of Object.values(raw.branches)) branch.follows = RECORDED.log_sha256;
+};
 const deliveries = raw => raw.evidence.claims.find(c => c.id === 'c4');
 const paymentOf = raw => raw.evidence.records.find(r => r.id === 'pay_Example0000001').observations[0].fields;
 
@@ -120,7 +125,7 @@ test('an investigation resting on report figures alone is accepted', () => {
 });
 
 test('the label follows the kind of data, and each kind carries exactly its own details', () => {
-  const { disclosure } = read(raw => { raw.source = { investigation: RECORDED, consequences: { kind: 'simulated', world_version: 'example-world' } }; });
+  const { disclosure } = read(simulated);
   assert.equal(disclosure.investigation, 'AI investigation by example-model, recorded 2026-12-20. The short captions are ours, not the AI\'s.');
   assert.match(disclosure.consequences, /prepared in a simulator/);
   const investigation = (value, reason) => assert.throws(() => read(raw => { raw.source.investigation = value; }), reason);
@@ -185,6 +190,14 @@ const REFUSED = [
   ['a rejection that changes orders', raw => { raw.branches.reject.applied = [1041]; }, /nobody approved/],
   ['a rejection with a follow-up', raw => { raw.branches.reject.windows = raw.branches.approve.windows; }, /closes the incident/],
   ['a change nobody proposed', raw => { raw.branches.approve.applied.push(7); }, /order 7, which was not proposed/],
+  ['a branch of another recording', raw => { simulated(raw); raw.branches.reject.follows = 'b'.repeat(64); }, /reject does not follow this incident's recording/],
+  ['a simulated branch that names no recording', raw => { simulated(raw); raw.branches.approve.follows = null; }, /approve does not follow/],
+  ['a handwritten branch that names a recording', raw => { raw.source.investigation = RECORDED; raw.branches.approve.follows = RECORDED.log_sha256; }, /approve does not follow/],
+  ['simulated branches with no recording', raw => { simulated(raw); raw.source.investigation = { kind: 'fictional' }; }, /no recording for them to follow/],
+  ['a branch silent on the connection', raw => { delete raw.branches.approve.connection_repaired; }, /has no connection_repaired/],
+  ['a connection neither repaired nor not', raw => { raw.branches.approve.connection_repaired = null; }, /does not say whether/],
+  ['a repair nobody proposed', raw => { raw.branches.approve.connection_repaired = true; }, /nobody approved repairing/],
+  ['a rejection that repairs', raw => { raw.proposal.actions.push('repair_connection'); raw.branches.reject.connection_repaired = true; }, /reject repairs a connection/],
   ['one follow-up window', raw => { raw.branches.approve.windows.pop(); }, /two follow-up windows/],
   ['a follow-up before the alert', raw => { raw.branches.approve.windows.forEach(w => { w.from -= 86400; w.to -= 86400; }); }, /within a day of the alert/],
   ['a follow-up a month later', raw => { raw.branches.approve.windows.forEach(w => { w.from += 28 * 86400; w.to += 28 * 86400; }); }, /within a day of the alert/],
