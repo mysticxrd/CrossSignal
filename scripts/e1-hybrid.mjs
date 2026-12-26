@@ -41,7 +41,7 @@ function inspect(source, previous) {
   return { timeline, details };
 }
 
-export function hybrid(file, slot, reviewer, model) {
+export function hybrid(file, slot, reviewer, model, copy = 0) {
   requireValid(text(reviewer) && text(model));
   const folder = mkdtempSync(join(tmpdir(), 'fictional-pilot-'));
   let db;
@@ -49,7 +49,7 @@ export function hybrid(file, slot, reviewer, model) {
     try { db?.close(); } finally { rmSync(folder, { recursive: true, force: true }); }
   }
   try {
-    const { source, previous, ending, key } = fictionalSlot(folder, slot);
+    const { source, previous, ending, key } = fictionalSlot(folder, slot, copy);
     const { run_id, head } = source, proposed = ending === 'proposals';
     const identity = { run_id, head, ending, reviewer, model, instructions };
     const assignment = sha256(JSON.stringify(identity));
@@ -125,7 +125,7 @@ export function hybrid(file, slot, reviewer, model) {
     }
     function result() {
       const final = read('final');
-      return final && { ...identity, impression: read('impression'), ...final };
+      return final && { stage: 'final', ...identity, impression: read('impression'), ...final };
     }
     // Use the existing panel's explicit reveal with a fictional counterpart only.
     function panel() {
