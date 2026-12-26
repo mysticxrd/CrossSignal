@@ -1287,6 +1287,10 @@
     1046
    ],
    "connection_repaired": false,
+   "newly_stuck": {
+    "orders": 4,
+    "paise": 800000
+   },
    "windows": [
     {
      "from": 1796373000,
@@ -1334,6 +1338,7 @@
    "follows": null,
    "applied": [],
    "connection_repaired": false,
+   "newly_stuck": null,
    "windows": []
   }
  }

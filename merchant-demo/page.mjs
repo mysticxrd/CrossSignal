@@ -26,6 +26,7 @@ h1{font-size:28px;line-height:1.2;margin:4px 0 8px}h1:focus{outline:none}
 .steps li{margin:14px 0}.steps h3{font-size:15px;margin:0}
 .of{display:block;font-size:13px;font-weight:400;color:var(--muted)}[data-screen^=check] .learned{font-size:18px}
 @media(prefers-reduced-motion:no-preference){[data-screen^=check]{animation:arrive .25s ease-out}@keyframes arrive{from{opacity:0;transform:translateY(8px)}}}
+.account details{margin:0}.account dl{margin:0}.account dt{font-weight:600}.account dd{margin:0 0 10px}
 details{margin:12px 0}summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}.fix,.answer{font-size:18px}.answer{font-weight:600;margin:4px 0}[data-result] h2,[data-when] p{margin-top:20px}
 button{min-height:44px;cursor:pointer}button:disabled{color:var(--muted);border-style:dashed;cursor:not-allowed}.go{background:var(--ink);color:var(--card);font-weight:600}
 [data-open]{margin:0 16px 0 0;padding:0;border:0;background:none;text-align:left;text-decoration:underline}
@@ -95,6 +96,14 @@ for (const button of document.querySelectorAll('[data-go], [data-decide]')) butt
 
 const disclosure = d => `<section class="strip" aria-label="What is real">
 ${[d.store, d.investigation, d.consequences, d.visitor].map(text => `<p>${h(text)}</p>`).join('\n')}</section>`;
+
+// Who did what, below every screen for whoever wants it. Like the disclosure, it says only what the incident's source supports.
+const account = ({ investigation, consequences }, branches) => `<section class="account"><details><summary>What is AI, code and simulation here?</summary>
+<dl>
+<dt>AI</dt><dd>${investigation.kind === 'recorded' ? 'An AI chose what to look up, explained the likely cause and decided what to recommend. That was recorded earlier, so no AI runs while you are here. People worded the checks and findings you read.' : 'None. This example was written by hand.'}</dd>
+<dt>Code</dt><dd>Ordinary code raises the alert, works out every figure, sorts the findings into Confirmed, Likely and Unknown, and judges whether revenue recovered.</dd>
+<dt>Simulation</dt><dd>The store, its customers, its orders and its payments are made up.${consequences.kind === 'simulated' && Object.values(branches).every(Boolean) ? ' A simulator carried out each decision on its own copy of this store beforehand, and your choice shows you the matching result.' : ''}</dd>
+</dl></details></section>`;
 
 // `detail` is markup: a time never breaks across two lines.
 const figure = (name, amount, detail) => `<div><dt>${name}</dt><dd><b>${h(amount)}</b><span class="muted">${detail}</span></dd></div>`;
@@ -241,8 +250,9 @@ ${figure('Recovered', inr(0), 'No order was marked as paid.')}
 ${figure('Not recovered', inr(recoverable_paise), `${count(orders.length)} ${orders.length === 1 ? 'is' : 'are'} still unpaid in your store, though the customers have paid.`)}
 </dl>`;
 
-// The follow-up asks two questions and answers each on its own: what the fix changed, and whether revenue recovered. The
-// second answer is the watch's verdict (e1/watch.mjs), put in words with the reason for it.
+// The follow-up asks three questions and answers each on its own: what the fix changed, whether more orders got stuck, and
+// whether revenue recovered. Revenue can be back while orders keep getting stuck, so neither answer hides the other. The
+// last answer is the watch's verdict (e1/watch.mjs), put in words with the reason for it.
 const APPLIED = {
   all: (paid, orders) => `${orders === 1 ? 'The order was' : `All ${orders} orders were`} marked as paid.`,
   some: (paid, orders) => `${paid} of ${orders} orders ${paid === 1 ? 'was' : 'were'} marked as paid.`,
@@ -262,15 +272,19 @@ const RECOVERED = {
 };
 const beside = ({ usual_paise, below_pct, weeks }) => usual_paise === null ? 'There is no ordinary earlier week to compare with.'
   : `${below_pct ? `${Math.abs(below_pct)}% ${below_pct > 0 ? 'below' : 'above'}` : below_pct === 0 ? 'The same as' : 'Against'} the usual ${h(inr(usual_paise))}, which is ${weeks.length === 1 ? 'one earlier week' : `the average of ${weeks.length} earlier weeks`}.`;
+const newStuck = ({ orders, paise }) => orders ? `Yes. ${count(orders)} worth ${h(inr(paise))} got stuck in these 48 hours.` : 'No. No paid order was left pending in these 48 hours.';
 const laterScreen = (proposal, branch) => {
-  const { orders, leaves_connection } = proposal, { applied, changed, recovered_paise, windows, revenue } = branch;
+  const { orders, leaves_connection } = proposal, { applied, changed, recovered_paise, newly_stuck, windows, revenue } = branch;
   const unpaid = orders.filter(o => !applied.includes(o.id)), [answer, why] = RECOVERED[revenue.reason ?? revenue.fixed];
   return `<h1 tabindex="-1">48 hours later</h1>
 <p>The simulated clock now reads <span class="time">${h(ist(windows.at(-1).to))}</span>.</p>
 <h2>Was the fix applied?</h2>
 <p class="answer">${fixed(proposal, branch)} ${APPLIED[changed](applied.length, orders.length)}</p>
 ${unpaid.length && applied.length ? `<p>Still unpaid in your store:</p>\n${orderList(unpaid)}` : ''}
-${leaves_connection ? '<p>The connection that Razorpay’s messages use was not part of this fix. It is still not repaired, so new orders can still get stuck.</p>' : repair(proposal, branch)}
+${leaves_connection ? '<p>The connection that Razorpay’s messages use was not part of this fix. It is still not repaired.</p>' : repair(proposal, branch)}
+<h2>Did more orders get stuck?</h2>
+<p class="answer">${newStuck(newly_stuck)}</p>
+${newly_stuck.orders ? '<p>Customers have paid for them, but your store does not count that money, so it is not in the revenue below.</p>' : ''}
 <h2>Did your store’s revenue recover?</h2>
 <p class="answer">${answer}</p>
 <p>${why}</p>
@@ -299,6 +313,7 @@ ${incident.steps.map((s, i, all) => checkScreen(s, i, all, incident.evidence.cla
 ${findingsScreen(incident)}
 ${decisionScreen(incident)}
 ${resultScreens(incident)}
+${account(incident.source, incident.branches)}
 <noscript><p>This demonstration needs JavaScript to move past the alert.</p></noscript>
 </main>
 ${explorerHtml([{ investigationId: INVESTIGATION, evidence: incident.evidence }], incident.disclosure.store)}

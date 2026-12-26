@@ -61,17 +61,22 @@ test('approving marks the seven paid and repairs nothing, and gives the revenue 
   assert.deepEqual(approve.windows.map(w => [w.from, w.revenue_paise, w.weeks]), logged('watch_window').map(w => [w.from, w.revenue_paise, w.weeks]));
 });
 
+test('while the connection stays broken more orders get stuck, and repairing it as well stops that', async () => {
+  // Counted apart from this code on 2026-12-26: 66 pending orders with a captured payment after the 48 hours, seven of them the proposed ones.
+  assert.deepEqual(read().branches.approve.newly_stuck, { orders: 59, paise: 64627687 });
+  const { effects, ...rest } = logged('proposal')[0].arguments;
+  const both = await branch({ proposal: { ...rest, effects: [...effects, { type: 'enable_webhook', order_ids: [] }] } });
+  assert.deepEqual([both.applied.length, both.connection_repaired, both.newly_stuck], [7, true, { orders: 0, paise: 0 }]);
+  // The money is the same either way: what is not stuck is counted as revenue.
+  const earned = ({ windows }) => windows.reduce((sum, w) => sum + w.revenue_paise, 0);
+  assert.equal(earned(both), earned(read().branches.approve) + 64627687);
+});
+
 test('rejecting changes nothing in the store, and the money stays unrecovered', async () => {
   const { reject } = read().branches;
   assert.deepEqual([reject.changed, reject.recovered_paise, reject.connection_repaired], ['none', 0, false]);
   // The run itself refuses a rejection after which the store's own hash is different.
-  assert.deepEqual(await branch({ approved: false }), { follows: 'a'.repeat(64), applied: [], connection_repaired: false, windows: [] });
-});
-
-test('a branch says the connection was repaired when the store says so', async () => {
-  const { effects, ...rest } = logged('proposal')[0].arguments;
-  const both = await branch({ proposal: { ...rest, effects: [...effects, { type: 'enable_webhook', order_ids: [] }] } });
-  assert.deepEqual([both.applied.length, both.connection_repaired], [7, true]);
+  assert.deepEqual(await branch({ approved: false }), { follows: 'a'.repeat(64), applied: [], connection_repaired: false, newly_stuck: null, windows: [] });
 });
 
 test('a decision is not carried out on a store other than the one the recording’s decision saw', () => assert.rejects(branch({ starts_at: 'b'.repeat(64) }), /not the one the recording’s decision saw/));

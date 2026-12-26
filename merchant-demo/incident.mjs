@@ -223,8 +223,8 @@ function besideUsual(w) {
 function readBranch(branch, name, { orders, now, repairs, follows }) {
   if (branch === null) return null;
   const where = `branches.${name}`;
-  fields(branch, ['follows', 'applied', 'connection_repaired', 'windows'], where);
-  const { applied, windows } = branch;
+  fields(branch, ['follows', 'applied', 'connection_repaired', 'newly_stuck', 'windows'], where);
+  const { applied, newly_stuck, windows } = branch;
   need(branch.follows === follows, `${where} does not follow this incident's recording`);
   need(typeof branch.connection_repaired === 'boolean', `${where} does not say whether the connection was repaired`);
   need(!branch.connection_repaired || (name === 'approve' && repairs), `${where} repairs a connection nobody approved repairing`);
@@ -245,6 +245,12 @@ function readBranch(branch, name, { orders, now, repairs, follows }) {
       need(Number.isInteger(back) && back > 0 && (!k || week.from < w.weeks[k - 1].from) && isPaise(week.revenue_paise), `${where} earlier week is not the same hours in an earlier week`);
     });
   });
+  // The orders that got stuck after the decision, by the end of the follow-up. With no follow-up nobody looked.
+  need((newly_stuck === null) === !windows.length, `${where} ${windows.length ? 'does not say how many new orders got stuck' : 'counts new stuck orders with no follow-up'}`);
+  if (newly_stuck) {
+    fields(newly_stuck, ['orders', 'paise'], `${where}.newly_stuck`);
+    need(Number.isSafeInteger(newly_stuck.orders) && newly_stuck.orders >= 0 && isPaise(newly_stuck.paise) && !newly_stuck.orders === !newly_stuck.paise, `${where}.newly_stuck is not a number of orders and their worth`);
+  }
   // An order marked paid counts as revenue at the hour it is marked, so the first window holds it.
   need(!windows.length || windows[0].revenue_paise >= recovered, `${where} recovers more than its first window earned`);
   const changed = applied.length === 0 ? 'none' : applied.length === orders.length ? 'all' : 'some';

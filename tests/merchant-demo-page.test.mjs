@@ -185,7 +185,7 @@ test('the connection is said to be repaired only when the branch says so, and an
   assert.match(result('later', fix(true, [])), /applied\? Only in part\. No order was/);
   assert.match(result('later', fix(false, [])), /applied\? No\. No order was/);
   // The fix that leaves the connection out worked as approved, and the follow-up still says what it left.
-  assert.match(result('later'), /Yes\. All 6 .*was not part of this fix\. It is still not repaired, so new orders can still get stuck/);
+  assert.match(result('later'), /Yes\. All 6 .*was not part of this fix\. It is still not repaired\./);
 });
 
 test('rejecting shows no change, no recovered money and a closed incident', () => {
@@ -213,6 +213,32 @@ test('48 hours later, the fix and the revenue are two answers, and either can ch
   assert.match(later(raw => { earn(9800000)(raw); raw.branches.approve.applied = []; }), /No\. No order was marked as paid\. .*Yes\. Revenue is back/);
 });
 
+test('orders that got stuck after the fix are counted beside the revenue, whatever the revenue did', () => {
+  const later = (newly_stuck, paise) => result('later', raw => { Object.assign(raw.branches.approve, { newly_stuck }); raw.branches.approve.windows.forEach(w => { w.revenue_paise = paise; }); });
+  assert.match(later({ orders: 4, paise: 800000 }, 9800000), /more orders get stuck\? Yes\. 4 orders worth ₹8,000 got stuck in these 48 hours\. .*not in the revenue below\. .*Yes\. Revenue is back/);
+  assert.match(later({ orders: 1, paise: 200000 }, 7000000), /Yes\. 1 order worth ₹2,000 got stuck/);
+  const none = later({ orders: 0, paise: 0 }, 9800000);
+  assert.match(none, /more orders get stuck\? No\. No paid order was left pending/);
+  assert.doesNotMatch(none, /revenue below/);
+});
+
+test('the account of what is AI, code and simulation says only what the incident’s source supports', () => {
+  const told = html => words(html.match(/<section class="account">.*?<\/section>/s)[0]);
+  const recorded = told(demoHtml(readIncident(JSON.parse(readFileSync(RECORDED, 'utf8')))));
+  assert.match(recorded, /AI An AI chose what to look up.*no AI runs while you are here\. People worded the checks and findings you read\. .*Code Ordinary code .*Simulation The store.*made up\. A simulator carried out each decision/);
+  assert.match(told(page()), /AI None\. This example was written by hand\./);
+  assert.doesNotMatch(told(page()), /An AI|A simulator|People/);
+  // One decision was not prepared, so it does not say that each was carried out.
+  const raw = JSON.parse(readFileSync(RECORDED, 'utf8'));
+  raw.branches.approve = null;
+  assert.doesNotMatch(told(demoHtml(readIncident(raw))), /A simulator/);
+});
+
+test('nothing on the public page promises a second incident', () => {
+  const html = words(demoHtml(readIncident(JSON.parse(readFileSync(RECORDED, 'utf8')))).replace(/<(style|script).*?<\/\1>/gs, ''));
+  assert.doesNotMatch(html, /(?:second|next|another|other|more) incident|incidents|coming soon|no[- ]change/i);
+});
+
 test('a partly applied fix names the orders left out 48 hours later, and counts only the others', () => {
   const some = result('later', raw => { raw.branches.approve.applied = [1041, 1042, 1043, 1044]; });
   assert.match(some, /Only in part\. 4 of 6 orders were marked as paid\. Still unpaid in your store: Order 1045: ₹1,000 Order 1046: ₹3,000 .*Did .*includes ₹8,000 from/);
@@ -235,11 +261,12 @@ test('with no fix proposed there is nothing to approve', () => {
 });
 
 // The deployed Worker has no disk, so a file read as a module loads would break the page there and nowhere else.
-test('nothing the page loads reads a file as it loads', () => {
+test('nothing the page loads reads a file as it loads, sends a request or reads a key', () => {
   const reached = reachedFrom('app/runs/merchant/route.ts');
   assert.ok(reached.includes('e1/merchant-evidence-html.mjs'), 'the walk follows imports');
   // The one that can read a file does so only when loadDaily is called, and the page never calls it.
   assert.deepEqual(reached.filter(file => /node:fs/.test(readFileSync(file, 'utf8'))), ['db/benchmark/ga4-daily.mjs']);
+  assert.deepEqual(reached.filter(file => /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|process\.env/.test(readFileSync(file, 'utf8'))), []);
 });
 
 test('the public gate serves the page to a read and refuses anything else', async () => {

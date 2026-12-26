@@ -53,10 +53,10 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await shot('findings');
   // Evidence opens over the reader's place and gives it back: the scroll, the open sections, the focus and the history.
   await go('decision');
-  await page.locator('summary').click();
+  await page.locator('[data-screen] summary').click();
   await go('findings');
   const panel = page.locator('.evidence-panel'), open = id => page.locator(`[data-screen]:not([hidden]) [data-open="${id}"]`).last();
-  const place = () => page.evaluate(() => ({ y: Math.round(scrollY), sections: [...document.querySelectorAll('main details')].map(d => d.open), focus: document.activeElement.dataset.open,
+  const place = () => page.evaluate(() => ({ y: Math.round(scrollY), sections: [...document.querySelectorAll('[data-screen] details')].map(d => d.open), focus: document.activeElement.dataset.open,
     step: [history.length, history.state], hidden: document.querySelector('[data-when=""]').hidden, sideways: document.documentElement.scrollWidth > innerWidth }));
   for (const [id, words] of [['cause', 'delayed webhook deliveries'], ['record:order:10843', 'Order order:10843'], ['c4', 'came to 7']]) {
     await open(id).scrollIntoViewIfNeeded();
@@ -96,7 +96,7 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   }
   await seen({ ...alert, screens: ['decision'], focus: 'The proposed fix' }, 'browser Back with evidence open');
   assert.equal(await panel.isVisible(), false, size);
-  await page.locator('summary').click();
+  await page.locator('[data-screen] summary').click();
   await go('findings');
   await page.evaluate(() => { history.go(-3); });
   await page.waitForFunction(() => history.state === 'check-1');
@@ -105,7 +105,7 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await go('decision', true);
   await seen({ ...alert, screens: ['decision'], focus: 'The proposed fix' }, 'the decision card');
   await shot('decision');
-  await page.locator('summary').press('Enter');
+  await page.locator('[data-screen] summary').press('Enter');
   assert.equal(await page.locator('[data-screen=decision] details li').filter({ visible: true }).count(), 7, `${size}: the orders are listed`);
   assert.equal((await look()).sideways, false);
   assert.deepEqual(await page.locator('[data-decide]').evaluateAll(all => all.map(b => [b.textContent, b.disabled])), [['Approve (simulated store)', false], ['Reject (simulated store)', false]], size);
