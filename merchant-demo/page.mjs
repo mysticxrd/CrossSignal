@@ -1,9 +1,11 @@
 // The merchant demo as one HTML page (entry point /runs/merchant). It takes an incident from readIncident and works out
 // nothing itself: every figure, time and label on screen is that incident's. The screens are all in the page and one
 // shows at a time, so a visit asks the server for nothing more, and a refresh starts again at the alert.
+import { EXPLORER_CSS, explorerHtml } from '../e1/merchant-explorer.mjs';
 import { CSS, escapeHtml as h } from '../e1/view-html.mjs';
 import { inr, ist } from '../e1/notices.mjs';
 import { WATCH } from '../e1/watch.mjs';
+import explorerClient from './explorer-client.json' with { type: 'json' };
 
 // How certain a finding is: the word, and no more than its claim's label supports (e1/merchant-claims.mjs). Unknown also
 // holds what nobody checked, so it does not say that checking failed.
@@ -26,8 +28,12 @@ h1{font-size:28px;line-height:1.2;margin:4px 0 8px}h1:focus{outline:none}
 @media(prefers-reduced-motion:no-preference){[data-screen^=check]{animation:arrive .25s ease-out}@keyframes arrive{from{opacity:0;transform:translateY(8px)}}}
 details{margin:12px 0}summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}.fix,.answer{font-size:18px}.answer{font-weight:600;margin:4px 0}[data-result] h2,[data-when] p{margin-top:20px}
 button{min-height:44px;cursor:pointer}button:disabled{color:var(--muted);border-style:dashed;cursor:not-allowed}.go{background:var(--ink);color:var(--card);font-weight:600}
+[data-open]{margin:0 16px 0 0;padding:0;border:0;background:none;text-align:left;text-decoration:underline}
 :focus-visible{outline:3px solid #bd5d12;outline-offset:2px}
 `;
+
+// The page's own name for the investigation it shows, which the evidence panel finds its evidence by.
+const INVESTIGATION = 'incident';
 
 // Changing screen moves to its top, where the disclosure is, and to its heading, so a keyboard or screen reader follows.
 // Each move is a step in the browser's history, so its own Back goes to the screen before. A refresh starts again: at the
@@ -37,11 +43,20 @@ button{min-height:44px;cursor:pointer}button:disabled{color:var(--muted);border-
 // History outlives it, so a result screen shows only for the decision that stands, and otherwise the decision card does.
 // The second half of a double-click (detail 2) can land on a button of the screen that has just arrived, so it neither
 // decides nor leaves a result, and the heading keeps the focus.
-const CLIENT = `
+//
+// The evidence panel (e1/merchant-explorer-client.mjs) is in the same script, and this part is a block because both name
+// things alike. An evidence button only opens the panel: it is no step in the history and never reaches a decision. The
+// panel belongs to the screen it was opened from, so it closes before another one shows. When it covers the page, as on a
+// phone, the browser's Back only closes it. The second half of a double-click never opens evidence, nor lands on whatever
+// the opening panel has moved under the pointer.
+const CLIENT = `${explorerClient}
+{
 const screens = [...document.querySelectorAll('[data-screen]')];
 const named = name => screens.find(screen => screen.dataset.screen === name);
 let decided = '';
+const closeEvidence = () => document.querySelector('.evidence-panel[open] [data-evidence=close]')?.click();
 const show = name => {
+  closeEvidence();
   let next = named(name) ?? screens[0];
   if ('result' in next.dataset && next.dataset.result !== decided) next = named('decision');
   for (const part of document.querySelectorAll('[data-when]')) part.hidden = part.dataset.when !== decided;
@@ -51,19 +66,32 @@ const show = name => {
 };
 history.scrollRestoration = 'manual';
 history.replaceState('alert', '');
-addEventListener('popstate', event => show(event.state));
+addEventListener('popstate', event => {
+  if (!document.querySelector('.evidence-panel:modal')) return show(event.state);
+  closeEvidence();
+  history.pushState(screens.find(screen => !screen.hidden).dataset.screen, '');
+});
 const move = name => {
   history.pushState(name, '');
   show(name);
 };
-for (const button of document.querySelectorAll('button')) button.addEventListener('click', event => {
+let opening = false;
+document.addEventListener('click', event => {
+  const opens = Boolean(event.target.closest('[data-open]'));
+  if (event.detail > 1 && (opens || opening)) event.stopPropagation();
+  else opening = opens;
+}, true);
+for (const button of document.querySelectorAll('[data-open]')) button.addEventListener('click', () =>
+  openEvidence({ investigationId: '${INVESTIGATION}', claimId: button.dataset.open, returnTo: button }));
+for (const button of document.querySelectorAll('[data-go], [data-decide]')) button.addEventListener('click', event => {
   const { go, decide } = button.dataset;
   if (event.detail > 1 && (decide || button.closest('[data-result]'))) return show(history.state);
   if (decide && decided) return;
   if (decide) decided = decide;
   if ('restart' in button.dataset) decided = '';
   move(decide ?? go);
-});`;
+});
+}`;
 
 const disclosure = d => `<section class="strip" aria-label="What is real">
 ${[d.store, d.investigation, d.consequences, d.visitor].map(text => `<p>${h(text)}</p>`).join('\n')}</section>`;
@@ -84,12 +112,27 @@ ${figure('Difference', `${inr(a.gap_paise)} less`, `${h(a.gap_pct)}% down. The a
 <button type="button" class="go" data-go="check-1">See what was checked</button></section>`;
 
 const go = (to, text, main) => `<button type="button"${main ? ' class="go"' : ''} data-go="${to}">${text}</button>`;
-const step = s => `<p class="muted">Why: ${h(s.why)}</p><p class="learned">${h(s.learned)}</p>`;
+const evidence = (claim, text, about = '') => `<button type="button" data-open="${h(claim)}"${about && ` aria-label="${h(`${text}: ${about}`)}"`}>${h(text)}</button>`;
+
+// A step can rest on several claims, so each button says which: the figure as the evidence has it, the order or the day.
+const COUNTED = { inr: n => n.replace('.00', ''), count: (n, unit) => `${n} ${n === '1' ? unit.slice(0, -1) : unit}`, not_delivered: n => `${n} undelivered message${n === '1' ? '' : 's'}` };
+const day = date => new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+const claimName = ({ ref, text, working }) => {
+  const [kind, id] = ref?.split(':') ?? [];
+  if (kind === 'order') return `Order ${id}`;
+  if (kind === 'ga4') return `Visits on ${day(id)}`;
+  const amount = working?.totals[0] && COUNTED[working.measure]?.(working.totals[0], working.unit);
+  if (!amount) return ref ?? 'See the evidence';
+  const moved = working.operation === 'change' && /(?:fell|rose) (?:less than )?[\d.]+%|held level/.exec(text)?.[0];
+  return `${amount}${moved ? `, ${moved}` : working.periods[0].name === 'week_before' ? ' a week earlier' : ''}`;
+};
+const step = (s, claims) => `<p class="muted">Why: ${h(s.why)}</p><p class="learned">${h(s.learned)}</p>
+<p>Evidence: ${s.claims.map(id => evidence(id, claimName(claims.find(c => c.id === id)))).join('')}</p>`;
 
 // One check at a time, in the past tense: it already happened, and nothing here is running.
-const checkScreen = (s, i, { length }) => `<section data-screen="check-${i + 1}" hidden>
+const checkScreen = (s, i, { length }, claims) => `<section data-screen="check-${i + 1}" hidden>
 <h1 tabindex="-1"><span class="of">Replay · check ${i + 1} of ${length}</span> ${h(s.checked)}</h1>
-${step(s)}
+${step(s, claims)}
 ${i + 1 < length ? go(`check-${i + 2}`, 'Next check', true) + go('findings', 'Skip to findings') : go('findings', 'See the findings', true)}
 ${go(i ? `check-${i}` : 'alert', i ? 'Previous check' : 'Back to the alert')}</section>`;
 
@@ -101,15 +144,15 @@ const gapParts = ({ explained_paise, untimed_paise, unexplained_paise }) => [
   ['Unexplained', unexplained_paise, 'No proposed fix accounts for this.'],
 ].filter(([, paise]) => paise > 0).map(([name, paise, detail]) => figure(name, inr(paise), detail)).join('\n');
 
-// A finding never appears without how certain it is.
+// A finding never appears without how certain it is, or without the evidence behind it, or that there is none.
 const group = (standing, findings) => {
   const [name, meaning] = STANDING[standing], own = findings.filter(f => f.standing === standing);
   return own.length ? `<div class="standing ${standing}"><h2>${name}</h2><p class="muted">${meaning}</p>
-<ul>${own.map(f => `<li>${h(f.text)}</li>`).join('\n')}</ul></div>` : '';
+<ul>${own.map(f => `<li>${h(f.text)}<br>${f.claim ? evidence(f.claim, 'See the evidence', f.text) : 'No evidence to open.'}</li>`).join('\n')}</ul></div>` : '';
 };
 
 // Every check is here too, for whoever skipped them.
-const findingsScreen = ({ alert, gap, findings, steps, proposal }) => `<section data-screen="findings" hidden>
+const findingsScreen = ({ alert, gap, findings, steps, proposal, evidence: { claims } }) => `<section data-screen="findings" hidden>
 <h1 tabindex="-1">What was found</h1>
 <p>Your store took ${h(inr(alert.gap_paise))} less than a week earlier. This is how much of that is explained.</p>
 <dl class="figures split">
@@ -118,7 +161,7 @@ ${gapParts(gap)}
 ${Object.keys(STANDING).map(standing => group(standing, findings)).join('\n')}
 <h2>Every check behind this</h2>
 <ol class="steps">
-${steps.map(s => `<li><h3>${h(s.checked)}</h3>${step(s)}</li>`).join('\n')}
+${steps.map(s => `<li><h3>${h(s.checked)}</h3>${step(s, claims)}</li>`).join('\n')}
 </ol>
 ${go('decision', proposal ? 'See the proposed fix' : 'See the decision', true)}${go('check-1', 'Replay the checks')}${go('alert', 'Back to the alert')}</section>`;
 
@@ -237,14 +280,16 @@ ${laterScreen(proposal, branches.approve)}
 
 export const demoHtml = incident => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Your store’s revenue is down · CrossSignal demo</title><style>${CSS}${PAGE_CSS}</style></head>
+<title>Your store’s revenue is down · CrossSignal demo</title><style>${CSS}${PAGE_CSS}${EXPLORER_CSS}</style></head>
 <body><main>
 ${disclosure(incident.disclosure)}
 ${alertScreen(incident.alert)}
-${incident.steps.map(checkScreen).join('\n')}
+${incident.steps.map((s, i, all) => checkScreen(s, i, all, incident.evidence.claims)).join('\n')}
 ${findingsScreen(incident)}
 ${decisionScreen(incident)}
 ${resultScreens(incident)}
 <noscript><p>This demonstration needs JavaScript to move past the alert.</p></noscript>
-</main><script type="module">${CLIENT}</script></body></html>
+</main>
+${explorerHtml([{ investigationId: INVESTIGATION, evidence: incident.evidence }], incident.disclosure.store)}
+<script type="module">${CLIENT}</script></body></html>
 `;

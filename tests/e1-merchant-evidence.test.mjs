@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
-import { evidenceHtml } from '../e1/merchant-evidence-html.mjs';
+import { evidenceHtml, rupees } from '../e1/merchant-evidence-html.mjs';
 import { merchantEvidence } from '../e1/merchant-evidence.mjs';
+import { rupees as written } from '../e1/render.mjs';
 import { CALLS, EVENT, investigation, linkNote, MESSAGE, order, PAY, PAY2, payment, PRIVATE, RAZORPAY_ORDER, REFUND } from './fixtures/e1-evidence.mjs';
 
 const byId = (evidence, id) => evidence.records.find(r => r.id === id);
 const states = evidence => evidence.citations.map(c => [c.ref, c.state]);
 const NOW = '2026-12-04 14:00:00';
+
+test('an amount in the evidence is written as the agent’s own figures are', () => {
+  for (const paise of [0, 1, 10, 99, 100, 129900, 2724747, 9999999, 10000000, 44807253, 123456789012]) assert.equal(rupees(paise), written(paise));
+  for (let paise = 7; paise < 5_000_000_000; paise = paise * 3 + 1) assert.equal(rupees(paise), written(paise));
+});
 
 test('each citation connects to its record, with every observation, its time and the records it belongs with', t => {
   const evidence = merchantEvidence(investigation(t));

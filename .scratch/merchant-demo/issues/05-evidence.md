@@ -4,8 +4,8 @@
 
 **Blocked by:** 04, and ticket 04 of the evidence explorer, which must merge first
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Every finding with evidence opens its own claim, and one without evidence says there is none.
-- [ ] Closing restores the scroll position, the open sections and the focus.
-- [ ] Opening evidence changes no decision and makes no request that writes.
+- [x] Every finding with evidence opens its own claim, and one without evidence says there is none.
+- [x] Closing restores the scroll position, the open sections and the focus.
+- [x] Opening evidence changes no decision and makes no request that writes.
