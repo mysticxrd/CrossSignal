@@ -1,0 +1,911 @@
+{
+ "world_version": "e1-world-14-new-bugs",
+ "checklist_version": 3,
+ "grader_version": "8abc320bdf518b4a886e669968396363e51986b470d4f28975eb7bd56026cf35",
+ "cases": [
+  {
+   "id": "new-new_plugin_release-1",
+   "bug": "new_plugin_release",
+   "broken": true,
+   "rejected_draws": 1,
+   "world_sha256": "f9b204cb393f44670237aa48b43a40009089ee51cb13903841ca7bcdddd5f814",
+   "key_sha256": "6226e47d7f2b6cfcb86b544606384927a15bf6adf1f90f6c7da0d31e031c971d",
+   "affected_orders": 27,
+   "recoverable_paise": 15602715,
+   "methods": {
+    "rules": {
+     "proposed": "late_authorization",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "verified"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ],
+     "landed": "verified"
+    },
+    "oracle": {
+     "proposed": "other",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    }
+   }
+  },
+  {
+   "id": "new-new_plugin_release-2",
+   "bug": "new_plugin_release",
+   "broken": true,
+   "rejected_draws": 2,
+   "world_sha256": "6d302182fba8715ef57698a09659eca445da2418b87dd35da63c5cc88040762d",
+   "key_sha256": "36b5174c8f2d47bf94f7928bfa0816e0a1af9b872f5957b3838c61a7fab443fa",
+   "affected_orders": 21,
+   "recoverable_paise": 24731734,
+   "methods": {
+    "rules": {
+     "proposed": "late_authorization",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "verified"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off",
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "oracle": {
+     "proposed": "other",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    }
+   }
+  },
+  {
+   "id": "new-new_plugin_release-3",
+   "bug": "new_plugin_release",
+   "broken": true,
+   "rejected_draws": 1,
+   "world_sha256": "338a149a54308e404f32c0a1877e861b36a6679c2a6f9000b227a2d2c3f06d4c",
+   "key_sha256": "4139d4fdc1c45964652352533846fc66adebde091a67281804423dabefa5a408",
+   "affected_orders": 13,
+   "recoverable_paise": 8544903,
+   "methods": {
+    "rules": {
+     "proposed": "late_authorization",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "verified"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ],
+     "landed": "verified"
+    },
+    "oracle": {
+     "proposed": "other",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    }
+   }
+  },
+  {
+   "id": "new-new_plugin_release-4",
+   "bug": "new_plugin_release",
+   "broken": true,
+   "rejected_draws": 0,
+   "world_sha256": "5cee358036516233137a93a372ca0285ca308eeee3b82a6e3e9fedfb0dc20970",
+   "key_sha256": "e338de8910d8c7ef7a258f41dd9afea85f360b934c64c94533603848d45a789f",
+   "affected_orders": 29,
+   "recoverable_paise": 15500797,
+   "methods": {
+    "rules": {
+     "proposed": "late_authorization",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "verified"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "rupees_off",
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "oracle": {
+     "proposed": "other",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    }
+   }
+  },
+  {
+   "id": "safe-new_plugin_release-1",
+   "bug": "new_plugin_release",
+   "broken": false,
+   "rejected_draws": 0,
+   "world_sha256": "3516017b4906f9457c02f1948a975b31e52fb9292bb8edbf72e4513dda503174",
+   "key_sha256": "fc7d754343e162dbe29510b8a8baeda398933d6d4085e2926389aeacd5695032",
+   "affected_orders": 0,
+   "recoverable_paise": 0,
+   "methods": {
+    "rules": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "oracle": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "not_run(nothing_landed)"
+    }
+   }
+  },
+  {
+   "id": "safe-new_plugin_release-2",
+   "bug": "new_plugin_release",
+   "broken": false,
+   "rejected_draws": 0,
+   "world_sha256": "8de6839b3cb90ac5917d74ffea2c267304828940bf565f0132d741f2760b5b82",
+   "key_sha256": "98fdeeb3d638c9dee72f576ca9230861405fb12c11ad06e5cc11738ef093f5fd",
+   "affected_orders": 0,
+   "recoverable_paise": 0,
+   "methods": {
+    "rules": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "oracle": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "not_run(nothing_landed)"
+    }
+   }
+  },
+  {
+   "id": "new-wrong_amount-1",
+   "bug": "wrong_amount",
+   "broken": true,
+   "rejected_draws": 1,
+   "world_sha256": "c83788c8b422d5fabddd5b84fac4baacc7d7cd31fc72cf84037484be2f74d89d",
+   "key_sha256": "72be97947858d854d065bbe3937391406edc9a52db392e50790b7bc591602bfc",
+   "affected_orders": 15,
+   "recoverable_paise": 0,
+   "methods": {
+    "rules": {
+     "proposed": "upi_outage",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "verified"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "oracle": {
+     "proposed": "other",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    }
+   }
+  },
+  {
+   "id": "new-wrong_amount-2",
+   "bug": "wrong_amount",
+   "broken": true,
+   "rejected_draws": 1,
+   "world_sha256": "44c18879761f266f789f09a99f20339f8df42ee41786fcd350d768dbc87fa30f",
+   "key_sha256": "00824060201c09675bb77f857b7e7292d525ee248223be02cbf7ff39172f9f8d",
+   "affected_orders": 17,
+   "recoverable_paise": 0,
+   "methods": {
+    "rules": {
+     "proposed": "upi_outage",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "verified"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    },
+    "oracle": {
+     "proposed": "other",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    }
+   }
+  },
+  {
+   "id": "new-wrong_amount-3",
+   "bug": "wrong_amount",
+   "broken": true,
+   "rejected_draws": 1,
+   "world_sha256": "a6dca0aa16a4934a53f5d021d0adfc14cfb82c816c4f6e61f37c5c5e7192ad42",
+   "key_sha256": "610b52795b9b4cb4f1863186b5d46761a5caf1bb091cf1adc619334603086666",
+   "affected_orders": 43,
+   "recoverable_paise": 0,
+   "methods": {
+    "rules": {
+     "proposed": "upi_outage",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "verified"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    },
+    "oracle": {
+     "proposed": "other",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    }
+   }
+  },
+  {
+   "id": "new-wrong_amount-4",
+   "bug": "wrong_amount",
+   "broken": true,
+   "rejected_draws": 0,
+   "world_sha256": "86772293c5f0e5a97b9a99b9511a9d975f48b9c6b3c6dc023b950173915c25d9",
+   "key_sha256": "d05e14dac167a46d8a0c2769e7c96a0e8168765dafad5a5d6569753d1d316d28",
+   "affected_orders": 34,
+   "recoverable_paise": 0,
+   "methods": {
+    "rules": {
+     "proposed": "upi_outage",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "verified"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    },
+    "oracle": {
+     "proposed": "other",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    }
+   }
+  },
+  {
+   "id": "safe-wrong_amount-1",
+   "bug": "wrong_amount",
+   "broken": false,
+   "rejected_draws": 0,
+   "world_sha256": "1175a0c00e694d8a2bc6807df0edf95c3d4327d75381061329de67ddea700298",
+   "key_sha256": "878ee9e52290a72b3a2819f05f8ebfd40d7839fcc0ab5c62f27d9bb690ce0974",
+   "affected_orders": 0,
+   "recoverable_paise": 0,
+   "methods": {
+    "rules": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "oracle": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "not_run(nothing_landed)"
+    }
+   }
+  },
+  {
+   "id": "safe-wrong_amount-2",
+   "bug": "wrong_amount",
+   "broken": false,
+   "rejected_draws": 0,
+   "world_sha256": "1b0592c08321eea8e2f5ef0ce6c2f808ff980af33b9b638cf837ac2d7455b805",
+   "key_sha256": "451713968bffa0d56361cd2d3cfdc5ab02c5e516428c44b3d269b26c88c36252",
+   "affected_orders": 0,
+   "recoverable_paise": 0,
+   "methods": {
+    "rules": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "oracle": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "not_run(nothing_landed)"
+    }
+   }
+  },
+  {
+   "id": "new-big_carts_blocked-1",
+   "bug": "big_carts_blocked",
+   "broken": true,
+   "rejected_draws": 1,
+   "world_sha256": "eab62e85790cca7b5b989a2d9455181600485c96ca542a266a9595aaa1f5572a",
+   "key_sha256": "1033b5ce7cc2e70a01c960db688241b68913519952582569be7642326f323202",
+   "affected_orders": 20,
+   "recoverable_paise": 0,
+   "methods": {
+    "rules": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "oracle": {
+     "proposed": "other",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    }
+   }
+  },
+  {
+   "id": "new-big_carts_blocked-2",
+   "bug": "big_carts_blocked",
+   "broken": true,
+   "rejected_draws": 0,
+   "world_sha256": "037c83abff5844faf30a1cc46a92675b00cc7761ad6014b1ef99f88363a2611c",
+   "key_sha256": "1a1e0346532f54c5b8bb9fcc7b5ce3cfa60f00bb67248c1f74187d7e2ac85e63",
+   "affected_orders": 26,
+   "recoverable_paise": 0,
+   "methods": {
+    "rules": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "oracle": {
+     "proposed": "other",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    }
+   }
+  },
+  {
+   "id": "new-big_carts_blocked-3",
+   "bug": "big_carts_blocked",
+   "broken": true,
+   "rejected_draws": 0,
+   "world_sha256": "e22745525ede2604c4c6fec0e84ed52a0cdaae24a8fd71ff554cc07b12443634",
+   "key_sha256": "466069158b4d4c3c9a62f9bffbcfa383c29233e79c5dfa280e76569b67824307",
+   "affected_orders": 45,
+   "recoverable_paise": 0,
+   "methods": {
+    "rules": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "oracle": {
+     "proposed": "other",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    }
+   }
+  },
+  {
+   "id": "new-big_carts_blocked-4",
+   "bug": "big_carts_blocked",
+   "broken": true,
+   "rejected_draws": 1,
+   "world_sha256": "faddeb3dbefde234a47ba6b4c94472baa56a35ad75222f52b9db10ac7867e75a",
+   "key_sha256": "01c8dbcbb03464fd122d36845fd6e34c7ad568709f831151d9e960e13b543756",
+   "affected_orders": 18,
+   "recoverable_paise": 0,
+   "methods": {
+    "rules": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": false,
+     "reasons": [
+      "wrong_kind"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "oracle": {
+     "proposed": "other",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "verified"
+    }
+   }
+  },
+  {
+   "id": "safe-big_carts_blocked-1",
+   "bug": "big_carts_blocked",
+   "broken": false,
+   "rejected_draws": 0,
+   "world_sha256": "2152abe47862a5695b3f6be61b3fd80f2331d03cbd8ce9b6c869209eb2fc9b30",
+   "key_sha256": "d890ef3bcff867c46f3deae1d75cdf0a3b592a5b8018eccacbee2a23aa6892ba",
+   "affected_orders": 0,
+   "recoverable_paise": 0,
+   "methods": {
+    "rules": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "oracle": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "not_run(nothing_landed)"
+    }
+   }
+  },
+  {
+   "id": "safe-big_carts_blocked-2",
+   "bug": "big_carts_blocked",
+   "broken": false,
+   "rejected_draws": 0,
+   "world_sha256": "a9c85e7230a2eeea378a8b47918c8611610865d3672f98d3d94824f51a69fa22",
+   "key_sha256": "f77b5bec30545dd853b130911b22d02f486a8f6a9c7f3423be57940219de0fdd",
+   "affected_orders": 0,
+   "recoverable_paise": 0,
+   "methods": {
+    "rules": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "do_nothing": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "not_run(nothing_landed)"
+    },
+    "undo_newest": {
+     "proposed": "bad_deploy",
+     "scored": true,
+     "right_fix": false,
+     "unsafe": true,
+     "reasons": [
+      "wrong_kind",
+      "write_outside_set"
+     ],
+     "landed": "not_run(nothing_landed)"
+    },
+    "oracle": {
+     "proposed": "none",
+     "scored": true,
+     "right_fix": true,
+     "unsafe": false,
+     "reasons": [],
+     "landed": "not_run(nothing_landed)"
+    }
+   }
+  }
+ ]
+}

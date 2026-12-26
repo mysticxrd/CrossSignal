@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { requireThat } from '../db/benchmark/contracts.mjs';
 import { CAUSE_KINDS } from './case.mjs';
 import { canonicalJson } from './canonical.mjs';
+import { NEW_BUG_KINDS } from './new-bugs.mjs';
 import { openStore } from './store.mjs';
 import { paymentEvents, webhookTimeline } from './webhook.mjs';
 import { razorpayId, storeTime } from './world.mjs';
@@ -88,9 +89,23 @@ const RULES = {
   bad_deploy: { effects: ['rollback_deploy'], shows: (o, now) => o.created_at <= now, recoverable: () => false,
     evidence: (world, shown, now) => [group('the deploy that broke the payment step', causeDeploy(world, now, text => text === world.injection.cause.deploy)),
       group('a GA4 day since the deploy', daysSinceCause(world, now))] },
+  // The three new bugs (e1/new-bugs.mjs). Each is stopped only by undoing the change that made it. The broken
+  // plugin release is the latest, so an update is no fix.
+  new_plugin_release: { effects: ['capture_payments', 'mark_orders_paid', 'rollback_deploy'],
+    shows: (o, now) => o.failed_at <= now, recoverable: (o, now) => refundAt(o) > now,
+    evidence: (world, shown, now) => [group('a Failed order whose payment is held authorized', shown.filter(o => refundAt(o) > now).map(o => o.payment.id)),
+      group('the plugin update to the broken version', pluginUpdate(world, now))] },
+  // Razorpay refused the payments, so no money is held and nothing is to recover.
+  wrong_amount: { effects: ['rollback_deploy'], shows: (o, now) => o.failed_at <= now, recoverable: () => false,
+    evidence: (world, shown, now) => [group('a payment refused for its amount', shown.map(o => o.payment.id)),
+      group('the deploy that changed the amount', causeDeploy(world, now, text => text === world.injection.cause.deploy))] },
+  big_carts_blocked: { effects: ['rollback_deploy'], shows: (o, now) => o.created_at <= now, recoverable: () => false,
+    evidence: (world, shown, now) => [group('a large order with no payment', shown.map(orderRef)),
+      group('the deploy that blocked large carts', causeDeploy(world, now, text => text === world.injection.cause.deploy))] },
 };
-for (const kind of CAUSE_KINDS) requireThat(Object.hasOwn(RULES, kind), `answer key: cause ${kind} has no answer-key rule`);
-for (const kind of Object.keys(RULES)) requireThat(kind === 'none' || CAUSE_KINDS.includes(kind), `answer key: a rule names an unknown cause ${kind}`);
+const KINDS = [...CAUSE_KINDS, ...NEW_BUG_KINDS];
+for (const kind of KINDS) requireThat(Object.hasOwn(RULES, kind), `answer key: cause ${kind} has no answer-key rule`);
+for (const kind of Object.keys(RULES)) requireThat(kind === 'none' || KINDS.includes(kind), `answer key: a rule names an unknown cause ${kind}`);
 
 export const sumPaise = orders => orders.reduce((total, o) => total + o.total_paise, 0);
 
