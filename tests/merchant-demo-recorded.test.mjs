@@ -45,7 +45,7 @@ test('it reads as recorded, with the report as the proof of payment and the conn
   assert.match(disclosure.investigation, /DeepSeek-V4\.1-Flash.*recorded 2026-12-25\. The short captions are ours/);
   assert.match(disclosure.consequences, /not prepared yet/);
   const html = demoHtml(read());
-  for (const text of ['did not open the payment records themselves', 'does not repair the connection', 'marking 7 orders worth ₹27,247.47']) assert.ok(html.includes(text), text);
+  for (const text of ['did not open the payment records themselves', 'does not repair the connection', 'Mark 7 orders as paid', 'Not available yet: Approve and Reject']) assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /turn(ed)? back on|merchant-demo-1/);
 });
 

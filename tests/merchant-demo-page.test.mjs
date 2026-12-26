@@ -39,7 +39,7 @@ test('the disclosure comes first on the page and follows the kind of data', () =
 test('it opens on the alert, whose one button leads to the first check and gives nothing away', () => {
   const html = page(), alert = screen(html, 'alert');
   assert.deepEqual([...html.matchAll(/data-screen="([\w-]+)"( hidden)?/g)].map(m => [m[1], !!m[2]]), [['alert', false],
-    ...['check-1', 'check-2', 'check-3', 'check-4', 'findings'].map(name => [name, true])]);
+    ...['check-1', 'check-2', 'check-3', 'check-4', 'findings', 'decision'].map(name => [name, true])]);
   assert.deepEqual(goes(alert), ['check-1']);
   assert.doesNotMatch(alert + html.match(/<title>.*<\/title>/)[0], /six|unpaid|razorpay|webhook/i);
 });
@@ -68,8 +68,8 @@ test('the findings are grouped by how certain they are, and keep every check rea
 
 test('a finding moves group with the claim behind it, and an empty group is not shown', () => {
   const headings = edit => [...screen(page(edit), 'findings').matchAll(/<h2>(.*?)<\/h2>/g)].map(m => m[1]);
-  assert.deepEqual(headings(), ['Confirmed', 'Likely', 'Unknown', 'About the proposed fix', 'Every check behind this']);
-  assert.deepEqual(headings(raw => { for (const f of raw.findings) f.claim = null; }), ['Unknown', 'About the proposed fix', 'Every check behind this']);
+  assert.deepEqual(headings(), ['Confirmed', 'Likely', 'Unknown', 'Every check behind this']);
+  assert.deepEqual(headings(raw => { for (const f of raw.findings) f.claim = null; }), ['Unknown', 'Every check behind this']);
 });
 
 test('each part of the gap is shown as what it is, and the unexplained part whenever there is one', () => {
@@ -82,6 +82,50 @@ test('each part of the gap is shown as what it is, and the unexplained part when
   // With no fix proposed, all of it is unexplained.
   const monitor = screen(page(raw => { raw.proposal = null; raw.branches = { monitor: null }; }), 'findings');
   assert.match(words(monitor), /less than a week earlier\. This is how much of that is explained\. Unexplained ₹32,000 /);
+});
+
+const decision = edit => screen(page(edit), 'decision');
+const buttons = html => [...html.matchAll(/<button type="button" data-decide="(\w+)"( disabled)?.*?>(.*?)<\/button>/g)].map(m => [m[1], !!m[2], m[3]]);
+
+test('the decision card works out every figure from the incident and lists the orders', () => {
+  const { proposal } = JSON.parse(readFileSync(EXAMPLE, 'utf8')), card = decision(), text = words(card);
+  for (const part of ['Mark 6 orders as paid in your store.', 'Worth ₹12,000', 'Unexplained ₹20,000', 'Nobody is charged again.', 'does not show that the revenue drop is solved']) assert.ok(text.includes(part), part);
+  assert.deepEqual([...card.matchAll(/<li>Order (\d+): ₹([\d,.]+)<\/li>/g)].map(m => [Number(m[1]), Number(m[2].replace(/,/g, '')) * 100]), proposal.orders.map(o => [o.id, o.paise]));
+  assert.deepEqual(goes(card), ['findings']);
+  assert.deepEqual(goes(screen(page(), 'findings')), ['decision', 'check-1', 'alert']);
+  // Changed after reading, as only the display is under test: one order, and a drop it covers.
+  const incident = readIncident(JSON.parse(readFileSync(EXAMPLE, 'utf8')));
+  const one = words(screen(demoHtml({ ...incident, gap: { explained_paise: 3200000, untimed_paise: 0, unexplained_paise: 0 },
+    proposal: { ...incident.proposal, orders: incident.proposal.orders.slice(0, 1), recoverable_paise: 3200000 } }), 'decision'));
+  assert.match(one, /Mark 1 order as paid .*Worth ₹32,000 The total of the 1 order it/);
+  assert.doesNotMatch(one, /Unexplained|drop is solved|known to explain/);
+  // Orders paid before the drop are worth fixing, and the card does not count them as part of it.
+  const older = gap => words(screen(demoHtml({ ...incident, gap }), 'decision'));
+  assert.match(older({ explained_paise: 900000, untimed_paise: 200000, unexplained_paise: 2100000 }), /Cannot be placed ₹2,000 .*Unexplained ₹21,000 .*Only ₹9,000 of the ₹12,000 is known to explain the drop/);
+  assert.match(older({ explained_paise: 0, untimed_paise: 0, unexplained_paise: 3200000 }), /None of the ₹12,000 is known to explain the drop/);
+});
+
+test('the card shows both parts of a fix when there are two, and what one part leaves undone', () => {
+  const both = words(decision(raw => { raw.proposal.actions = ['repair_connection', 'mark_orders_paid']; })), one = words(decision());
+  assert.match(both, /Repair the connection .*Mark 6 orders as paid/);
+  assert.doesNotMatch(both, /does not repair|turn(ed)? back on/);
+  assert.match(one, /does not repair the connection/);
+  assert.doesNotMatch(one, /Repair the connection/);
+});
+
+test('a choice names the simulated store and is unavailable when nothing was prepared for it', () => {
+  const labels = ['Approve (simulated store)', 'Reject (simulated store)'];
+  const states = edit => { const card = decision(edit), all = buttons(card); assert.deepEqual(all.map(b => b[2]), labels); return [...all.map(b => b[1]), card.match(/Not available yet: (.*?)\./)?.[1]]; };
+  assert.deepEqual(states(), [false, false, undefined]);
+  assert.deepEqual(states(raw => { raw.branches.reject = null; }), [false, true, 'Reject']);
+  assert.deepEqual(states(raw => { raw.branches = { approve: null, reject: null }; }), [true, true, 'Approve and Reject']);
+});
+
+test('with no fix proposed there is nothing to approve', () => {
+  const none = edit => { edit.proposal = null; edit.branches = { monitor: null }; };
+  assert.deepEqual(buttons(decision(none)), []);
+  assert.match(words(decision(none)), /No change is proposed .*nothing to approve\. Unexplained ₹32,000/);
+  assert.match(screen(page(none), 'findings'), /See the decision/);
 });
 
 test('the public gate serves the page to a read and refuses anything else', async () => {
