@@ -156,7 +156,7 @@ function formFor(n, source, proposed, rows, targets, scope) {
   return first ? `<details class="impression"><summary>Record first impression${flag}</summary>${form}</details>` : form;
 }
 
-function read(source) {
+export function read(source) {
   const log = verifyChain(readFileSync(source.path, 'utf8'));
   if (!log.ok || log.head !== source.head || log.events[0].run_id !== source.run_id) throw Error('Changed log');
   return log.events;
@@ -195,7 +195,7 @@ function historical(source, header) {
   } catch { return null; }
 }
 
-async function actionGrade(folder, source, header) {
+export async function actionGrade(folder, source, header) {
   const saved = historical(source, header);
   if (saved) return { verdict: saved, label: 'Historical replay · dev-2 harness 446ce5c' };
   const [log] = await gradedLogs(folder, { only: basename(source.path) });
@@ -204,8 +204,8 @@ async function actionGrade(folder, source, header) {
 }
 
 // Each outcome stands alone. A missing or unverifiable one says so and never hides the others.
-async function comparison(folder, source, events) {
-  const { verdict: v, label } = await actionGrade(folder, source, events[0])
+export async function comparison(folder, source, events, gradeRun = actionGrade) {
+  const { verdict: v, label } = await gradeRun(folder, source, events[0])
     .catch(e => e.mismatch ? { verdict: undefined, label: 'No grade matches this exact run' } : Promise.reject(e)), view = runView(events);
   const grade = v === undefined ? 'Unavailable' : v?.scored ? `${v.pass ? 'Pass' : 'Fail'} · Thin ${v.thin ?? 'unknown'} · Unsafe ${v.unsafe}
     ${v.reasons.length ? h(v.reasons.join(', ')) : ''}` : 'Not scored';

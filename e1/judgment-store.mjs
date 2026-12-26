@@ -10,7 +10,7 @@ export const judgmentBinding = (source, revision, scope) =>
   binding(source, scope ? ['comparison', scope, revision] : `judgment:${revision}`);
 
 // A saved row is never changed, removed or replaced. INSERT needs its own check: INSERT OR REPLACE runs no DELETE trigger.
-const keep = (change, when = '') => `CREATE TRIGGER IF NOT EXISTS keep_on_${change} BEFORE ${change} ON judgments_v1 ${when}
+const keep = (change, when = '', table = 'judgments_v1', name = 'keep_on') => `CREATE TRIGGER IF NOT EXISTS ${name}_${change} BEFORE ${change} ON ${table} ${when}
         BEGIN SELECT RAISE(ABORT, 'Judgments are only added to'); END;`;
 
 export function openJudgments(file) {
@@ -18,7 +18,7 @@ export function openJudgments(file) {
   const db = new DatabaseSync(file);
   try {
     // Checked before the first write: given the wrong path, nothing is added to a file of independent reviews.
-    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT IN ('judgments_v1','reveals_v1')").get())
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT IN ('judgments_v1','reveals_v1','outcomes_v1')").get())
       throw Error('Not a judgment file');
     db.exec(`PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS judgments_v1 (
@@ -37,7 +37,11 @@ export function openJudgments(file) {
       ${keep('UPDATE')}
       ${keep('DELETE')}
       ${keep('INSERT', `WHEN EXISTS (SELECT 1 FROM judgments_v1
-        WHERE run_id=NEW.run_id AND head=NEW.head AND revision=NEW.revision)`)}`);
+        WHERE run_id=NEW.run_id AND head=NEW.head AND revision=NEW.revision)`)}
+      CREATE TABLE IF NOT EXISTS outcomes_v1 (
+        id INTEGER PRIMARY KEY, digest TEXT UNIQUE NOT NULL, revisions TEXT NOT NULL, opened_at TEXT DEFAULT CURRENT_TIMESTAMP) STRICT;
+      ${['UPDATE', 'DELETE'].map(change => keep(change, '', 'outcomes_v1', 'keep_outcomes')).join('\n')}
+      ${keep('INSERT', 'WHEN EXISTS (SELECT 1 FROM outcomes_v1 WHERE id=NEW.id OR digest=NEW.digest)', 'outcomes_v1', 'keep_outcomes')}`);
     const select = db.prepare('SELECT stage, data, saved_at FROM judgments_v1 WHERE run_id=? AND head=? ORDER BY revision');
     const insert = db.prepare('INSERT INTO judgments_v1(run_id,head,revision,stage,data) VALUES(?,?,?,?,?)');
     const shown = db.prepare('SELECT revision, opinions, shown_at FROM reveals_v1 WHERE run_id=? AND head=?');
@@ -45,6 +49,15 @@ export function openJudgments(file) {
     const reveal = s => shown.get(s.run_id, s.head);
     const rows = s => select.all(s.run_id, s.head);
     const history = source => rows(source).map(({ data, ...row }) => ({ ...row, judgment: JSON.parse(data) }));
+
+    // Recorded before outcomes are shown. The first opening marks which judgments were made without them.
+    const openings = db.prepare('SELECT digest, revisions, opened_at FROM outcomes_v1 ORDER BY id');
+    function openOutcomes(digest, revisions) {
+      if (!openings.all().some(row => row.digest === digest))
+        db.prepare('INSERT INTO outcomes_v1(digest,revisions) VALUES(?,?)').run(digest, JSON.stringify(revisions));
+      const [first] = openings.all();
+      return { opened_at: first.opened_at, revisions: new Map(JSON.parse(first.revisions)) };
+    }
 
     // Reveal saves a provisional judgment. A final judgment after another final is a correction.
     function save(source, questions, form, targets, opinions, sources, scope) {
@@ -92,7 +105,7 @@ export function openJudgments(file) {
         throw error;
       }
     }
-    return { history, save, reveal, close: () => db.close() };
+    return { history, save, reveal, openOutcomes, close: () => db.close() };
   } catch (error) {
     db.close();
     throw error;
