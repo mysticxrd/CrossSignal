@@ -5,7 +5,9 @@ import { GET } from '../app/runs/merchant/route.ts';
 import { readIncident } from '../merchant-demo/incident.mjs';
 import { demoHtml } from '../merchant-demo/page.mjs';
 import { EXAMPLE } from '../scripts/merchant-demo-example.mjs';
+import { drifted } from '../scripts/merchant-demo-explorer.mjs';
 import { RECORDED } from '../scripts/merchant-demo-recorded.mjs';
+import { reachedFrom } from './helpers/import-walk.mjs';
 import { publicReplayGate } from '../worker/public-replay.mjs';
 
 const page = (edit = () => {}) => { const raw = JSON.parse(readFileSync(EXAMPLE, 'utf8')); edit(raw); return demoHtml(readIncident(raw)); };
@@ -82,6 +84,43 @@ test('each part of the gap is shown as what it is, and the unexplained part when
   // With no fix proposed, all of it is unexplained.
   const monitor = screen(page(raw => { raw.proposal = null; raw.branches = { monitor: null }; }), 'findings');
   assert.match(words(monitor), /less than a week earlier\. This is how much of that is explained\. Unexplained ₹32,000 /);
+});
+
+const opens = html => [...html.matchAll(/<button type="button" data-open="(.*?)".*?>(.*?)<\/button>/g)].map(m => m.slice(1));
+
+test('every finding with evidence opens its own claim, and one without says there is none', () => {
+  for (const path of [EXAMPLE, RECORDED]) {
+    const raw = JSON.parse(readFileSync(path, 'utf8')), html = demoHtml(readIncident(raw)), listed = screen(html, 'findings').split('Every check behind this')[0];
+    const items = listed.match(/<li>.*?<\/li>/g);
+    assert.equal(items.length, raw.findings.length);
+    for (const { text, claim } of raw.findings) {
+      const item = items.find(i => i.startsWith(`<li>${text}<br>`));
+      assert.deepEqual(opens(item), claim ? [[claim, 'See the evidence']] : [], text);
+      assert.equal(item.includes('No evidence to open.'), !claim, text);
+    }
+    // Everything a button names has a view prepared in the page, so none falls back to "not part of this investigation".
+    const prepared = new Set([...html.matchAll(/<template data-investigation="incident" data-claim="(.*?)"/g)].map(m => m[1]));
+    assert.deepEqual(opens(html).filter(([id]) => !prepared.has(id)), []);
+  }
+});
+
+test('each step opens the claims it rests on, named by what they are', () => {
+  const recorded = demoHtml(readIncident(JSON.parse(readFileSync(RECORDED, 'utf8')))), names = [1, 2, 3, 4, 5].map(n => opens(screen(recorded, `check-${n}`)));
+  assert.deepEqual(names.slice(0, 4), [[['c4', '7 orders'], ['c3', '₹27,247.47']], [['c7', '₹3,60,078.72'], ['c8', '₹4,48,072.53 a week earlier'], ['c1', '₹3,32,831.25']],
+    [['c5', '13 undelivered messages'], ['c6', '0 undelivered messages a week earlier']], [['record:ga4:2026-11-17', 'Visits on 17 November'], ['record:ga4:2026-11-18', 'Visits on 18 November']]]);
+  assert.deepEqual(names[4][0], ['record:order:10836', 'Order 10836']);
+  assert.deepEqual(opens(screen(recorded, 'findings')).slice(-16), names.flat());
+  assert.deepEqual(opens(screen(page(raw => { raw.steps[0].claims = ['c5', 'record:pay_Example0000001']; }), 'check-1')), [['c5', '₹80,000, fell 20%'], ['record:pay_Example0000001', 'pay_Example0000001']]);
+  // A claim with nothing to name it by still has a button.
+  assert.deepEqual(opens(screen(page(raw => { raw.steps[0].claims = ['c2', 'cause']; }), 'check-1')), [['c2', '6 orders'], ['cause', 'See the evidence']]);
+});
+
+test('the open panel still says that the store is simulated', () => {
+  assert.match(page().match(/<dialog class="evidence-panel".*?<\/dialog>/s)[0], /<p class="evidence-note">Simulated store<\/p>/);
+});
+
+test('the evidence panel’s code in the page is the evidence explorer’s own', () => {
+  assert.equal(drifted(), false, 'run node scripts/merchant-demo-explorer.mjs');
 });
 
 const decision = edit => screen(page(edit), 'decision');
@@ -193,6 +232,14 @@ test('with no fix proposed there is nothing to approve', () => {
   assert.deepEqual(buttons(decision(none)), []);
   assert.match(words(decision(none)), /No change is proposed .*nothing to approve\. Unexplained ₹32,000/);
   assert.match(screen(page(none), 'findings'), /See the decision/);
+});
+
+// The deployed Worker has no disk, so a file read as a module loads would break the page there and nowhere else.
+test('nothing the page loads reads a file as it loads', () => {
+  const reached = reachedFrom('app/runs/merchant/route.ts');
+  assert.ok(reached.includes('e1/merchant-evidence-html.mjs'), 'the walk follows imports');
+  // The one that can read a file does so only when loadDaily is called, and the page never calls it.
+  assert.deepEqual(reached.filter(file => /node:fs/.test(readFileSync(file, 'utf8'))), ['db/benchmark/ga4-daily.mjs']);
 });
 
 test('the public gate serves the page to a read and refuses anything else', async () => {

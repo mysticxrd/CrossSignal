@@ -51,6 +51,56 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   const amounts = await page.locator('[data-screen=findings] .figures b').evaluateAll(all => all.map(b => [b.textContent, getComputedStyle(b).fontSize, b.getBoundingClientRect().bottom <= innerHeight]));
   assert.deepEqual(amounts, [['₹27,247.47', '26px', true], ['₹87,993.81', '26px', true]], `${size}: both parts of the gap, as large as each other and seen without scrolling`);
   await shot('findings');
+  // Evidence opens over the reader's place and gives it back: the scroll, the open sections, the focus and the history.
+  await go('decision');
+  await page.locator('summary').click();
+  await go('findings');
+  const panel = page.locator('.evidence-panel'), open = id => page.locator(`[data-screen]:not([hidden]) [data-open="${id}"]`).last();
+  const place = () => page.evaluate(() => ({ y: Math.round(scrollY), sections: [...document.querySelectorAll('main details')].map(d => d.open), focus: document.activeElement.dataset.open,
+    step: [history.length, history.state], hidden: document.querySelector('[data-when=""]').hidden, sideways: document.documentElement.scrollWidth > innerWidth }));
+  for (const [id, words] of [['cause', 'delayed webhook deliveries'], ['record:order:10843', 'Order order:10843'], ['c4', 'came to 7']]) {
+    await open(id).scrollIntoViewIfNeeded();
+    await open(id).focus();
+    const before = await place();
+    assert.deepEqual([before.sections, before.focus, before.sideways], [[true], id, false], `${size}: ${id}`);
+    await page.keyboard.press('Enter');
+    assert.ok((await panel.innerText()).includes(words), `${size}: ${id} opens its own claim`);
+    assert.equal(await page.evaluate(() => document.querySelector('.evidence-panel').matches(':modal')), size !== 'laptop', size);
+    if (id !== 'c4') await shot(`evidence-${id.split(':')[0]}`);
+    await (id === 'c4' ? page.keyboard.press('Escape') : panel.getByRole('button', { name: 'Close' }).click());
+    assert.equal(await panel.isVisible(), false, size);
+    assert.deepEqual(await place(), before, `${size}: closing ${id} gives the place back`);
+  }
+  // A double-click opens the one claim it began on, whatever the panel brings under the pointer: here, its Close, on purpose.
+  const under = await page.addStyleTag({ content: '.evidence-panel [data-evidence=close]{position:fixed;inset:0;width:100%}' });
+  await open('record:order:10843').scrollIntoViewIfNeeded();
+  const target = await open('record:order:10843').boundingBox();
+  await page.mouse.dblclick(target.x + target.width / 2, target.y + target.height / 2);
+  assert.equal(await panel.locator('h2').filter({ visible: true }).innerText(), 'order:10843', `${size}: a double-click`);
+  await under.evaluate(style => style.remove());
+  await panel.getByRole('button', { name: 'Close' }).click();
+  assert.equal((await place()).focus, 'record:order:10843', `${size}: a double-click returns to its own button`);
+  // Following a record inside the panel is not a step in the page. Where the panel covers the page, the browser's Back
+  // closes it. Beside the page, Back leaves the screen, and the panel closes with it.
+  await open('cause').focus();
+  const reading = await place();
+  await page.keyboard.press('Enter');
+  const steps = await page.evaluate(() => history.length);
+  await panel.locator('[data-claim="record:order:10836"]').first().click();
+  assert.equal(await page.evaluate(() => history.length), steps, size);
+  await page.goBack();
+  if (size !== 'laptop') {
+    assert.equal(await panel.isVisible(), false, size);
+    assert.deepEqual(await place(), reading, `${size}: browser Back closes the evidence`);
+    await page.goBack();
+  }
+  await seen({ ...alert, screens: ['decision'], focus: 'The proposed fix' }, 'browser Back with evidence open');
+  assert.equal(await panel.isVisible(), false, size);
+  await page.locator('summary').click();
+  await go('findings');
+  await page.evaluate(() => { history.go(-3); });
+  await page.waitForFunction(() => history.state === 'check-1');
+  await go('findings');
   // The decision card: both choices are prepared.
   await go('decision', true);
   await seen({ ...alert, screens: ['decision'], focus: 'The proposed fix' }, 'the decision card');
