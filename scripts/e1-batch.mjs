@@ -7,7 +7,7 @@
 // the shared one (decision `own-ledger`).
 //
 // Ticket 33b: a model batch, paid, on the owner's word only.
-//   npm run e1:batch -- --live --batch <name> --prompt v3|v4 --max-usd <usd> [--repeats 3] [--cases ...] [--estimate]
+//   npm run e1:batch -- --live --batch <name> --prompt v3|v4|blind --max-usd <usd> [--repeats 3] [--cases ...] [--estimate]
 // DeepSeek V4.1 Flash on Nebius through the E1 provider, the agent's prompt (e1/prompt.mjs), and the shared ledger at
 // order-recovery/spend.json's ceiling, so its spend counts against the one lifetime limit every worktree shares. The
 // key comes from NEBIUS_API_KEY in the environment, else from .env at the checkout root, and is never printed. One
@@ -18,8 +18,8 @@
 // reads the ledger read-only, and it says so instead when the start it describes would be refused.
 // After a live batch, each void or crashed run is printed with the provider's errors as the run log holds them,
 // key already hidden (e1/provider.mjs).
-// Ticket 45C2: --prompt names the agent prompt, v4 (claims, with toolset version 4) or v3 (frozen with its toolset),
-// and has no default, so no batch changes which one it measures without saying so.
+// Ticket 45C2: --prompt names the agent prompt, v4 (claims, with toolset version 4), v3 (frozen with its toolset)
+// or blind (version 4 with every cause name hidden, e1/toolset-blind.mjs), and has no default, so no batch changes which one it measures without saying so.
 //
 // Ticket 33c: the closing check. Each planned run prints its status and what it spent in the ledger, settled and still
 // held. Every log is replayed from its recorded answers with nothing sent (e1:replay --check does one), and every

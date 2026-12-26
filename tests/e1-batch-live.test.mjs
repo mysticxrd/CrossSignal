@@ -253,8 +253,8 @@ test('--live refuses a code policy, and --max-usd without --live', async t => {
   await assert.rejects(batchCommand(['--batch', 'L7', '--max-usd', '6'], options), /go with --live/);
   await assert.rejects(batchCommand(live('L7', 'dev-01', '0'), options), /needs --max-usd/);
   // Ticket 45C2: which prompt a batch measures is never a default.
-  await assert.rejects(batchCommand(live('L7', 'dev-01', '6').filter(a => !['--prompt', 'v3'].includes(a)), options), /needs --prompt v4 or v3, not undefined/);
-  await assert.rejects(batchCommand(live('L7', 'dev-01', '6').map(a => (a === 'v3' ? 'v2' : a)), options), /needs --prompt v4 or v3, not v2/);
+  await assert.rejects(batchCommand(live('L7', 'dev-01', '6').filter(a => !['--prompt', 'v3'].includes(a)), options), /needs --prompt v4 or v3 or blind, not undefined/);
+  await assert.rejects(batchCommand(live('L7', 'dev-01', '6').map(a => (a === 'v3' ? 'v2' : a)), options), /needs --prompt v4 or v3 or blind, not v2/);
   await assert.rejects(batchCommand(['--batch', 'L7', '--prompt', 'v4'], options), /go with --live/);
   assert.equal(existsSync(at.dir), false);
 });
@@ -357,4 +357,15 @@ test('a prompt version 3 batch pins version 3, runs version 3\'s toolset, and re
   assert.deepEqual((await batchCommand(live('L9', 'dev-01', '6'), { ...options, log: () => {} })).map(r => r.ran), [false]);
   assert.equal((await batchCommand(live('L9', 'dev-01', '6', '--estimate'), { ...options, env: {}, log: () => {} })).refused, undefined);
   assert.equal((await checkLog(join(folder, `${run.run_id}.jsonl`))).status, 'reproduced');
+});
+
+test('a blind batch pins its own prompt and harness, records its claims and replays', { timeout: 120_000 }, async t => {
+  const at = place(t), chat = codeProvider(card, withClaims(methods(keys.get('dev-01')).checklist)).fetchImpl;
+  const { options } = stubs(at, { chat });
+  const [run] = await batchCommand(live('L9', 'dev-01', '6').map(a => (a === 'v3' ? 'blind' : a)), options);
+  const folder = join(at.dir, 'L9'), pin = JSON.parse(readFileSync(join(folder, 'batch.json'), 'utf8'));
+  assert.deepEqual([pin.prompt_version, pin.harness_version], [sha256(PROMPTS.blind), harnessVersion({ system: PROMPTS.blind })]);
+  const file = join(folder, `${run.run_id}.jsonl`), events = verifyChain(readFileSync(file, 'utf8')).events;
+  assert.deepEqual(events.find(e => e.type === 'proposal').arguments.claims.map(c => c.id), ['c1', 'c2']);
+  assert.equal((await checkLog(file)).status, 'reproduced');
 });
