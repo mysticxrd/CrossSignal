@@ -10,7 +10,8 @@
    "log_sha256": "2d419ac8c85945d7d35d49b867f68ab9dc6518158be808adba470bfb993af60e"
   },
   "consequences": {
-   "kind": "fictional"
+   "kind": "simulated",
+   "world_version": "e1-world-14"
   }
  },
  "alert": {
@@ -1416,7 +1417,58 @@
   ]
  },
  "branches": {
-  "approve": null,
-  "reject": null
+  "approve": {
+   "follows": "2d419ac8c85945d7d35d49b867f68ab9dc6518158be808adba470bfb993af60e",
+   "applied": [
+    10836,
+    10839,
+    10841,
+    10843,
+    10846,
+    10847,
+    10849
+   ],
+   "connection_repaired": false,
+   "windows": [
+    {
+     "from": 1794994200,
+     "to": 1795080600,
+     "revenue_paise": 22344716,
+     "sale_week": false,
+     "weeks": [
+      {
+       "from": 1794389400,
+       "revenue_paise": 26585188
+      },
+      {
+       "from": 1793784600,
+       "revenue_paise": 19299554
+      }
+     ]
+    },
+    {
+     "from": 1795080600,
+     "to": 1795167000,
+     "revenue_paise": 33625704,
+     "sale_week": false,
+     "weeks": [
+      {
+       "from": 1794475800,
+       "revenue_paise": 43959071
+      },
+      {
+       "from": 1793871000,
+       "revenue_paise": 16117767
+      }
+     ]
+    }
+   ]
+  },
+  "reject": {
+   "follows": "2d419ac8c85945d7d35d49b867f68ab9dc6518158be808adba470bfb993af60e",
+   "applied": [],
+   "connection_repaired": false,
+   "windows": []
+  }
  }
 }

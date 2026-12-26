@@ -12,8 +12,8 @@ import { EXAMPLE } from '../scripts/merchant-demo-example.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const html = await GET().text(), shots = process.argv[2];
-// The public incident has no prepared branches, so what follows a decision is tried on the handwritten example, and on a
-// version of it whose fix changed only four of the six orders.
+// How deciding behaves in every order of clicks is tried on the handwritten example, and on a version of it whose fix changed
+// only four of the six orders. The public incident's own results are looked at once each.
 const example = (edit = () => {}) => { const raw = JSON.parse(readFileSync(EXAMPLE, 'utf8')); edit(raw); return demoHtml(readIncident(raw)); };
 const whole = example(), partly = example(raw => { raw.branches.approve.applied.length = 4; });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -101,14 +101,14 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await page.evaluate(() => { history.go(-3); });
   await page.waitForFunction(() => history.state === 'check-1');
   await go('findings');
-  // The decision card: nothing is prepared for this incident yet, so neither choice can be pressed.
+  // The decision card: both choices are prepared.
   await go('decision', true);
   await seen({ ...alert, screens: ['decision'], focus: 'The proposed fix' }, 'the decision card');
   await shot('decision');
   await page.locator('summary').press('Enter');
   assert.equal(await page.locator('[data-screen=decision] details li').filter({ visible: true }).count(), 7, `${size}: the orders are listed`);
   assert.equal((await look()).sideways, false);
-  assert.deepEqual(await page.locator('[data-decide]').evaluateAll(all => all.map(b => [b.textContent, b.disabled])), [['Approve (simulated store)', true], ['Reject (simulated store)', true]], size);
+  assert.deepEqual(await page.locator('[data-decide]').evaluateAll(all => all.map(b => [b.textContent, b.disabled])), [['Approve (simulated store)', false], ['Reject (simulated store)', false]], size);
   if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-decision-full.png`), fullPage: true });
   await go('findings');
   await seen(findings, 'back from the decision card');
@@ -130,6 +130,19 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await page.evaluate(() => { history.replaceState('check-9', ''); history.pushState('findings', ''); });
   await page.goBack();
   await seen({ ...alert, focus: 'Your store’s revenue is down 25.72%' }, 'a screen that is gone');
+  // What follows each decision on the recorded incident, as the simulator found it.
+  const result = async (screen, focus) => {
+    await seen({ ...alert, screens: [screen], focus }, screen);
+    if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-recorded-${screen}.png`), fullPage: true });
+  };
+  const decide = async name => { for (const to of ['check-1', 'findings', 'decision']) await go(to); await page.locator(`[data-decide=${name}]`).press('Enter'); };
+  await decide('approve');
+  await result('approve', '7 orders are now marked as paid');
+  await go('later', true);
+  await result('later', '48 hours later');
+  await go('alert');
+  await decide('reject');
+  await result('reject', 'Nothing was changed');
   assert.deepEqual(errors, []);
   await page.close();
   console.log(`${size}: ok`);

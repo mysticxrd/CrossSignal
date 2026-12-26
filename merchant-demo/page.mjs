@@ -212,9 +212,14 @@ ${gapParts(gap)}
 </dl>`}
 <div>${go('findings', 'Back to the findings')}</div></section>`;
 
+// What became of a repair that was part of the fix, as the branch found it.
+const repair = ({ actions }, { connection_repaired }) => actions.includes('repair_connection')
+  ? `<p>The connection that Razorpay’s messages use was ${connection_repaired ? '' : 'not '}repaired.</p>` : '';
+
 // What the fix changed, order by order, from the orders the branch says really changed. It never says the revenue came back:
-// that is the follow-up's question (laterScreen). A branch cannot yet say whether the connection was repaired (ticket 11).
-const approvedScreen = ({ orders, actions }, { applied, changed, recovered_paise }) => {
+// that is the follow-up's question (laterScreen).
+const approvedScreen = (proposal, branch) => {
+  const { orders } = proposal, { applied, changed, recovered_paise } = branch;
   const paid = orders.filter(o => applied.includes(o.id)), unpaid = orders.filter(o => !applied.includes(o.id));
   const total = orders.reduce((sum, o) => sum + o.paise, 0);
   return `<h1 tabindex="-1">${{ all: `${count(paid.length)} ${paid.length === 1 ? 'is' : 'are'} now marked as paid`, some: `Only ${paid.length} of ${count(orders.length)} ${paid.length === 1 ? 'was' : 'were'} marked as paid`, none: 'The fix did not change any order' }[changed]}</h1>
@@ -223,11 +228,11 @@ const approvedScreen = ({ orders, actions }, { applied, changed, recovered_paise
 ${figure('Recovered', inr(recovered_paise), paid.length ? 'Customers had already paid this. Your store now counts it.' : 'No order was marked as paid.')}
 ${unpaid.length ? figure('Not recovered', inr(total - recovered_paise), `${count(unpaid.length)} did not change and ${unpaid.length === 1 ? 'is' : 'are'} still unpaid in your store.`) : ''}
 </dl>
+${repair(proposal, branch)}
 ${unpaid.length ? `<h2>Not changed</h2>\n${orderList(unpaid)}` : ''}
 ${paid.length ? `<h2>Marked as paid</h2>\n${orderList(paid)}` : ''}
 <h2>What this does not tell you</h2>
-<ul><li>Whether your store’s revenue is back to normal. Correcting these orders is a separate matter.</li>
-${actions.includes('repair_connection') ? '<li>Whether the connection was repaired. This demonstration has no result for that part of the fix.</li>' : ''}</ul>`;
+<ul><li>Whether your store’s revenue is back to normal. Correcting these orders is a separate matter.</li></ul>`;
 };
 const rejectedScreen = ({ orders, recoverable_paise }) => `<h1 tabindex="-1">Nothing was changed</h1>
 <p>You rejected the fix, so this incident is closed.</p>
@@ -239,9 +244,14 @@ ${figure('Not recovered', inr(recoverable_paise), `${count(orders.length)} ${ord
 // The follow-up asks two questions and answers each on its own: what the fix changed, and whether revenue recovered. The
 // second answer is the watch's verdict (e1/watch.mjs), put in words with the reason for it.
 const APPLIED = {
-  all: (paid, orders) => `Yes. ${orders === 1 ? 'The order was' : `All ${orders} orders were`} marked as paid.`,
-  some: (paid, orders) => `Only in part. ${paid} of ${orders} orders ${paid === 1 ? 'was' : 'were'} marked as paid.`,
-  none: () => 'No. No order was marked as paid.',
+  all: (paid, orders) => `${orders === 1 ? 'The order was' : `All ${orders} orders were`} marked as paid.`,
+  some: (paid, orders) => `${paid} of ${orders} orders ${paid === 1 ? 'was' : 'were'} marked as paid.`,
+  none: () => 'No order was marked as paid.',
+};
+// The fix is every part of it: the orders, and the repair when one was approved.
+const fixed = ({ actions }, { changed, connection_repaired }) => {
+  const parts = [changed, ...actions.includes('repair_connection') ? [connection_repaired ? 'all' : 'none'] : []];
+  return parts.every(p => p === 'all') ? 'Yes.' : parts.every(p => p === 'none') ? 'No.' : 'Only in part.';
 };
 const RECOVERED = {
   resolved: ['Yes. Revenue is back to about its usual level.', `Neither day was more than ${WATCH.resolved_below_pct}% below usual. This does not show that the fix was the reason.`],
@@ -252,14 +262,15 @@ const RECOVERED = {
 };
 const beside = ({ usual_paise, below_pct, weeks }) => usual_paise === null ? 'There is no ordinary earlier week to compare with.'
   : `${below_pct ? `${Math.abs(below_pct)}% ${below_pct > 0 ? 'below' : 'above'}` : below_pct === 0 ? 'The same as' : 'Against'} the usual ${h(inr(usual_paise))}, which is ${weeks.length === 1 ? 'one earlier week' : `the average of ${weeks.length} earlier weeks`}.`;
-const laterScreen = ({ orders, actions }, { applied, changed, recovered_paise, windows, revenue }) => {
+const laterScreen = (proposal, branch) => {
+  const { orders, leaves_connection } = proposal, { applied, changed, recovered_paise, windows, revenue } = branch;
   const unpaid = orders.filter(o => !applied.includes(o.id)), [answer, why] = RECOVERED[revenue.reason ?? revenue.fixed];
   return `<h1 tabindex="-1">48 hours later</h1>
 <p>The simulated clock now reads <span class="time">${h(ist(windows.at(-1).to))}</span>.</p>
 <h2>Was the fix applied?</h2>
-<p class="answer">${APPLIED[changed](applied.length, orders.length)}</p>
+<p class="answer">${fixed(proposal, branch)} ${APPLIED[changed](applied.length, orders.length)}</p>
 ${unpaid.length && applied.length ? `<p>Still unpaid in your store:</p>\n${orderList(unpaid)}` : ''}
-${actions.includes('repair_connection') ? '<p>This demonstration has no result for whether the connection was repaired.</p>' : ''}
+${leaves_connection ? '<p>The connection that Razorpay’s messages use was not part of this fix. It is still not repaired, so new orders can still get stuck.</p>' : repair(proposal, branch)}
 <h2>Did your store’s revenue recover?</h2>
 <p class="answer">${answer}</p>
 <p>${why}</p>

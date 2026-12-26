@@ -1,5 +1,5 @@
 // Writes the merchant demo's recorded incident, merchant-demo/incidents/paid-but-pending-recorded.json, from the log of
-// the run that ticket 10's rule chose. Code works out the alert, evidence and proposal from the log and its store. Only
+// the run that ticket 10's rule chose. What follows each decision comes from the simulator (ticket 11). Code works out the alert, evidence and proposal from the log and its store. Only
 // the words below are ours. The committed log is a masked copy (e1/export.mjs): its customers are made up, but a made-up
 // phone number can be somebody's. The project replays and reads evidence only from an original, so `--log` does both
 // there. Without it, the evidence is the committed one, and must agree with the results in the masked log.
@@ -10,6 +10,7 @@ import { knownValues, leaks, maskLog } from '../e1/export.mjs';
 import { loadPriceCard } from '../e1/price-card.mjs';
 import { PROMPTS } from '../e1/prompt.mjs';
 import { sha256, verifyChain } from '../e1/run-log.mjs';
+import { runBranch } from '../merchant-demo/branches.mjs';
 import { readIncident } from '../merchant-demo/incident.mjs';
 import { checkRun, demoStore, draftIncident } from '../merchant-demo/recording.mjs';
 import { LIVE_CARD } from './e1-batch.mjs';
@@ -43,14 +44,18 @@ const FINDINGS = [
 
 const committed = () => JSON.parse(readFileSync(RECORDED, 'utf8'));
 
-export function recorded(path = LOG) {
-  const draft = draftIncident(path, { store: demoStore(), card: loadPriceCard(LIVE_CARD) }), { masked } = JSON.parse(readFileSync(path, 'utf8').split('\n')[0]);
+export async function recorded(path = LOG) {
+  const store = demoStore(), draft = draftIncident(path, { store, card: loadPriceCard(LIVE_CARD) }), { events } = verifyChain(readFileSync(path, 'utf8')), [{ masked }] = events;
   // The incident names the original, as the masked copy's header does.
   if (masked) { draft.source.investigation.log_sha256 = masked.original_sha256; draft.evidence = committed().evidence; }
+  const at = { proposal: events.find(e => e.type === 'proposal').arguments, starts_at: events.find(e => e.type === 'decision').approval.world_state_hash,
+    follows: draft.source.investigation.log_sha256 };
+  draft.source.consequences = { kind: 'simulated', world_version: store.key.world_version };
+  for (const [name, approved] of [['approve', true], ['reject', false]]) draft.branches[name] = await runBranch({ ...at, store: demoStore(), approved });
   return { ...draft, title: 'Seven orders were paid, but the store still says unpaid',
     steps: STEPS.map(({ id, checked, why, learned, claims }) => ({ id, checked, why, learned, claims })), findings: FINDINGS };
 }
-export const recordedText = path => `${JSON.stringify(recorded(path), null, 1)}\n`;
+export const recordedText = async path => `${JSON.stringify(await recorded(path), null, 1)}\n`;
 
 // The calls in a log that returned a result, in order: [{ seq, tool, result }].
 export function returned(path = LOG) {
@@ -85,16 +90,16 @@ async function keep(path) {
   const bytes = readFileSync(path), { events, head } = verifyChain(bytes.toString('utf8')), { text } = maskLog(events, { head, sha256: sha256(bytes) });
   const found = leaks(text, { known: knownValues(events) });
   if (found.length) throw new Error(`${found.length} private values survive the mask`);
-  const incident = recordedText(path);
+  const incident = await recordedText(path);
   writeFileSync(LOG, text);
   writeFileSync(RECORDED, incident);
-  if (recordedText() !== incident) throw new Error('the masked copy gives another incident');
+  if (await recordedText() !== incident) throw new Error('the masked copy gives another incident');
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [option, path] = process.argv.slice(2);
   if (option === '--log') await keep(path);
-  const text = recordedText(), odd = unsupported(JSON.parse(text).evidence);
+  const text = await recordedText(), odd = unsupported(JSON.parse(text).evidence);
   readIncident(JSON.parse(text));
   if (odd.length) throw new Error(`The log does not support: ${odd.join(', ')}`);
   if (option !== '--check') writeFileSync(RECORDED, text);
