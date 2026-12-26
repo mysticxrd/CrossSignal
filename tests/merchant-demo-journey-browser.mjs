@@ -1,0 +1,99 @@
+// Ticket 12: the public incident from alert to follow-up, through each decision, with the keyboard alone, and an
+// accessibility check of every screen on the way. Run with
+//   node --import tsx tests/merchant-demo-journey-browser.mjs [address of a running build]
+// where Playwright and Chrome are available. With no address it checks the page as this checkout makes it.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { GET } from '../app/runs/merchant/route.ts';
+
+const require = createRequire(import.meta.url), { chromium } = require('playwright');
+const AXE = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'), html = await GET().text();
+const served = process.argv[2], address = served ?? 'http://fictional.test/runs/merchant';
+const APPROVE = 'Approve (simulated store)', REJECT = 'Reject (simulated store)', ACCOUNT = 'What is AI, code and simulation here?';
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+
+async function journey(size, width, height, colorScheme) {
+  const page = await browser.newPage({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' }), asked = [], errors = [], seen = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', r => asked.push(`${r.method()} ${r.url()}`));
+  if (!served) await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: html }));
+  await page.goto(address);
+  if (served) assert.equal(await (await page.request.get(address)).text(), html, 'the build serves this checkout’s page');
+
+  // Tab until the control has the focus, as a reader would, and see that the page shows where the focus is.
+  const reach = async name => {
+    for (let i = 0; i < 80; i++) {
+      await page.keyboard.press('Tab');
+      const at = await page.evaluate(() => { const e = document.activeElement, r = e.getBoundingClientRect(), { outlineStyle, outlineWidth } = getComputedStyle(e);
+        return { name: e.textContent.trim(), marked: outlineStyle !== 'none' && parseFloat(outlineWidth) >= 2, inView: r.bottom > 0 && r.top < innerHeight }; });
+      if (at.name !== name) continue;
+      assert.deepEqual(at, { name, marked: true, inView: true }, size);
+      return;
+    }
+    assert.fail(`${size}: Tab never reaches “${name}”`);
+  };
+  const press = async name => { await reach(name); await page.keyboard.press('Enter'); };
+  // Every rule axe has, on what is showing now.
+  const accessible = async where => {
+    const found = await page.evaluate(async source => {
+      if (!window.axe) (0, eval)(source);
+      return (await window.axe.run(document)).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(', ')}`);
+    }, AXE);
+    assert.deepEqual(found, [], `${size}: ${where}`);
+  };
+  const on = async (screen, heading) => {
+    const now = await page.evaluate(() => ({ screen: [...document.querySelectorAll('[data-screen]')].filter(s => s.offsetHeight).map(s => s.dataset.screen).join(),
+      heading: document.querySelector('[data-screen]:not([hidden]) h1').textContent, sideways: document.documentElement.scrollWidth > innerWidth }));
+    assert.equal(now.screen, screen, size);
+    assert.ok(now.heading.includes(heading), `${size}: ${now.heading}`);
+    assert.equal(now.sideways, false, `${size}: ${screen}`);
+    seen.push(screen);
+    await accessible(screen);
+  };
+  const text = () => page.locator('[data-screen]:not([hidden])').innerText();
+
+  // Every check, a finding's evidence, the list of orders, then approval and 48 hours.
+  await on('alert', 'down 25.72%');
+  await press('See what was checked');
+  for (let n = 1; n < 5; n++) { await on(`check-${n}`, `check ${n} of 5`); await press('Next check'); }
+  await on('check-5', 'check 5 of 5');
+  await press('See the findings');
+  await on('findings', 'What was found');
+  await press('See the evidence');
+  assert.equal(await page.locator('.evidence-panel').isVisible(), true, size);
+  await accessible('evidence');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'See the evidence', `${size}: closing gives the focus back`);
+  await press('See the proposed fix');
+  await on('decision', 'The proposed fix');
+  await press('List the 7 orders');
+  await accessible('the orders');
+  await press(APPROVE);
+  await on('approve', '7 orders are now marked as paid');
+  await press('Move the clock 48 hours forward');
+  await on('later', '48 hours later');
+  assert.match(await text(), /59 orders worth ₹6,46,276\.87 got stuck[\s\S]*Revenue is back/, size);
+  await press(ACCOUNT);
+  assert.equal(await page.getByText('An AI chose what to look up').isVisible(), true, size);
+  await accessible('the account');
+
+  // Again from the start, skipping the checks, to rejection.
+  await press('Start again');
+  await on('alert', 'down 25.72%');
+  await press('See what was checked');
+  await press('Skip to findings');
+  await press('See the proposed fix');
+  await press(REJECT);
+  await on('reject', 'Nothing was changed');
+  assert.match(await text(), /this incident is closed/, size);
+
+  // Every screen the page has was reached, and the visit read one page and sent nothing.
+  assert.deepEqual([...new Set(seen)].sort(), (await page.locator('[data-screen]').evaluateAll(all => all.map(s => s.dataset.screen))).sort(), size);
+  assert.deepEqual(asked.filter(a => !a.endsWith('/favicon.ico')), [`GET ${address}`], size);
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log(`${size}: ok`);
+}
+await Promise.all([['laptop', 1280, 640, 'light'], ['laptop, dark', 1280, 640, 'dark'], ['phone', 390, 664, 'light'], ['small phone, dark', 320, 568, 'dark']].map(size => journey(...size)));
+await browser.close();

@@ -90,8 +90,8 @@ export function example() {
       proposal: { actions: ['mark_orders_paid'], orders: ORDERS.map(o => ({ id: o.id, paise: o.inr * 100 })) },
       branches: {
         // The six orders count on the day they are marked paid. Sales then stay below normal: the fix worked, the drop did not go away.
-        approve: { follows: null, applied: ORDERS.map(o => o.id), connection_repaired: false, windows: [followUp(NOW, 9400000), followUp(NOW + DAY, 8200000)] },
-        reject: { follows: null, applied: [], connection_repaired: false, windows: [] },
+        approve: { follows: null, applied: ORDERS.map(o => o.id), connection_repaired: false, newly_stuck: { orders: 4, paise: 800000 }, windows: [followUp(NOW, 9400000), followUp(NOW + DAY, 8200000)] },
+        reject: { follows: null, applied: [], connection_repaired: false, newly_stuck: null, windows: [] },
       },
     };
   } finally {

@@ -27,7 +27,7 @@ The recording comes early because a real investigation may not fit screens built
 4. **Evidence.** A finding opens the records behind it, and closing returns to the same place.
 5. **Decision.** The action, the orders it touches, what it is worth, what stays unexplained, and that nobody is charged again. Approve or reject. An incident with no fix has no approval button.
 6. **What follows.** Approved: which changes were applied and checked. Rejected: nothing changed and the incident closes. No change proposed: monitoring starts.
-7. **48 hours later.** The visitor advances the simulated clock and sees whether revenue recovered, is still down, or can't be told. This is kept apart from whether the fix was applied.
+7. **48 hours later.** The visitor advances the simulated clock and sees how many more orders got stuck, and whether revenue recovered, is still down, or can't be told. This is kept apart from whether the fix was applied.
 
 The numbers above are fictional.
 
