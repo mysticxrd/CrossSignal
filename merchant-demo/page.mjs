@@ -100,9 +100,9 @@ ${[d.store, d.investigation, d.consequences, d.visitor].map(text => `<p>${h(text
 // Who did what, below every screen for whoever wants it. Like the disclosure, it says only what the incident's source supports.
 const account = ({ investigation, consequences }, branches) => `<section class="account"><details><summary>What is AI, code and simulation here?</summary>
 <dl>
-<dt>AI</dt><dd>${investigation.kind === 'recorded' ? 'An AI chose what to look up, explained the likely cause and decided what to recommend. That was recorded earlier, so no AI runs while you are here.' : 'None. This example was written by hand.'}</dd>
+<dt>AI</dt><dd>${investigation.kind === 'recorded' ? 'An AI chose what to look up, explained the likely cause and decided what to recommend. That was recorded earlier, so no AI runs while you are here. People worded the checks and findings you read.' : 'None. This example was written by hand.'}</dd>
 <dt>Code</dt><dd>Ordinary code raises the alert, works out every figure, sorts the findings into Confirmed, Likely and Unknown, and judges whether revenue recovered.</dd>
-<dt>Simulation</dt><dd>The store, its customers, its orders and its payments are made up.${consequences.kind === 'simulated' && Object.values(branches).some(Boolean) ? ' A simulator carried out each decision on its own copy of this store beforehand, and your choice shows you the matching result.' : ''}</dd>
+<dt>Simulation</dt><dd>The store, its customers, its orders and its payments are made up.${consequences.kind === 'simulated' && Object.values(branches).every(Boolean) ? ' A simulator carried out each decision on its own copy of this store beforehand, and your choice shows you the matching result.' : ''}</dd>
 </dl></details></section>`;
 
 // `detail` is markup: a time never breaks across two lines.
@@ -272,7 +272,7 @@ const RECOVERED = {
 };
 const beside = ({ usual_paise, below_pct, weeks }) => usual_paise === null ? 'There is no ordinary earlier week to compare with.'
   : `${below_pct ? `${Math.abs(below_pct)}% ${below_pct > 0 ? 'below' : 'above'}` : below_pct === 0 ? 'The same as' : 'Against'} the usual ${h(inr(usual_paise))}, which is ${weeks.length === 1 ? 'one earlier week' : `the average of ${weeks.length} earlier weeks`}.`;
-const newStuck = ({ orders, paise }) => orders ? `Yes. ${count(orders)} worth ${h(inr(paise))} got stuck in these 48 hours.` : 'No. Every order paid in these 48 hours is counted in your store.';
+const newStuck = ({ orders, paise }) => orders ? `Yes. ${count(orders)} worth ${h(inr(paise))} got stuck in these 48 hours.` : 'No. No paid order was left pending in these 48 hours.';
 const laterScreen = (proposal, branch) => {
   const { orders, leaves_connection } = proposal, { applied, changed, recovered_paise, newly_stuck, windows, revenue } = branch;
   const unpaid = orders.filter(o => !applied.includes(o.id)), [answer, why] = RECOVERED[revenue.reason ?? revenue.fixed];

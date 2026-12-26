@@ -7,8 +7,8 @@ Ticket 12 needs five people who have never seen the demo. Nobody has tried it ye
 ## With each person
 
 1. Open the demo at the alert, on their own phone or a laptop. Say only: "You run this store. Work out what happened and decide what to do."
-2. Start a timer when they press "See what was checked". Don't help, explain or point.
-3. Stop it when they reach "48 hours later" or "Nothing was changed".
+2. Start a timer when the alert appears. Don't help, explain or point.
+3. Stop it when they say they are done.
 4. Close the page, then ask these in order and write down their words:
    - What was fixed?
    - What is still not explained?

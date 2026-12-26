@@ -218,16 +218,20 @@ test('orders that got stuck after the fix are counted beside the revenue, whatev
   assert.match(later({ orders: 4, paise: 800000 }, 9800000), /more orders get stuck\? Yes\. 4 orders worth ₹8,000 got stuck in these 48 hours\. .*not in the revenue below\. .*Yes\. Revenue is back/);
   assert.match(later({ orders: 1, paise: 200000 }, 7000000), /Yes\. 1 order worth ₹2,000 got stuck/);
   const none = later({ orders: 0, paise: 0 }, 9800000);
-  assert.match(none, /more orders get stuck\? No\. Every order paid in these 48 hours is counted/);
+  assert.match(none, /more orders get stuck\? No\. No paid order was left pending/);
   assert.doesNotMatch(none, /revenue below/);
 });
 
 test('the account of what is AI, code and simulation says only what the incident’s source supports', () => {
   const told = html => words(html.match(/<section class="account">.*?<\/section>/s)[0]);
   const recorded = told(demoHtml(readIncident(JSON.parse(readFileSync(RECORDED, 'utf8')))));
-  assert.match(recorded, /AI An AI chose what to look up.*no AI runs while you are here\. .*Code Ordinary code .*Simulation The store.*made up\. A simulator carried out each decision/);
+  assert.match(recorded, /AI An AI chose what to look up.*no AI runs while you are here\. People worded the checks and findings you read\. .*Code Ordinary code .*Simulation The store.*made up\. A simulator carried out each decision/);
   assert.match(told(page()), /AI None\. This example was written by hand\./);
-  assert.doesNotMatch(told(page()), /An AI|A simulator/);
+  assert.doesNotMatch(told(page()), /An AI|A simulator|People/);
+  // One decision was not prepared, so it does not say that each was carried out.
+  const raw = JSON.parse(readFileSync(RECORDED, 'utf8'));
+  raw.branches.approve = null;
+  assert.doesNotMatch(told(demoHtml(readIncident(raw))), /A simulator/);
 });
 
 test('nothing on the public page promises a second incident', () => {

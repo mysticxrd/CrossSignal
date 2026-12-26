@@ -1,7 +1,7 @@
 // Ticket 12: the public incident from alert to follow-up, through each decision, with the keyboard alone, and an
 // accessibility check of every screen on the way. Run with
 //   node --import tsx tests/merchant-demo-journey-browser.mjs [address of a running build]
-// where Playwright and Chrome are available. With no address it checks the page as this checkout makes it.
+// where Playwright and Chrome are available; axe-core comes with the lint packages. With no address it checks the page as this checkout makes it.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
