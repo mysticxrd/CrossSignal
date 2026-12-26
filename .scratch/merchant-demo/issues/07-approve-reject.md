@@ -4,8 +4,8 @@
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Approving twice gives one execution.
-- [ ] Rejecting shows no applied change and no recovered money.
-- [ ] The visitor can review the decision or restart, and a refresh starts again.
+- [x] Approving twice gives one execution.
+- [x] Rejecting shows no applied change and no recovered money.
+- [x] The visitor can review the decision or restart, and a refresh starts again.

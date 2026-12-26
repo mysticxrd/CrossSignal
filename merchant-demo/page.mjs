@@ -23,7 +23,7 @@ h1{font-size:28px;line-height:1.2;margin:4px 0 8px}h1:focus{outline:none}
 .steps li{margin:14px 0}.steps h3{font-size:15px;margin:0}
 .of{display:block;font-size:13px;font-weight:400;color:var(--muted)}[data-screen^=check] .learned{font-size:18px}
 @media(prefers-reduced-motion:no-preference){[data-screen^=check]{animation:arrive .25s ease-out}@keyframes arrive{from{opacity:0;transform:translateY(8px)}}}
-details{margin:12px 0}summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}.fix{font-size:18px}
+details{margin:12px 0}summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}.fix{font-size:18px}[data-result] h2,[data-when] p{margin-top:20px}
 button{min-height:44px;cursor:pointer}button:disabled{color:var(--muted);border-style:dashed;cursor:not-allowed}.go{background:var(--ink);color:var(--card);font-weight:600}
 :focus-visible{outline:3px solid #bd5d12;outline-offset:2px}
 `;
@@ -31,10 +31,19 @@ button{min-height:44px;cursor:pointer}button:disabled{color:var(--muted);border-
 // Changing screen moves to its top, where the disclosure is, and to its heading, so a keyboard or screen reader follows.
 // Each move is a step in the browser's history, so its own Back goes to the screen before. A refresh starts again: at the
 // alert, whatever that history holds, and at the top. A screen the page no longer has is the alert too.
+//
+// The visitor's decision is one variable. Once made it stays until they start again, so approving twice is one approval.
+// History outlives it, so a result screen shows only for the decision that stands, and otherwise the decision card does.
+// The second half of a double-click (detail 2) can land on a button of the screen that has just arrived, so it neither
+// decides nor leaves a result, and the heading keeps the focus.
 const CLIENT = `
 const screens = [...document.querySelectorAll('[data-screen]')];
+const named = name => screens.find(screen => screen.dataset.screen === name);
+let decided = '';
 const show = name => {
-  const next = screens.find(screen => screen.dataset.screen === name) ?? screens[0];
+  let next = named(name) ?? screens[0];
+  if ('result' in next.dataset && name !== decided) next = named('decision');
+  for (const part of document.querySelectorAll('[data-when]')) part.hidden = part.dataset.when !== decided;
   for (const screen of screens) screen.hidden = screen !== next;
   next.querySelector('h1').focus({ preventScroll: true });
   scrollTo(0, 0);
@@ -42,9 +51,17 @@ const show = name => {
 history.scrollRestoration = 'manual';
 history.replaceState('alert', '');
 addEventListener('popstate', event => show(event.state));
-for (const button of document.querySelectorAll('[data-go]')) button.addEventListener('click', () => {
-  history.pushState(button.dataset.go, '');
-  show(button.dataset.go);
+const move = name => {
+  history.pushState(name, '');
+  show(name);
+};
+for (const button of document.querySelectorAll('button')) button.addEventListener('click', event => {
+  const { go, decide } = button.dataset;
+  if (event.detail > 1 && (decide || button.closest('[data-result]'))) return show(history.state);
+  if (decide && decided) return;
+  if (decide) decided = decide;
+  if ('restart' in button.dataset) decided = '';
+  move(decide ?? go);
 });`;
 
 const disclosure = d => `<section class="strip" aria-label="What is real">
@@ -119,12 +136,18 @@ const limits = ({ matched_by, leaves_connection, recoverable_paise }, { explaine
   matched_by === 'report' && 'The proof of payment is a report comparing the store with Razorpay. Its count and total match this fix exactly. The investigation did not open the payment records themselves, so it did not see what each payment was worth.',
 ].filter(Boolean).map(text => `<li>${text}</li>`).join('\n');
 
-// A choice can be made only when what follows it was prepared. Ticket 07 makes a prepared one lead there.
+const orderList = orders => `<ul>${orders.map(o => `<li>Order ${o.id}: ${h(inr(o.paise))}</li>`).join('\n')}</ul>`;
+const restart = '<button type="button" data-go="alert" data-restart>Start again</button>';
+
+// A choice can be made only when what follows it was prepared. Once made, the card says which it was instead.
 const CHOICES = [['approve', 'Approve'], ['reject', 'Reject']];
+const DECIDED = { approve: 'approved', reject: 'rejected' };
 const choices = branches => {
   const missing = CHOICES.filter(([name]) => !branches[name]).map(([, text]) => text);
-  return `${CHOICES.map(([name, text]) => `<button type="button" data-decide="${name}"${branches[name] ? '' : ' disabled aria-describedby="unavailable"'}>${text} (simulated store)</button>`).join('')}
-${missing.length ? `<p id="unavailable" class="muted">Not available yet: ${missing.join(' and ')}. What would follow has not been prepared.</p>` : ''}`;
+  return `<div data-when="">${CHOICES.map(([name, text]) => `<button type="button" data-decide="${name}"${branches[name] ? '' : ' disabled aria-describedby="unavailable"'}>${text} (simulated store)</button>`).join('')}
+${missing.length ? `<p id="unavailable" class="muted">Not available yet: ${missing.join(' and ')}. What would follow has not been prepared.</p>` : ''}</div>
+${CHOICES.filter(([name]) => branches[name]).map(([name]) => `<div data-when="${name}" hidden><p>You ${DECIDED[name]} this fix. To choose differently, start again.</p>
+${go(name, 'See what happened', true)}${restart}</div>`).join('\n')}`;
 };
 
 const decisionScreen = ({ proposal, gap, branches }) => `<section data-screen="decision" hidden>
@@ -135,7 +158,7 @@ ${figure('Worth', inr(proposal.recoverable_paise), `The total of the ${count(pro
 ${gapParts({ ...gap, explained_paise: 0 })}
 </dl>
 <details><summary>List the ${count(proposal.orders.length)}</summary>
-<ul>${proposal.orders.map(o => `<li>Order ${o.id}: ${h(inr(o.paise))}</li>`).join('\n')}</ul></details>
+${orderList(proposal.orders)}</details>
 <h2>Before you decide</h2>
 <ul class="limits">${limits(proposal, gap)}</ul>
 ${choices(branches)}` : `<h1 tabindex="-1">No change is proposed</h1>
@@ -144,6 +167,36 @@ ${choices(branches)}` : `<h1 tabindex="-1">No change is proposed</h1>
 ${gapParts(gap)}
 </dl>`}
 <div>${go('findings', 'Back to the findings')}</div></section>`;
+
+// What the fix changed, order by order, from the orders the branch says really changed. It never says the revenue came back:
+// that is the follow-up's question. A branch cannot yet say whether the connection was repaired (ticket 11).
+const approvedScreen = ({ orders, actions }, { applied, changed, recovered_paise }) => {
+  const paid = orders.filter(o => applied.includes(o.id)), unpaid = orders.filter(o => !applied.includes(o.id));
+  const total = orders.reduce((sum, o) => sum + o.paise, 0);
+  return `<h1 tabindex="-1">${{ all: `${count(paid.length)} ${paid.length === 1 ? 'is' : 'are'} now marked as paid`, some: `Only ${paid.length} of ${count(orders.length)} ${paid.length === 1 ? 'was' : 'were'} marked as paid`, none: 'The fix did not change any order' }[changed]}</h1>
+<p>You approved the fix, and it was carried out once in the simulated store.</p>
+<dl class="figures split">
+${figure('Recovered', inr(recovered_paise), paid.length ? 'Customers had already paid this. Your store now counts it.' : 'No order was marked as paid.')}
+${unpaid.length ? figure('Not recovered', inr(total - recovered_paise), `${count(unpaid.length)} did not change and ${unpaid.length === 1 ? 'is' : 'are'} still unpaid in your store.`) : ''}
+</dl>
+${unpaid.length ? `<h2>Not changed</h2>\n${orderList(unpaid)}` : ''}
+${paid.length ? `<h2>Marked as paid</h2>\n${orderList(paid)}` : ''}
+<h2>What this does not tell you</h2>
+<ul><li>Whether your store’s revenue is back to normal. Correcting these orders is a separate matter.</li>
+${actions.includes('repair_connection') ? '<li>Whether the connection was repaired. This demonstration has no result for that part of the fix.</li>' : ''}</ul>`;
+};
+const rejectedScreen = ({ orders, recoverable_paise }) => `<h1 tabindex="-1">Nothing was changed</h1>
+<p>You rejected the fix, so this incident is closed.</p>
+<dl class="figures split">
+${figure('Recovered', inr(0), 'No order was marked as paid.')}
+${figure('Not recovered', inr(recoverable_paise), `${count(orders.length)} ${orders.length === 1 ? 'is' : 'are'} still unpaid in your store, though the customers have paid.`)}
+</dl>`;
+
+// A decision leads to its own prepared branch. One with no branch has no screen to reach.
+const RESULT = { approve: approvedScreen, reject: rejectedScreen };
+const resultScreens = ({ proposal, branches }) => CHOICES.filter(([name]) => branches[name]).map(([name]) => `<section data-screen="${name}" hidden data-result>
+${RESULT[name](proposal, branches[name])}
+<div>${go('decision', 'Review the decision')}${restart}</div></section>`).join('\n');
 
 export const demoHtml = incident => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -154,6 +207,7 @@ ${alertScreen(incident.alert)}
 ${incident.steps.map(checkScreen).join('\n')}
 ${findingsScreen(incident)}
 ${decisionScreen(incident)}
+${resultScreens(incident)}
 <noscript><p>This demonstration needs JavaScript to move past the alert.</p></noscript>
 </main><script type="module">${CLIENT}</script></body></html>
 `;

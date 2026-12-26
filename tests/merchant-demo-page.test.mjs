@@ -39,7 +39,7 @@ test('the disclosure comes first on the page and follows the kind of data', () =
 test('it opens on the alert, whose one button leads to the first check and gives nothing away', () => {
   const html = page(), alert = screen(html, 'alert');
   assert.deepEqual([...html.matchAll(/data-screen="([\w-]+)"( hidden)?/g)].map(m => [m[1], !!m[2]]), [['alert', false],
-    ...['check-1', 'check-2', 'check-3', 'check-4', 'findings', 'decision'].map(name => [name, true])]);
+    ...['check-1', 'check-2', 'check-3', 'check-4', 'findings', 'decision', 'approve', 'reject'].map(name => [name, true])]);
   assert.deepEqual(goes(alert), ['check-1']);
   assert.doesNotMatch(alert + html.match(/<title>.*<\/title>/)[0], /six|unpaid|razorpay|webhook/i);
 });
@@ -91,7 +91,7 @@ test('the decision card works out every figure from the incident and lists the o
   const { proposal } = JSON.parse(readFileSync(EXAMPLE, 'utf8')), card = decision(), text = words(card);
   for (const part of ['Mark 6 orders as paid in your store.', 'Worth ₹12,000', 'Unexplained ₹20,000', 'Nobody is charged again.', 'does not show that the revenue drop is solved']) assert.ok(text.includes(part), part);
   assert.deepEqual([...card.matchAll(/<li>Order (\d+): ₹([\d,.]+)<\/li>/g)].map(m => [Number(m[1]), Number(m[2].replace(/,/g, '')) * 100]), proposal.orders.map(o => [o.id, o.paise]));
-  assert.deepEqual(goes(card), ['findings']);
+  assert.deepEqual(goes(card), ['approve', 'alert', 'reject', 'alert', 'findings']);
   assert.deepEqual(goes(screen(page(), 'findings')), ['decision', 'check-1', 'alert']);
   // Changed after reading, as only the display is under test: one order, and a drop it covers.
   const incident = readIncident(JSON.parse(readFileSync(EXAMPLE, 'utf8')));
@@ -119,6 +119,41 @@ test('a choice names the simulated store and is unavailable when nothing was pre
   assert.deepEqual(states(), [false, false, undefined]);
   assert.deepEqual(states(raw => { raw.branches.reject = null; }), [false, true, 'Reject']);
   assert.deepEqual(states(raw => { raw.branches = { approve: null, reject: null }; }), [true, true, 'Approve and Reject']);
+});
+
+const result = (name, edit) => words(screen(page(edit), name));
+
+test('approving shows the orders that changed and what they were worth, not that revenue recovered', () => {
+  const all = result('approve');
+  assert.match(all, /6 orders are now marked as paid .*carried out once in the simulated store\. Recovered ₹12,000 .*Marked as paid Order 1041: ₹1,500 .*Order 1046: ₹3,000 .*Whether your store’s revenue is back to normal/);
+  assert.doesNotMatch(all, /Not recovered|Not changed|connection/);
+});
+
+test('a fix that was only partly applied says so and counts only the orders that changed', () => {
+  const some = result('approve', raw => { raw.branches.approve.applied = [1041, 1042]; });
+  assert.match(some, /Only 2 of 6 orders were marked as paid .*Recovered ₹4,000 .*Not recovered ₹8,000 4 orders did not change and are still unpaid .*Not changed Order 1043: .*Order 1046: .*Marked as paid Order 1041: ₹1,500 Order 1042: ₹2,500 What/);
+  const none = result('approve', raw => { raw.branches.approve.applied = []; });
+  assert.match(none, /did not change any order .*Recovered ₹0 .*Not recovered ₹12,000 6 orders/);
+  assert.doesNotMatch(none, /Marked as paid Order|now counts/);
+});
+
+test('an approved repair is not called done, because no branch says whether it was', () => {
+  assert.match(result('approve', raw => { raw.proposal.actions = ['repair_connection', 'mark_orders_paid']; }), /Whether the connection was repaired\. This demonstration has no result/);
+});
+
+test('rejecting shows no change, no recovered money and a closed incident', () => {
+  const text = result('reject');
+  assert.match(text, /Nothing was changed .*this incident is closed\. Recovered ₹0 .*Not recovered ₹12,000 6 orders are still unpaid/);
+  assert.doesNotMatch(text, /Order \d|approved/);
+});
+
+test('only a decision with a prepared branch has a result screen, and each leads back or starts again', () => {
+  const results = edit => [...page(edit).matchAll(/data-screen="(\w+)" hidden data-result/g)].map(m => m[1]);
+  assert.deepEqual(results(), ['approve', 'reject']);
+  assert.deepEqual(results(raw => { raw.branches.approve = null; }), ['reject']);
+  assert.deepEqual(results(raw => { raw.branches = { approve: null, reject: null }; }), []);
+  assert.deepEqual(results(raw => { raw.proposal = null; raw.branches = { monitor: null }; }), []);
+  for (const name of ['approve', 'reject']) assert.deepEqual(goes(screen(page(), name)), ['decision', 'alert']);
 });
 
 test('with no fix proposed there is nothing to approve', () => {
