@@ -35,6 +35,7 @@ test('applying the fix and revenue recovering are separate results', () => {
   const { approve, reject } = read().branches;
   assert.deepEqual([approve.changed, approve.recovered_paise, approve.revenue], ['all', 1200000, { fixed: 'uncertain', reason: 'between_thresholds' }]);
   assert.deepEqual([reject.changed, reject.recovered_paise, reject.revenue], ['none', 0, null]);
+  assert.deepEqual(approve.windows.map(w => [w.usual_paise, w.below_pct]), [[10000000, 6], [10000000, 18]]);
   const after = paise => read(raw => { raw.branches.approve.windows.forEach(w => { w.revenue_paise = paise; }); }).branches.approve;
   assert.deepEqual([after(9800000).changed, after(9800000).revenue.fixed], ['all', 'resolved']);
   assert.deepEqual([after(7000000).changed, after(7000000).revenue.fixed], ['all', 'reopened']);

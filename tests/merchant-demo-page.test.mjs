@@ -39,7 +39,7 @@ test('the disclosure comes first on the page and follows the kind of data', () =
 test('it opens on the alert, whose one button leads to the first check and gives nothing away', () => {
   const html = page(), alert = screen(html, 'alert');
   assert.deepEqual([...html.matchAll(/data-screen="([\w-]+)"( hidden)?/g)].map(m => [m[1], !!m[2]]), [['alert', false],
-    ...['check-1', 'check-2', 'check-3', 'check-4', 'findings', 'decision', 'approve', 'reject'].map(name => [name, true])]);
+    ...['check-1', 'check-2', 'check-3', 'check-4', 'findings', 'decision', 'approve', 'later', 'reject'].map(name => [name, true])]);
   assert.deepEqual(goes(alert), ['check-1']);
   assert.doesNotMatch(alert + html.match(/<title>.*<\/title>/)[0], /six|unpaid|razorpay|webhook/i);
 });
@@ -148,12 +148,36 @@ test('rejecting shows no change, no recovered money and a closed incident', () =
 });
 
 test('only a decision with a prepared branch has a result screen, and each leads back or starts again', () => {
-  const results = edit => [...page(edit).matchAll(/data-screen="(\w+)" hidden data-result/g)].map(m => m[1]);
-  assert.deepEqual(results(), ['approve', 'reject']);
+  const results = edit => [...page(edit).matchAll(/data-screen="(\w+)" hidden data-result="(\w+)"/g)].map(m => m[1]);
+  assert.deepEqual(results(), ['approve', 'later', 'reject']);
   assert.deepEqual(results(raw => { raw.branches.approve = null; }), ['reject']);
   assert.deepEqual(results(raw => { raw.branches = { approve: null, reject: null }; }), []);
   assert.deepEqual(results(raw => { raw.proposal = null; raw.branches = { monitor: null }; }), []);
-  for (const name of ['approve', 'reject']) assert.deepEqual(goes(screen(page(), name)), ['decision', 'alert']);
+  assert.deepEqual(['approve', 'later', 'reject'].map(name => goes(screen(page(), name))), [['later', 'decision', 'alert'], ['approve', 'alert'], ['decision', 'alert']]);
+});
+
+test('48 hours later, the fix and the revenue are two answers, and either can change without the other', () => {
+  const later = edit => result('later', edit), earn = paise => raw => { raw.branches.approve.windows.forEach(w => { w.revenue_paise = paise; }); };
+  assert.match(later(), /reads 2026-12-06 14:00 IST.*Was the fix applied\? Yes\. All 6 orders were marked as paid\. .*revenue recover\? It cannot be told yet\. .*Neither is true here/);
+  assert.match(later(), /First day ₹94,000 6% below the usual ₹1,00,000, which is the average of 3 earlier weeks\. 2026-12-04 14:00 IST to 2026-12-05 14:00 IST \. Second day ₹82,000 18% below the usual/);
+  assert.match(later(), /first day includes ₹12,000 from the corrected orders\. That money is not new sales/);
+  assert.match(later(earn(9800000)), /Yes\. All 6 .*Yes\. Revenue is back .*does not show that the fix was the reason/);
+  assert.match(later(earn(7000000)), /Yes\. All 6 .*No\. Revenue is still down\. The second day was at least 25% below usual/);
+  assert.match(later(raw => { earn(9800000)(raw); raw.branches.approve.applied = []; }), /No\. No order was marked as paid\. .*Yes\. Revenue is back/);
+});
+
+test('a partly applied fix names the orders left out 48 hours later, and counts only the others', () => {
+  const some = result('later', raw => { raw.branches.approve.applied = [1041, 1042, 1043, 1044]; });
+  assert.match(some, /Only in part\. 4 of 6 orders were marked as paid\. Still unpaid in your store: Order 1045: ₹1,000 Order 1046: ₹3,000 Did .*includes ₹8,000 from/);
+  assert.doesNotMatch(some, /Order 104[1-4]/);
+});
+
+test('every way of not knowing says why in plain words', () => {
+  const why = edit => result('later', raw => edit(raw.branches.approve.windows)).match(/recover\? (.*?) First day/)[1];
+  assert.match(why(w => { w[0].sale_week = true; }), /It cannot be told\. A sale was running/);
+  assert.match(why(w => { w[1].weeks.length = 1; }), /It cannot be told\. There are fewer than 2 ordinary earlier weeks/);
+  assert.match(result('later', raw => { raw.branches.approve.windows[1].weeks = []; }), /Second day ₹82,000 .*There is no ordinary earlier week to compare with/);
+  assert.match(result('later', raw => { raw.branches.approve.windows[0].revenue_paise = 10500000; }), /5% above the usual/);
 });
 
 test('with no fix proposed there is nothing to approve', () => {

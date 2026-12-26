@@ -4,8 +4,8 @@
 
 **Blocked by:** 07
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Whether the fix was applied and whether revenue recovered are shown as two separate results.
-- [ ] A partly applied fix names the orders that were not changed and counts only the applied ones.
-- [ ] An uncertain result says why in plain words.
+- [x] Whether the fix was applied and whether revenue recovered are shown as two separate results.
+- [x] A partly applied fix names the orders that were not changed and counts only the applied ones.
+- [x] An uncertain result says why in plain words.
