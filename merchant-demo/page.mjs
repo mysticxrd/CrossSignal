@@ -3,6 +3,7 @@
 // shows at a time, so a visit asks the server for nothing more, and a refresh starts again at the alert.
 import { CSS, escapeHtml as h } from '../e1/view-html.mjs';
 import { inr, ist } from '../e1/notices.mjs';
+import { WATCH } from '../e1/watch.mjs';
 
 // How certain a finding is: the word, and no more than its claim's label supports (e1/merchant-claims.mjs). Unknown also
 // holds what nobody checked, so it does not say that checking failed.
@@ -23,7 +24,7 @@ h1{font-size:28px;line-height:1.2;margin:4px 0 8px}h1:focus{outline:none}
 .steps li{margin:14px 0}.steps h3{font-size:15px;margin:0}
 .of{display:block;font-size:13px;font-weight:400;color:var(--muted)}[data-screen^=check] .learned{font-size:18px}
 @media(prefers-reduced-motion:no-preference){[data-screen^=check]{animation:arrive .25s ease-out}@keyframes arrive{from{opacity:0;transform:translateY(8px)}}}
-details{margin:12px 0}summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}.fix{font-size:18px}[data-result] h2,[data-when] p{margin-top:20px}
+details{margin:12px 0}summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}.fix,.answer{font-size:18px}.answer{font-weight:600;margin:4px 0}[data-result] h2,[data-when] p{margin-top:20px}
 button{min-height:44px;cursor:pointer}button:disabled{color:var(--muted);border-style:dashed;cursor:not-allowed}.go{background:var(--ink);color:var(--card);font-weight:600}
 :focus-visible{outline:3px solid #bd5d12;outline-offset:2px}
 `;
@@ -42,7 +43,7 @@ const named = name => screens.find(screen => screen.dataset.screen === name);
 let decided = '';
 const show = name => {
   let next = named(name) ?? screens[0];
-  if ('result' in next.dataset && name !== decided) next = named('decision');
+  if ('result' in next.dataset && next.dataset.result !== decided) next = named('decision');
   for (const part of document.querySelectorAll('[data-when]')) part.hidden = part.dataset.when !== decided;
   for (const screen of screens) screen.hidden = screen !== next;
   next.querySelector('h1').focus({ preventScroll: true });
@@ -169,7 +170,7 @@ ${gapParts(gap)}
 <div>${go('findings', 'Back to the findings')}</div></section>`;
 
 // What the fix changed, order by order, from the orders the branch says really changed. It never says the revenue came back:
-// that is the follow-up's question. A branch cannot yet say whether the connection was repaired (ticket 11).
+// that is the follow-up's question (laterScreen). A branch cannot yet say whether the connection was repaired (ticket 11).
 const approvedScreen = ({ orders, actions }, { applied, changed, recovered_paise }) => {
   const paid = orders.filter(o => applied.includes(o.id)), unpaid = orders.filter(o => !applied.includes(o.id));
   const total = orders.reduce((sum, o) => sum + o.paise, 0);
@@ -192,11 +193,47 @@ ${figure('Recovered', inr(0), 'No order was marked as paid.')}
 ${figure('Not recovered', inr(recoverable_paise), `${count(orders.length)} ${orders.length === 1 ? 'is' : 'are'} still unpaid in your store, though the customers have paid.`)}
 </dl>`;
 
+// The follow-up asks two questions and answers each on its own: what the fix changed, and whether revenue recovered. The
+// second answer is the watch's verdict (e1/watch.mjs), put in words with the reason for it.
+const APPLIED = {
+  all: (paid, orders) => `Yes. ${orders === 1 ? 'The order was' : `All ${orders} orders were`} marked as paid.`,
+  some: (paid, orders) => `Only in part. ${paid} of ${orders} orders ${paid === 1 ? 'was' : 'were'} marked as paid.`,
+  none: () => 'No. No order was marked as paid.',
+};
+const RECOVERED = {
+  resolved: ['Yes. Revenue is back to about its usual level.', `Neither day was more than ${WATCH.resolved_below_pct}% below usual. This does not show that the fix was the reason.`],
+  reopened: ['No. Revenue is still down.', `The second day was at least ${WATCH.reopened_below_pct}% below usual.`],
+  between_thresholds: ['It cannot be told yet.', `To count as recovered, neither day may be more than ${WATCH.resolved_below_pct}% below usual. To count as still down, the second day must be at least ${WATCH.reopened_below_pct}% below. Neither is true here.`],
+  sale_week: ['It cannot be told.', 'A sale was running, so these days cannot be compared with ordinary ones. A sale can hide a problem that is still there.'],
+  no_clean_baseline: ['It cannot be told.', `There are fewer than ${WATCH.min_weeks} ordinary earlier weeks to compare with, so nobody can say what is usual.`],
+};
+const beside = ({ usual_paise, below_pct, weeks }) => usual_paise === null ? 'There is no ordinary earlier week to compare with.'
+  : `${below_pct ? `${Math.abs(below_pct)}% ${below_pct > 0 ? 'below' : 'above'}` : below_pct === 0 ? 'The same as' : 'Against'} the usual ${h(inr(usual_paise))}, which is ${weeks.length === 1 ? 'one earlier week' : `the average of ${weeks.length} earlier weeks`}.`;
+const laterScreen = ({ orders, actions }, { applied, changed, recovered_paise, windows, revenue }) => {
+  const unpaid = orders.filter(o => !applied.includes(o.id)), [answer, why] = RECOVERED[revenue.reason ?? revenue.fixed];
+  return `<h1 tabindex="-1">48 hours later</h1>
+<p>The simulated clock now reads <span class="time">${h(ist(windows.at(-1).to))}</span>.</p>
+<h2>Was the fix applied?</h2>
+<p class="answer">${APPLIED[changed](applied.length, orders.length)}</p>
+${unpaid.length && applied.length ? `<p>Still unpaid in your store:</p>\n${orderList(unpaid)}` : ''}
+${actions.includes('repair_connection') ? '<p>This demonstration has no result for whether the connection was repaired.</p>' : ''}
+<h2>Did your store’s revenue recover?</h2>
+<p class="answer">${answer}</p>
+<p>${why}</p>
+<dl class="figures">
+${windows.map((w, i) => figure(i ? 'Second day' : 'First day', inr(w.revenue_paise), `${beside(w)} ${hours(w)}.`)).join('\n')}
+</dl>
+${recovered_paise ? `<p>The first day includes ${h(inr(recovered_paise))} from the corrected orders. That money is not new sales.</p>` : ''}`;
+};
+
 // A decision leads to its own prepared branch. One with no branch has no screen to reach.
 const RESULT = { approve: approvedScreen, reject: rejectedScreen };
-const resultScreens = ({ proposal, branches }) => CHOICES.filter(([name]) => branches[name]).map(([name]) => `<section data-screen="${name}" hidden data-result>
+const resultScreens = ({ proposal, branches }) => CHOICES.filter(([name]) => branches[name]).map(([name]) => `<section data-screen="${name}" hidden data-result="${name}">
 ${RESULT[name](proposal, branches[name])}
-<div>${go('decision', 'Review the decision')}${restart}</div></section>`).join('\n');
+<div>${name === 'approve' ? go('later', 'Move the clock 48 hours forward', true) : ''}${go('decision', 'Review the decision')}${restart}</div></section>${name === 'approve' ? `
+<section data-screen="later" hidden data-result="approve">
+${laterScreen(proposal, branches.approve)}
+<div>${go('approve', 'Back to what was changed')}${restart}</div></section>` : ''}`).join('\n');
 
 export const demoHtml = incident => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

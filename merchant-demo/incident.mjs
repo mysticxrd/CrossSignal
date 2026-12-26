@@ -209,6 +209,13 @@ function splitGap(gap, { explained, untimed }) {
   return { explained_paise, untimed_paise, unexplained_paise: gap - explained_paise - untimed_paise };
 }
 
+// A follow-up window beside what is usual at those hours: the average of its earlier weeks, and how far below that it is
+// (negative when above). Both are null with no earlier week. The verdict never uses them, as an average is rounded.
+function besideUsual(w) {
+  const total = sum(w.weeks.map(week => week.revenue_paise)), n = w.weeks.length;
+  return { ...w, usual_paise: n ? Math.round(total / n) : null, below_pct: total ? Math.round((total - w.revenue_paise * n) * 10000 / total) / 100 : null };
+}
+
 // One decision's prepared branch, or null when none was prepared. `applied` holds the orders really changed. `windows`
 // are the two 24-hour checks the session's watch makes (e1/watch.mjs), whose rule gives the verdict here too.
 function readBranch(branch, name, { orders, now }) {
@@ -236,7 +243,7 @@ function readBranch(branch, name, { orders, now }) {
   // An order marked paid counts as revenue at the hour it is marked, so the first window holds it.
   need(!windows.length || windows[0].revenue_paise >= recovered, `${where} recovers more than its first window earned`);
   const changed = applied.length === 0 ? 'none' : applied.length === orders.length ? 'all' : 'some';
-  return { ...branch, changed, recovered_paise: recovered, revenue: windows.length ? watchVerdict(windows) : null };
+  return { ...branch, windows: windows.map(besideUsual), changed, recovered_paise: recovered, revenue: windows.length ? watchVerdict(windows) : null };
 }
 
 // The incident a screen shows: `raw` with its disclosure, each finding's standing, how much of the gap is

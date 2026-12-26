@@ -118,12 +118,20 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await shot('reviewed');
   await button('See what happened').press('Enter');
   await on('approve', PAID, 'back to the result');
+  // Moving the clock is the visitor's own step.
+  await button('Move the clock 48 hours forward').press('Enter');
+  await on('later', '48 hours later', '48 hours later');
+  await shot('later');
+  await button('Back to what was changed').click();
+  await on('approve', PAID, 'back from the follow-up');
+  await page.goBack();
+  await on('later', '48 hours later', 'browser Back to the follow-up');
 
   // Started again: Back finds the old result's place in history, and shows a card that is still to be decided.
   await button('Start again').press('Enter');
   await on('alert', ALERT, 'started again');
   await page.goBack();
-  await on('decision', CARD, 'browser Back to a result that no longer stands');
+  await on('decision', CARD, 'browser Back to a follow-up that no longer stands');
   await button(REJECT).press('Enter');
   await on('reject', NOTHING, 'rejected');
   await shot('rejected');
@@ -155,6 +163,8 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await toCard();
   await button(APPROVE).click();
   await shot('partly-approved');
+  await button('Move the clock 48 hours forward').click();
+  await shot('partly-later');
   assert.deepEqual(errors, []);
   await page.close();
   console.log(`${size}, deciding: ok`);
