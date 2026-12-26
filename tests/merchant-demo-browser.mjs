@@ -3,11 +3,19 @@
 // where Playwright and Chrome are available.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GET } from '../app/runs/merchant/route.ts';
+import { readIncident } from '../merchant-demo/incident.mjs';
+import { demoHtml } from '../merchant-demo/page.mjs';
+import { EXAMPLE } from '../scripts/merchant-demo-example.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const html = await GET().text(), shots = process.argv[2];
+// The public incident has no prepared branches, so what follows a decision is tried on the handwritten example, and on a
+// version of it whose fix changed only four of the six orders.
+const example = (edit = () => {}) => { const raw = JSON.parse(readFileSync(EXAMPLE, 'utf8')); edit(raw); return demoHtml(readIncident(raw)); };
+const whole = example(), partly = example(raw => { raw.branches.approve.applied.length = 4; });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 
 for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'], ['small phone', 320, 568, 'dark']]) {
@@ -75,5 +83,80 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   assert.deepEqual(errors, []);
   await page.close();
   console.log(`${size}: ok`);
+}
+
+for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'], ['small phone', 320, 568, 'dark']]) {
+  const page = await browser.newPage({ viewport: { width, height }, colorScheme }), asked = [], errors = [];
+  let body = whole;
+  page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/*', route => { asked.push(route.request().url()); return route.fulfill({ contentType: 'text/html', body }); });
+  await page.goto('http://fictional.test/runs/merchant');
+  const on = async (screen, focus, where) => assert.deepEqual(await page.evaluate(() => {
+    const strip = document.querySelector('.strip').getBoundingClientRect();
+    return { screens: [...document.querySelectorAll('[data-screen]')].filter(s => s.offsetHeight).map(s => s.dataset.screen), focus: document.activeElement.textContent.trim(),
+      disclosed: strip.top >= 0 && strip.bottom <= innerHeight, sideways: document.documentElement.scrollWidth > innerWidth };
+  }), { screens: [screen], focus, disclosed: true, sideways: false }, `${size}: ${where}`);
+  const button = name => page.locator('[data-screen]:not([hidden])').getByRole('button', { name, exact: true });
+  const shot = async name => { if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-${name}.png`), fullPage: true }); };
+  const toCard = async () => { for (const name of ['See what was checked', 'Skip to findings', 'See the proposed fix']) await button(name).press('Enter'); };
+  const steps = () => page.evaluate(() => history.length);
+  const APPROVE = 'Approve (simulated store)', REJECT = 'Reject (simulated store)';
+  const ALERT = 'Your store’s revenue is down 32%', CARD = 'The proposed fix', PAID = '6 orders are now marked as paid', NOTHING = 'Nothing was changed';
+
+  // Approved twice in one instant, then rejected before the screen could change: one execution, and the first word stands.
+  await toCard();
+  const before = await steps();
+  await page.evaluate(() => { for (const name of ['approve', 'approve', 'reject']) document.querySelector(`[data-decide=${name}]`).click(); });
+  await on('approve', PAID, 'approved');
+  assert.equal(await steps(), before + 1, `${size}: approving twice is one step`);
+  await shot('approved');
+  // The decision can be read again, and cannot be made again.
+  await button('Review the decision').press('Enter');
+  await on('decision', CARD, 'reviewing an approval');
+  assert.equal(await page.locator('[data-decide]').filter({ visible: true }).count(), 0, `${size}: no second choice`);
+  assert.equal(await page.getByText('You approved this fix.').isVisible(), true, size);
+  await shot('reviewed');
+  await button('See what happened').press('Enter');
+  await on('approve', PAID, 'back to the result');
+
+  // Started again: Back finds the old result's place in history, and shows a card that is still to be decided.
+  await button('Start again').press('Enter');
+  await on('alert', ALERT, 'started again');
+  await page.goBack();
+  await on('decision', CARD, 'browser Back to a result that no longer stands');
+  await button(REJECT).press('Enter');
+  await on('reject', NOTHING, 'rejected');
+  await shot('rejected');
+  await button('Review the decision').click();
+  assert.equal(await page.getByText('You rejected this fix.').isVisible(), true, size);
+  assert.equal(await page.getByText('You approved this fix.').isVisible(), false, size);
+  assert.equal(asked.length, 1, 'deciding asked the server for something');
+
+  // A refresh forgets the decision, though the browser's history still names its screen.
+  await page.goBack();
+  await on('reject', NOTHING, 'browser Back to the result');
+  await page.goBack();
+  await page.reload();
+  assert.equal(await page.locator('[data-screen=alert]').isVisible(), true, `${size}: a refresh starts again`);
+  await page.goForward();
+  await on('decision', CARD, 'browser Forward after a refresh');
+  assert.equal(await button(APPROVE).isVisible(), true, size);
+
+  // A real double-click. Its second half falls on the new screen, here on a button put under the pointer on purpose.
+  body = partly;
+  await page.reload();
+  await toCard();
+  await page.addStyleTag({ content: '[data-screen=approve] [data-restart]{position:fixed;inset:0;width:100%}' });
+  const doubled = await steps();
+  await button(APPROVE).dblclick();
+  await on('approve', 'Only 4 of 6 orders were marked as paid', 'a double-click');
+  assert.equal(await steps(), doubled + 1, `${size}: a double-click is one step`);
+  await page.reload();
+  await toCard();
+  await button(APPROVE).click();
+  await shot('partly-approved');
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log(`${size}, deciding: ok`);
 }
 await browser.close();
