@@ -6,7 +6,7 @@
 |---|---|
 | Checklist version | 3 (`e1/checklist.mjs`) |
 | World version | `e1-world-14` |
-| Grader version | `888e6189191f6c777943180554e3fec1d54919ec748c059b140e95716a06a7b2` |
+| Grader version | `8abc320bdf518b4a886e669968396363e51986b470d4f28975eb7bd56026cf35` |
 | Cases | 16 development cases (`e1/development-keys.json`) |
 | Model | none: the turns are code, at no cost |
 
