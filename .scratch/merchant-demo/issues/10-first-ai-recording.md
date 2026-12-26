@@ -4,7 +4,7 @@
 
 **Blocked by:** 04, and the owner's word
 
-**Status:** ready-for-agent
+**Status:** done
 
 Built in two parts. **10a, free:** the two-part fix in the data format, the recorder (`scripts/merchant-demo-record.mjs`), these rules, and a rehearsal with no AI. **10b, paid, on the owner's separate word:** the three runs, the published report, and the chosen recording on the screens.
 
@@ -40,6 +40,8 @@ Run 1 is shown: it was the first to pass all five checks. The published report i
 
 **The misfit, and the owner's decision.** The AI read all seven orders and never opened their payments, so the format had no payment record for them. The owner chose to accept the report that compares the store with Razorpay as proof, and only when its count and rupees match the proposed orders exactly. The screen says so. A payment record that says otherwise still refuses the incident. Rejected: adding payment records the AI never opened, and showing no recording.
 
+**The words.** The owner read the captions and approved them (2026-12-26).
+
 **Not proposed.** The AI did not propose repairing the connection. The findings screen says that new orders could still get stuck.
 
 ## Done when
@@ -47,6 +49,6 @@ Run 1 is shown: it was the first to pass all five checks. The published report i
 - [x] The fictional store is designed and agreed with the owner first.
 - [x] The runs, their model, the most they can spend and how a recording is chosen are written down before the first run, and every run made is reported.
 - [x] The recording's evidence, alert and proposal are worked out again from its log and must match.
-- [ ] Every step stands for calls the log holds, and a person has checked the words beside each finding.
+- [x] Every step stands for calls the log holds, and a person has checked the words beside each finding.
 - [x] Where the recording does not fit the data format or the screens, that is reported and settled before the decision card is built.
 - [x] No evaluation, held-out or one-time case is used, and no grade is read.
