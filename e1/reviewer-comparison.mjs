@@ -41,6 +41,13 @@ function snapshot({ discovery, root, commitment, owner, results }) {
 // A fingerprint identifies what the owner may approve. It grants nothing.
 export const comparisonDigest = inputs => snapshot(inputs).digest;
 
+// A pair counts once its owner saved a final judgment made after this exact reveal.
+export function adjudicated(store, source, scope) {
+  const last = store.history(source).at(-1), receipt = store.reveal(source);
+  return !!last && last.stage !== 'provisional' && !!last.judgment.answers.pair?.answer
+    && !!receipt && JSON.parse(receipt.opinions).digest === scope;
+}
+
 function ownerWords(rows) {
   return rows.map((row, i) => [
     'Revision ' + (i + 1),
@@ -66,10 +73,13 @@ export function comparisonQueue(inputs, permission) {
     sources.set(key, discovery.sources.get(key));
     if (discovery.previous.has(key)) previous.set(key, discovery.previous.get(key));
   }
-  function comparison(source, status, trace) {
+  function verified() {
     const current = snapshot(inputs);
     check(current.digest === digest && permission() === digest);
-    const pair = current.pairs.find(p => p.id === runKey(source));
+    return current.pairs;
+  }
+  function comparison(source, status, trace) {
+    const pair = verified().find(p => p.id === runKey(source));
     check(pair?.status === status);
     const { row } = pair, history = owner.history(source);
     const targets = new Map(pinTargets(trace).map(t => [t.value, t.label]));
@@ -85,5 +95,5 @@ export function comparisonQueue(inputs, permission) {
     ];
     return { opinions, digest };
   }
-  return { queue, sources, previous, comparison, comparisonScope: digest };
+  return { queue, sources, previous, comparison, verified, comparisonScope: digest };
 }

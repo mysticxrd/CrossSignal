@@ -12,6 +12,7 @@ import { judgmentBinding } from './judgment-store.mjs';
 import { merchantEvidence } from './merchant-evidence.mjs';
 import { EXPLORER_CSS, explorerHtml } from './merchant-explorer.mjs';
 import { questionsFor } from './owner-judgment.mjs';
+import { adjudicated } from './reviewer-comparison.mjs';
 import { TEMPLATE } from './view-card.mjs';
 import { escapeHtml as h } from './view-html.mjs';
 
@@ -80,7 +81,7 @@ ${h(saved.note)}</textarea></label><p class="need" id="${id}_need" hidden></p></
 
 // The same order number or turn can occur in two investigations. Bind each choice to this run and
 // log head, including the original attempt head for steps before a restart. Keep raw heads off the page.
-function evidenceTargets(source, evidence, trace) {
+export function evidenceTargets(source, evidence, trace) {
   const targets = new Map();
   for (const { id } of evidence?.records ?? []) {
     const claim = 'record:' + id;
@@ -164,7 +165,7 @@ function secondReading(questions, actions, sources) {
     ${findings.map(f => '<p class="words">' + h(f.note || 'Blank finding') + '</p>').join('')}</details>`;
 }
 
-function form(questions, card, source, history, targets, reveal, allowed, sources, complete, scope, progress) {
+function form(questions, card, source, history, targets, reveal, allowed, sources, complete, scope, progress, outcomes) {
   const last = history.at(-1), finished = last && last.stage !== 'provisional';
   // On the first display after reveal these rows are the second reading itself.
   // Preserve their exact addresses without guessing a match from similar wording.
@@ -177,7 +178,8 @@ function form(questions, card, source, history, targets, reveal, allowed, source
   const earlier = history.length > 1 ? ` · ${history.length - 1} earlier ${history.length === 2 ? 'version' : 'versions'} kept` : '';
   return `<form class="judgment" autocomplete="off" aria-label="Your judgment"><h2>Your judgment</h2>${progress}
 <p id="saved" class="note" tabindex="-1">${last ? `${STAGE[last.stage]} · ${last.saved_at} UTC${earlier}` : 'Nothing saved yet'}</p>
-${complete ? '<p role="status">All judgments are final. Review complete.</p>' : last?.judgment.deferred ? '<p>Deferred · still needs a final judgment</p>' : ''}
+${complete ? '<p role="status">All judgments are final. Review complete.</p>'
+    + (outcomes ? '<p><a href="/outcomes">Outcomes and report</a> · needs your separate authorization</p>' : '') : last?.judgment.deferred ? '<p>Deferred · still needs a final judgment</p>' : ''}
 ${originals(reveal, allowed)}${secondReading(questions, actions, sources)}
 <noscript><p>Turn on JavaScript to answer. Nothing can be saved without it.</p></noscript>
 <input type="hidden" name="revision" value="${history.length}"><input type="hidden" name="binding" value="${judgmentBinding(source, history.length, scope)}">
@@ -200,15 +202,13 @@ const REFUSED = { 'Unknown source': 'Choose a source from the current reveal or 
   'Judgment already final': `A final judgment was saved from another window. ${COPY}` };
 
 // Keep discoveryQueue's group with the pinned run. A restart can still end normally without a proposal.
-export function judgmentPanel({ queue, sources, previous, fictionalReviews, comparison, comparisonScope }, store) {
+export function judgmentPanel({ queue, sources, previous, fictionalReviews, comparison, comparisonScope, outcomes }, store) {
   const runs = ['proposals', 'no_proposal', 'exhausted'].flatMap(status => queue[status].map(key => ({ status, key })));
   // Start after the run just reviewed, wrap once, and return to deferred work last.
   const latest = key => store.history(sources.get(key)).at(-1);
   function finished(key, last = latest(key)) {
-    if (!last || last.stage === 'provisional') return false;
-    if (!comparison) return true;
-    const receipt = store.reveal(sources.get(key));
-    return !!last.judgment.answers.pair?.answer && !!receipt && JSON.parse(receipt.opinions).digest === comparisonScope;
+    if (comparison) return adjudicated(store, sources.get(key), comparisonScope);
+    return !!last && last.stage !== 'provisional';
   }
   function next(position) {
     let deferred;
@@ -225,6 +225,14 @@ export function judgmentPanel({ queue, sources, previous, fictionalReviews, comp
   return async (req, send) => {
     if (req.url === '/') return send(303, '', 'text/plain', next(0) ?? '/1');
     if (MODULES.has(req.url)) return send(200, MODULES.get(req.url), 'text/javascript');
+    if (outcomes && req.url === '/outcomes') {
+      if (req.method !== 'GET') return send(405, 'Read only', 'text/plain');
+      let page;
+      try { page = await outcomes(store); } catch {
+        return send(403, 'Outcomes are closed. They need 12 final judgments, unchanged records and your current authorization.', 'text/plain');
+      }
+      return send(200, page);
+    }
     const n = /^\/[1-9]\d*$/.test(req.url) ? Number(req.url.slice(1)) : 0;
     if (!runs[n - 1]) return n === 1 && !runs.length && req.method === 'GET'
       ? send(200, discoveryHtml(queue, 1, null)) : send(404, 'Not found', 'text/plain');
@@ -276,7 +284,7 @@ export function judgmentPanel({ queue, sources, previous, fictionalReviews, comp
     const review = { total: runs.length, prefix: '/', label: 'Investigation review', links: '', saved: true, css };
     const progress = comparison ? '<p role="status">' + runs.filter(r => finished(r.key)).length
       + ' of ' + runs.length + ' pairs adjudicated</p>' : '';
-    const panel = form(questions, card, source, history, targets, reveal, allowed, links, !next(0), scope, progress);
+    const panel = form(questions, card, source, history, targets, reveal, allowed, links, !next(0), scope, progress, outcomes);
     for (const attempt of trace.attempts) delete attempt.head;
     let page;
     if (!proposed) {
