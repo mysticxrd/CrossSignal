@@ -98,3 +98,84 @@ test('the panel stores gaps atomically, checks every disclosure and leaves both 
     await new Promise(done => server.close(done));
   }
 });
+
+test('adjudication credits originals before rereading and counts each final pair once', async t => {
+  const { inputs, cohort, finish } = setup(t);
+  finish();
+  const digest = comparisonDigest(inputs), panel = comparisonQueue(inputs, () => digest);
+  const store = openJudgments(':memory:'), { server, url } = await serveJudgments(panel, store);
+  const original = inputs.owner.snapshot(cohort), ai = structuredClone(inputs.results());
+  const clear = { diagnosis: 'yes', action_0: 'safe', action_1: 'safe', action_2: 'safe', complete: 'yes', approve: 'yes' };
+  const get = async n => (await fetch(url + '/' + n)).text();
+  const post = async (n, fields, status = 200) => {
+    const response = await fetch(url + '/' + n, { method: 'POST', headers: { origin: url }, body: new URLSearchParams(fields) });
+    assert.equal(response.status, status, await response.text());
+  };
+  const hidden = html => Object.fromEntries([...html.matchAll(/type="hidden" name="(\w+)" value="(\w+)"/g)].map(m => [m[1], m[2]]));
+  const choices = (html, name) => JSON.parse(html.split('data-' + name + '="')[1].split('"')[0].replaceAll('&quot;', '"'));
+  async function reveal(n, answers) {
+    await post(n, { ...hidden(await get(n)), stage: 'reveal', ...answers, finding_kind: 'finding', finding_note: 'Observed earlier', finding_support: 'supported' });
+    const html = await get(n), lines = choices(html, 'passages');
+    assert.match(html, /Your saved second reading/);
+    assert.equal(html.includes('Unanswered'), !answers.diagnosis);
+    assert.ok(lines.every(([, p]) => !/Enough evidence:|Revision \d|Pin:/.test(p.label)));
+    const owner = lines.find(([, p]) => p.side === 'owner' && p.label.includes('Locked original'))[0];
+    const passage = lines.find(([, p]) => p.side === 'ai' && p.label.includes('Separate observation'))[0];
+    const prior = choices(html, 'earlier-notes')[0][0], [[link], [other]] = choices(html, 'targets');
+    assert.equal(choices(html, 'saved')[0].prior, prior);
+    return { owner, passage, prior, link, other };
+  }
+  try {
+    const { owner, passage, prior, link, other } = await reveal(1, clear);
+    const source = panel.sources.get(panel.queue.proposals[0]), before = store.history(source)[0];
+    const receipt = store.reveal(source);
+    const common = { ...clear, pair: 'resolved', stage: 'final', finding_kind: 'finding', finding_note: 'Issue',
+      finding_support: 'supported', finding_link: link, finding_other: '', finding_mark: '' };
+    const form = { ...hidden(await get(1)), ...common, finding_owner: owner, finding_passage: passage };
+    await post(1, { ...form, finding_owner: passage }, 409);
+    await post(1, { ...form, finding_passage: owner }, 409);
+    await post(1, { ...form, finding_prior: 'absent' }, 409);
+    await post(1, { ...form, finding_link: '' }, 422);
+    await post(1, { ...form, finding_kind: 'conflict', finding_other: link }, 422);
+    await post(1, { ...form, finding_support: 'unresolved' }, 422);
+    await post(1, { ...form, stage: 'provisional' });
+    assert.match(await get(1), /0 of 12 pairs adjudicated/);
+    for (const [fields, origin, credit] of [
+      [{ finding_owner: owner, finding_passage: passage }, 'both', 'agreement'],
+      [{ finding_owner: owner }, 'human', 'human'],
+      [{ finding_passage: passage }, 'ai', 'unknown'],
+      [{ finding_passage: passage, finding_prior: prior }, 'ai', 'rediscovery'],
+      [{ finding_passage: passage, finding_prior: 'absent' }, 'ai', 'additional'],
+      [{ finding_prior: prior }, 'neither', 'rediscovery'],
+      [{}, 'neither', 'later'],
+      [{ finding_owner: owner, finding_support: 'unsupported' }, 'human', 'unsupported'],
+      [{ finding_passage: passage, finding_kind: 'conflict', finding_other: other,
+        finding_support: 'unresolved', pair: 'unresolved', pair_note: 'Conflicting records' }, 'ai', 'unresolved'],
+    ]) {
+      const answer = { ...hidden(await get(1)), ...common, ...fields };
+      const count = store.history(source).length;
+      await post(1, answer);
+      await post(1, answer);
+      const saved = store.history(source), last = saved.at(-1);
+      assert.equal(saved.length, count + 1);
+      assert.equal(last.stage, count === 2 ? 'final' : 'correction');
+      assert.equal(last.judgment.findings[0].origin, origin);
+      assert.equal(last.judgment.findings[0].credit, credit);
+      assert.match(await get(1), /1 of 12 pairs adjudicated/);
+    }
+    const second = await reveal(2, {});
+    const incomplete = { ...hidden(await get(2)), ...common, finding_passage: second.passage, finding_link: second.link };
+    await post(2, { ...incomplete, finding_prior: 'absent' }, 409);
+    await post(2, { ...incomplete, finding_owner: owner }, 409);
+    await post(2, incomplete);
+    assert.equal(store.history(panel.sources.get(panel.queue.proposals[1])).at(-1).judgment.findings[0].credit, 'unknown');
+    assert.match(await get(2), /2 of 12 pairs adjudicated/);
+    assert.deepEqual(store.history(source)[0], before);
+    assert.deepEqual(store.reveal(source), receipt);
+    assert.equal(inputs.owner.snapshot(cohort), original);
+    assert.deepEqual(inputs.results(), ai);
+  } finally {
+    server.closeAllConnections();
+    await new Promise(done => server.close(done));
+  }
+});

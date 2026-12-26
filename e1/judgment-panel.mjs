@@ -15,10 +15,10 @@ import { questionsFor } from './owner-judgment.mjs';
 import { TEMPLATE } from './view-card.mjs';
 import { escapeHtml as h } from './view-html.mjs';
 
-const MODULES = new Map(['judgment-panel-client.mjs', 'merchant-explorer-client.mjs']
+const MODULES = new Map(['adjudication.mjs', 'judgment-panel-client.mjs', 'merchant-explorer-client.mjs']
   .map(name => ['/' + name, readFileSync(new URL(name, import.meta.url), 'utf8')]));
 MODULES.set('/trace.js', traceScript);
-const ANSWER = { yes: 'Yes', partly: 'Partly', no: 'No', unsure: 'Unsure', safe: 'Safe', checks: 'Needs checks', unsafe: 'Unsafe', undecided: 'Undecided' };
+const ANSWER = { resolved: 'Resolved', unresolved: 'Unresolved', yes: 'Yes', partly: 'Partly', no: 'No', unsure: 'Unsure', safe: 'Safe', checks: 'Needs checks', unsafe: 'Unsafe', undecided: 'Undecided' };
 const STAGE = { provisional: 'Saved for now', final: 'Final judgment saved', correction: 'Correction saved' };
 
 // Two columns only when both stay readable with the 420px evidence panel open beside them.
@@ -107,18 +107,30 @@ function permitted(source, entry) {
 
 // Addresses include the approved words, their position, and this run. Never accept a
 // matching text fragment, reviewer name, or array index supplied by the browser alone.
-function findingSources(source, reveal, allowed, history) {
+function findingSources(source, reveal, allowed, history, questions) {
   const passages = new Map(), earlier = new Map();
   if (reveal && allowed?.receipt === reveal.opinions) {
     for (const [i, o] of allowed.opinions.entries()) {
       for (const [j, line] of o.words.split('\n').entries()) {
+        if (allowed.paired && /^(Revision \d+$|Enough evidence: |Pin: )/.test(line)) continue;
         if (line.trim()) passages.set(binding(source, [allowed.receipt, o.id, j]),
-          { id: `op-${i}-${j}`, label: `Opinion ${i + 1} · line ${j + 1} · ${line}` });
+          { side: o.id, id: `op-${i}-${j}`, label: `Opinion ${i + 1} · line ${j + 1} · ${line}` });
       }
     }
-    history[reveal.revision].judgment.findings.forEach((f, i) => {
+    const prior = history[reveal.revision].judgment;
+    prior.findings.forEach((f, i) => {
       if (f.note) earlier.set(binding(source, ['before', reveal.revision, i]), f.note);
     });
+    if (allowed.paired) {
+      for (const [id, answer] of Object.entries(prior.answers)) {
+        if (answer.note) earlier.set(binding(source, ['before-answer', reveal.revision, id]), id + ': ' + answer.note);
+      }
+      const complete = !prior.deferred && prior.findings.every(f => f.note && f.support) && questions.every(q => {
+        const saved = prior.answers[q.id];
+        return saved?.answer && (saved.answer === q.answers[0] || saved.note);
+      });
+      return { passages, earlier, paired: true, complete, prior };
+    }
   }
   return { passages, earlier };
 }
@@ -140,20 +152,38 @@ ${allowed.paired ? coverage(o) : `<p class="note">${Array.isArray(o.evidence) ? 
 <p class="words">${o.words.split('\n').map((line, j) => `<span id="op-${i}-${j}" tabindex="-1">${h(line)}</span>`).join('\n')}</p></details>`).join('')}</div></section>`;
 }
 
-function form(questions, card, source, history, targets, reveal, allowed, sources, complete, scope) {
+function secondReading(questions, actions, sources) {
+  if (!sources.paired) return '';
+  const { answers, findings } = sources.prior;
+  const rows = questions.filter(q => q.id !== 'pair').map(q => {
+    const saved = answers[q.id];
+    const title = actions.get(q.id)?.name ?? q.text;
+    return `<dt>${h(title)}</dt><dd>${ANSWER[saved?.answer] ?? 'Unanswered'} ${h(saved?.note ?? '')}</dd>`;
+  });
+  return `<details class="opinion"><summary>Your saved second reading</summary><dl>${rows.join('')}</dl>
+    ${findings.map(f => '<p class="words">' + h(f.note || 'Blank finding') + '</p>').join('')}</details>`;
+}
+
+function form(questions, card, source, history, targets, reveal, allowed, sources, complete, scope, progress) {
   const last = history.at(-1), finished = last && last.stage !== 'provisional';
+  // On the first display after reveal these rows are the second reading itself.
+  // Preserve their exact addresses without guessing a match from similar wording.
+  const current = last?.judgment.findings ?? [];
+  const saved = sources.paired && reveal.revision === history.length - 1
+    ? current.map((f, i) => f.note ? { ...f, prior: binding(source, ['before', reveal.revision, i]) } : f)
+    : current;
   const names = card ? actionNames(card) : [];
   const actions = new Map(names.map((name, i) => [`action_${i}`, { name, place: `Action ${i + 1} of ${names.length}` }]));
   const earlier = history.length > 1 ? ` · ${history.length - 1} earlier ${history.length === 2 ? 'version' : 'versions'} kept` : '';
-  return `<form class="judgment" autocomplete="off" aria-label="Your judgment"><h2>Your judgment</h2>
+  return `<form class="judgment" autocomplete="off" aria-label="Your judgment"><h2>Your judgment</h2>${progress}
 <p id="saved" class="note" tabindex="-1">${last ? `${STAGE[last.stage]} · ${last.saved_at} UTC${earlier}` : 'Nothing saved yet'}</p>
 ${complete ? '<p role="status">All judgments are final. Review complete.</p>' : last?.judgment.deferred ? '<p>Deferred · still needs a final judgment</p>' : ''}
-${originals(reveal, allowed)}
+${originals(reveal, allowed)}${secondReading(questions, actions, sources)}
 <noscript><p>Turn on JavaScript to answer. Nothing can be saved without it.</p></noscript>
 <input type="hidden" name="revision" value="${history.length}"><input type="hidden" name="binding" value="${judgmentBinding(source, history.length, scope)}">
 ${questions.map(q => question(q, actions.get(q.id), last?.judgment.answers[q.id])).join('\n')}
 <div class="summary" aria-live="polite"></div>
-<div id="findings" data-passages="${h(JSON.stringify([...sources.passages]))}" data-earlier-notes="${h(JSON.stringify([...sources.earlier]))}" data-targets="${h(JSON.stringify([...targets]))}" data-saved="${h(JSON.stringify(last?.judgment.findings ?? []))}"></div>
+<div id="findings" data-paired="${!!sources.paired}" data-complete="${!!sources.complete}" data-passages="${h(JSON.stringify([...sources.passages]))}" data-earlier-notes="${h(JSON.stringify([...sources.earlier]))}" data-targets="${h(JSON.stringify([...targets]))}" data-saved="${h(JSON.stringify(saved))}"></div>
 <button type="button" id="add-finding">Add finding</button>
 <p class="draft note" role="status"></p><p class="error" role="alert"></p>
 <div class="buttons">${finished ? '<button type="button" class="main" data-stage="final">Save a correction</button>'
@@ -170,15 +200,22 @@ const REFUSED = { 'Unknown source': 'Choose a source from the current reveal or 
   'Judgment already final': `A final judgment was saved from another window. ${COPY}` };
 
 // Keep discoveryQueue's group with the pinned run. A restart can still end normally without a proposal.
-export function judgmentPanel({ queue, sources, previous, fictionalReviews, comparison }, store) {
+export function judgmentPanel({ queue, sources, previous, fictionalReviews, comparison, comparisonScope }, store) {
   const runs = ['proposals', 'no_proposal', 'exhausted'].flatMap(status => queue[status].map(key => ({ status, key })));
   // Start after the run just reviewed, wrap once, and return to deferred work last.
+  const latest = key => store.history(sources.get(key)).at(-1);
+  function finished(key, last = latest(key)) {
+    if (!last || last.stage === 'provisional') return false;
+    if (!comparison) return true;
+    const receipt = store.reveal(sources.get(key));
+    return !!last.judgment.answers.pair?.answer && !!receipt && JSON.parse(receipt.opinions).digest === comparisonScope;
+  }
   function next(position) {
     let deferred;
     for (let i = 0; i < runs.length; i++) {
       const index = (position + i) % runs.length;
-      const last = store.history(sources.get(runs[index].key)).at(-1);
-      if (!last || last.stage === 'provisional') {
+      const last = latest(runs[index].key);
+      if (!finished(runs[index].key, last)) {
         if (!last?.judgment.deferred) return '/' + (index + 1);
         deferred ??= '/' + (index + 1);
       }
@@ -221,10 +258,14 @@ export function judgmentPanel({ queue, sources, previous, fictionalReviews, comp
         if (reveal || fields?.get('stage') === 'reveal') allowed = { opinions, receipt, paired: true };
       } catch { return send(403, 'Comparison unavailable.', 'text/plain'); }
     } else allowed = (reveal || fields?.get('stage') === 'reveal') && permitted(source, fictionalReviews?.get(key));
-    const links = findingSources(source, reveal, allowed, history);
+    const links = findingSources(source, reveal, allowed, history, questions);
+    if (links.paired && fields?.get('stage') !== 'reveal') {
+      questions.push({ id: 'pair', text: 'Can you resolve this pair of reviews?', answers: ['resolved', 'unresolved'] });
+    }
     if (fields) {
       try {
-        store.save(source, questions, fields, targets, allowed?.receipt, links, scope);
+        store.save(source, questions, fields, targets, allowed?.receipt,
+          scope && fields.get('stage') === 'reveal' ? undefined : links, scope);
       } catch (error) {
         if (error.missing) return send(422, JSON.stringify(error.missing), 'application/json');
         return send(409, REFUSED[error.message] ?? 'The judgment could not be stored.', 'text/plain');
@@ -233,7 +274,9 @@ export function judgmentPanel({ queue, sources, previous, fictionalReviews, comp
       return send(200, 'Saved', 'text/plain', undefined, advance && next(n));
     }
     const review = { total: runs.length, prefix: '/', label: 'Investigation review', links: '', saved: true, css };
-    const panel = form(questions, card, source, history, targets, reveal, allowed, links, !next(0), scope);
+    const progress = comparison ? '<p role="status">' + runs.filter(r => finished(r.key)).length
+      + ' of ' + runs.length + ' pairs adjudicated</p>' : '';
+    const panel = form(questions, card, source, history, targets, reveal, allowed, links, !next(0), scope, progress);
     for (const attempt of trace.attempts) delete attempt.head;
     let page;
     if (!proposed) {

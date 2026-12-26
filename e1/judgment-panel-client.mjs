@@ -1,5 +1,6 @@
 // Runs in the browser, on the owner's review page (e1/judgment-panel.mjs). It shows a field for words when an answer
 // needs them, sums up the owner's own answers, and keeps an unsaved draft in this browser until a save succeeds.
+import { adjudicate, labels } from './adjudication.mjs';
 import { openEvidence } from './merchant-explorer-client.mjs';
 
 const ANSWERED = { checks: 'Needs checks', unsafe: 'Unsafe', unsure: 'Unsure' };
@@ -76,8 +77,8 @@ function start() {
         select.value = saved[key];
         if (select.selectedIndex < 0) select.add(new Option('Unavailable', saved[key], false, true));
       }
-      if (['link', 'other', 'mark', 'passage'].includes(key)) {
-        const choices = key === 'passage' ? passages : targets;
+      if (['link', 'other', 'mark', 'passage', 'owner'].includes(key)) {
+        const choices = ['passage', 'owner'].includes(key) ? passages : targets;
         const open = tag('button', 'Open');
         open.type = 'button';
         open.onclick = () => openTarget(choices.get(select.value), open);
@@ -101,7 +102,33 @@ function start() {
     error.id = crypto.randomUUID();
     words.setAttribute('aria-describedby', error.id);
     row.append(tag('label', 'What did you find?', words), error);
-    if (passages.size || saved.passage || saved.prior) {
+    let refreshCredit;
+    if (list.dataset.paired === 'true') {
+      const original = (key, title, side) => pick(key, title, [['', 'No matching passage'],
+        ...[...passages].filter(([, p]) => p.side === side).map(([id, p]) => [id, p.label])]).select;
+      const owner = original('owner', 'Your locked original', 'owner');
+      const ai = original('passage', 'AI original', 'ai');
+      const complete = list.dataset.complete === 'true';
+      const choices = [['', 'Unknown'], ...earlier];
+      if (complete) choices.push(['absent', 'I verified it was absent from both my readings']);
+      const prior = pick('prior', 'Your second reading before reveal', choices).select;
+      if (!complete) row.append(tag('p', 'Gaps in the second reading prevent credit for an additional AI finding.'));
+      const result = tag('p', '');
+      result.className = 'origin';
+      result.setAttribute('aria-live', 'polite');
+      row.append(result);
+      const update = () => {
+        if (complete) prior.options[choices.length - 1].disabled = !ai.value || !!owner.value;
+        const { origin, credit } = adjudicate({ owner: owner.value, passage: ai.value, prior: prior.value,
+          support: row.querySelector('[name=finding_support]').value }, complete);
+        result.textContent = origin === credit ? labels[origin] : labels[origin] + ' / ' + labels[credit];
+      };
+      row.addEventListener('input', event => {
+        if ([owner, ai, words].includes(event.target) && prior.value === 'absent') prior.value = '';
+        update();
+      });
+      refreshCredit = update;
+    } else if (passages.size || saved.passage || saved.prior) {
       const passage = pick('passage', 'Reviewer passage', [['', 'None'], ...[...passages].map(([id, p]) => [id, p.label])]);
       const prior = pick('prior', 'Matching finding you wrote before reveal', [['', 'None'], ...earlier]);
       const origin = tag('p', '');
@@ -124,6 +151,7 @@ function start() {
     }
     pick('support', 'Does the evidence support this finding?', [['', 'Choose an answer'],
       ['supported', 'Supported'], ['unsupported', 'Unsupported'], ['unresolved', 'Unresolved']]);
+    refreshCredit?.();
     const choices = [['', 'No link'], ...options];
     const first = pick('link', 'Evidence', choices), other = pick('other', 'Second side', choices);
     pick('mark', 'Where something went wrong (optional)', marks);
@@ -213,10 +241,12 @@ function start() {
   };
   const showMissing = missing => {
     const fields = new Map([...fieldsets, ...rows()].map(f => [f.dataset.question, f]));
-    for (const { id, needs } of missing) need(fields.get(id), needs === 'support' ? 'Choose support for this finding.' : needs === 'note' ? 'Add a few words.' : 'Choose an answer.');
+    const messages = { link: 'Link the evidence.', other: 'Choose a different second source.',
+      unresolved: 'Mark this pair unresolved or resolve the outstanding finding.' };
+    for (const { id, needs } of missing) need(fields.get(id), messages[needs] ?? (needs === 'support' ? 'Choose support for this finding.' : needs === 'note' ? 'Add a few words.' : 'Choose an answer.'));
     const { id, needs } = missing[0], first = fields.get(id);
     say(part('.error'), `Not saved. ${missing.length === 1 ? '1 answer still needs' : `${missing.length} answers still need`} your attention.`);
-    (needs === 'support' ? first.querySelector('[name=finding_support]') : needs === 'note' ? note(first) : first.querySelector('input')).focus();
+    (['support', 'link', 'other'].includes(needs) ? first.querySelector('[name=finding_' + needs + ']') : needs === 'note' ? note(first) : first.querySelector('input')).focus();
   };
   // The form is locked while it saves, so nothing can be typed after what was sent.
   async function save(button) {
