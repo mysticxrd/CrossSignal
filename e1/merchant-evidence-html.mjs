@@ -1,8 +1,10 @@
 // Read-only display of prepared evidence (e1/merchant-evidence.mjs). No controls or judgments, so any page can place
 // it. Navigation is the caller's: `link(claimId, text)` writes a reference to another record, plain text unless given.
 // Every value is escaped here.
-import { rupees } from './render.mjs';
 import { escapeHtml as h } from './view-html.mjs';
+
+// Written as e1/render.mjs writes rupees. That file reads itself from disk as it loads, and a deployed page has no disk.
+export const rupees = paise => `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const KIND = { payment: 'Payment', refund: 'Refund', webhook: 'Webhook delivery', order: 'Order', message: 'Message',
   deploy: 'Deploy', issue: 'Plugin issue', traffic_day: 'Store traffic' };

@@ -14,6 +14,7 @@ background:var(--card,#fff);color:var(--ink,#1d2330);font:15px/1.5 system-ui,san
 .evidence-panel[open]{display:flex;flex-direction:column}
 .evidence-bar{display:flex;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line,#d9dde5)}
 .evidence-bar button{margin:0;font:inherit;min-height:44px;padding:0 14px;border:1px solid currentColor;border-radius:6px;background:none;color:inherit;cursor:pointer}
+.evidence-note{margin:0;padding:6px 16px;background:var(--note,#fff7e0);font-size:13px}
 .evidence-body{flex:1;overflow:auto;overscroll-behavior:contain;padding:4px 16px 32px}
 .evidence-body [data-claim]{margin:0;padding:0;font:inherit;min-height:32px;border:0;background:none;color:inherit;text-align:left;text-decoration:underline;cursor:pointer;overflow-wrap:anywhere}
 .evidence-body section{margin:0;padding:0;border:0;background:none}
@@ -35,8 +36,10 @@ function views({ investigationId, evidence }) {
 }
 
 // Placed once in a page, straight inside <body>, with `investigations` as [{ investigationId, evidence }]. The id is the
-// page's own name for the investigation. Evidence never carries a run's identity.
-export const explorerHtml = investigations => `<dialog class="evidence-panel" aria-label="Evidence">
-<div class="evidence-bar"><button type="button" data-evidence="back">Back</button><button type="button" data-evidence="close">Close</button></div>
+// page's own name for the investigation. Evidence never carries a run's identity. `note` stays in view above the evidence,
+// for what a page must keep saying while the panel covers it.
+export const explorerHtml = (investigations, note = '') => `<dialog class="evidence-panel" aria-label="Evidence">
+<div class="evidence-bar"><button type="button" data-evidence="back">Back</button><button type="button" data-evidence="close">Close</button></div>${note && `
+<p class="evidence-note">${h(note)}</p>`}
 <div class="evidence-body" tabindex="0"></div></dialog>
 ${investigations.map(views).join('\n')}`;
