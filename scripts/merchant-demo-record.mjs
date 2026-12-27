@@ -1,7 +1,8 @@
-// Ticket 10: records the merchant demo's first investigation. The store, the checks and the choice rule are in
-// merchant-demo/recording.mjs; e1/batch.mjs makes the runs, and never makes one twice.
+// Tickets 10 and 13: records the merchant demo's investigations, one store at a time. The stores, the checks and the
+// choice rule are in merchant-demo/recording.mjs; e1/batch.mjs makes the runs, and never makes one twice.
 //   node scripts/merchant-demo-record.mjs          a rehearsal: code plays the AI, nothing is sent or spent
 //   node scripts/merchant-demo-record.mjs --live   three paid runs of DeepSeek V4.1 Flash, on the owner's word only
+//   --second, with either                          the second incident's store, where nothing needs repairing
 // Both make three runs one after another, check each, choose the first that passes and write report.md beside the logs:
 // a rehearsal in a new folder, the live runs in outputs/merchant-demo/. If a live start is cut short, the same command
 // goes on from there; once all three are closed it only writes the report again, and needs no key.
@@ -18,7 +19,7 @@ import { PROMPTS } from '../e1/prompt.mjs';
 import { checkCatalog } from '../e1/provider.mjs';
 import { reconcile } from '../e1/reconcile.mjs';
 import { restartId } from '../e1/run.mjs';
-import { CAP_MICROS, RUNS, STORE, checkRun, demoStore, misfit } from '../merchant-demo/recording.mjs';
+import { CAP_MICROS, RUNS, STORES, checkRun, demoStore, misfit } from '../merchant-demo/recording.mjs';
 import { OrderBudget, spendCeilingMicros } from '../order-recovery/budget.mjs';
 import { LIVE_CARD, corrections, nebiusKey, sharedLedgerPath, sharedLockPath } from './e1-batch.mjs';
 
@@ -38,8 +39,8 @@ export class CappedBudget extends OrderBudget {
 
 // The runs are the ledger's, not the folder's: had the prompt or the code changed since, or the logs been deleted, the
 // batch would see new runs to make and make more than the three agreed.
-function refuseMore(budget, folder, ids) {
-  const made = budget.db.prepare('SELECT id FROM runs').all().map(r => r.id).filter(id => id.startsWith(`${STORE.id}-`));
+function refuseMore(budget, folder, ids, store) {
+  const made = budget.db.prepare('SELECT id FROM runs').all().map(r => r.id).filter(id => id.startsWith(`${store.id}-`));
   const others = made.filter(id => !ids.includes(id));
   requireThat(others.length === 0, `merchant demo: runs were already made under another version (${others.join(', ')}); no more are made`);
   requireThat(made.length === 0 || existsSync(join(folder, 'batch.json')), `merchant demo: ${made.length} runs were already made and their logs are not in ${folder}`);
@@ -49,9 +50,9 @@ function refuseMore(budget, folder, ids) {
 }
 
 // Makes the three runs and returns { runs, chosen, report }. Tests replace where things live and what answers.
-export async function record({ live = false, dir, lockPath, ledgerPath, ceilingMicros, capMicros = CAP_MICROS, env = process.env,
+export async function record({ live = false, which = 'first', dir, lockPath, ledgerPath, ceilingMicros, capMicros = CAP_MICROS, env = process.env,
   envFile = resolve(root, '.env'), fetchImpl = globalThis.fetch, fetchFor = () => fetchImpl, log = console.log } = {}) {
-  const store = demoStore(), batch = live ? STORE.id : 'rehearsal', card = live ? loadPriceCard(LIVE_CARD) : codeCard('rehearsal');
+  const store = demoStore(STORES[which]), batch = live ? store.id : 'rehearsal', card = live ? loadPriceCard(LIVE_CARD) : codeCard('rehearsal');
   if (!dir) {
     dir = resolve(root, 'outputs/merchant-demo');
     mkdirSync(dir, { recursive: true });
@@ -70,23 +71,23 @@ export async function record({ live = false, dir, lockPath, ledgerPath, ceilingM
     await runBatch({ ...plan, card, apiKey, budget, concurrency: 1,
       capMicros: live ? capMicros : 0, runMicros: live ? LOOP_CAPS.run_micros : 0,
       lockPath: live ? lockPath ?? sharedLockPath() : join(dir, 'lock.sqlite'),
-      fetchFor: live ? fetchFor : ({ repeat }) => codeProvider(card, REHEARSAL[repeat - 1]).fetchImpl,
+      fetchFor: live ? fetchFor : ({ repeat }) => codeProvider(card, REHEARSAL[which][repeat - 1]).fetchImpl,
       onLocked: async () => {
-        refuseMore(budget, folder, ids);
+        refuseMore(budget, folder, ids, store);
         if (paying) await checkCatalog({ card, key: apiKey, fetchImpl });
       },
       onFinished: async runs => { made = await examine(runs, { folder, budget, store, card }); } });
   } finally {
     budget.close();
   }
-  const report = reportOf(made, { live, card, capMicros });
+  const report = reportOf(made, { live, card, capMicros, which });
   writeFileSync(join(folder, 'report.md'), report);
   log(`${report}\nLogs and report in ${folder}`);
   return { ...made, report, folder };
 }
 
 // Every attempt of every run, with its checks. A run counts by its last attempt, and the first run whose last attempt
-// passes all five is the one shown. While a run is still to be made, nothing after it is chosen.
+// passes every check is the one shown. While a run is still to be made, nothing after it is chosen.
 async function examine(planned, { folder, budget, store, card }) {
   const runs = [], logs = [], rows = budget.sendsBy(planned.flatMap(r => [r.run_id, restartId(r.run_id)]));
   for (const { run_id, repeat, status } of planned) {
@@ -115,10 +116,10 @@ function spentBy(rows, id) {
 const cost = ({ charged, held }) => `${usd(charged)} charged${held ? ` and ${usd(held)} held, its cost never reported` : ''}`;
 
 const effectText = e => `${e.type}${e.order_ids.length ? ` (${e.order_ids.join(', ')})` : ''}`;
-function reportOf({ runs, chosen, mismatches }, { live, card, capMicros }) {
+function reportOf({ runs, chosen, mismatches }, { live, card, capMicros, which }) {
   const spent = runs.flatMap(r => r.attempts).reduce((sum, { spent: s }) => ({ charged: sum.charged + s.charged, held: sum.held + s.held }), { charged: 0, held: 0 });
-  const lines = [live ? '# Recording the first incident' : '# Rehearsal: code played the AI, and no model ran', '',
-    `Store \`${STORE.id}\`, world ${STORE.hash.slice(0, 12)}. ${live ? `Model ${card.model}, prompt v4. ${cost(spent)}, under a limit of ${usd(capMicros)}.` : 'Nothing was sent and nothing was spent.'}`,
+  const lines = [live ? `# Recording the ${which} incident` : '# Rehearsal: code played the AI, and no model ran', '',
+    `Store \`${STORES[which].id}\`, world ${STORES[which].hash.slice(0, 12)}. ${live ? `Model ${card.model}, prompt v4. ${cost(spent)}, under a limit of ${usd(capMicros)}.` : 'Nothing was sent and nothing was spent.'}`,
     'The store was picked by hand. Passing the checks says a run can be shown, not that the AI was right.', '',
     chosen ? `**Shown: run ${chosen.repeat}**, the first that passed every check.` : runs.some(unmade) ? '**Not finished: a spending limit stopped a run, so none is chosen yet.**' : '**No run passed every check, so none is shown.**'];
   for (const run of runs) {
@@ -128,7 +129,8 @@ function reportOf({ runs, chosen, mismatches }, { live, card, capMicros }) {
     for (const [i, a] of run.attempts.entries()) {
       lines.push('', `${i ? 'Restart' : 'Attempt'} \`${a.id}\`: ${a.status}${a.error ? ` (${a.error})` : ''}, ${cost(a.spent)}`);
       if (a.errors?.length) lines.push('', ...a.errors.map(e => `- ${e.replace(/\s+/g, ' ')}`));
-      if (a.proposal) lines.push('', `- Cause: ${a.proposal.cause}`, `- Fix: ${a.proposal.effects.map(effectText).join('; ') || 'none'}`, `- Summary: ${a.proposal.summary.replace(/\s+/g, ' ')}`);
+      if (a.proposal) lines.push('', `- Cause: ${a.proposal.cause}`, `- Fix: ${a.proposal.effects.map(effectText).join('; ') || 'none'}`, `- Summary: ${a.proposal.summary.replace(/\s+/g, ' ')}`,
+        ...a.proposal.asks.map(q => `- Asks about order ${q.order_id}: ${q.reason.replace(/\s+/g, ' ')}`), ...a.proposal.side_findings.map(f => `- Another problem it reports: ${f.summary.replace(/\s+/g, ' ')}`));
       if (a.checks.length) lines.push('', ...a.checks.map(c => `- ${c.ok ? 'pass' : 'FAIL'}: ${c.check} (${c.detail})`));
     }
     if (run.passes) lines.push('', run.misfit ? `Does not fit the demo's format yet: ${run.misfit}` : 'Fits the demo\'s format.');
@@ -154,7 +156,7 @@ const figures = cites => async function* (proposal, seen) {
   for (let i = 0; cites && i < orders.length; i += LOOP_CAPS.reads_per_turn)
     notes.push(...yield orders.slice(i, i + LOOP_CAPS.reads_per_turn).map(id => ['wc_get_order', { order_id: id }]));
   const paid = seen.flatMap(e => e.result?.items ?? []).filter(p => p.entity === 'payment' && notes.some(n => JSON.stringify(n.result.notes).includes(p.order_id)));
-  const claim = (id, tool, filters, measure, unit) => ({ id, source: { tool, from: STORE.now - 86400, to: STORE.now },
+  const claim = (id, tool, filters, measure, unit) => ({ id, source: { tool, from: STORES.first.now - 86400, to: STORES.first.now },
     filters: Object.entries(filters).map(([key, value]) => ({ key, value })), measure, unit, period: 'window', operation: 'value', whole: null, precision: 0 });
   const stuck = { woocommerce_status: 'pending', razorpay_status: 'captured' };
   yield [['propose', { ...proposal, summary: 'Paid in Razorpay and unpaid in the store: {c1}, {c2}. Messages that did not arrive: {c3}.',
@@ -162,13 +164,22 @@ const figures = cites => async function* (proposal, seen) {
     claims: [claim('c1', 'compare_records', stuck, 'count', 'orders'), claim('c2', 'compare_records', stuck, 'inr', 'rupees'),
       claim('c3', 'webhook_delivery_stats', {}, 'not_delivered', 'deliveries')] }]];
 };
-const REHEARSAL = [edited(FLOORS.no_cause, plain), edited(checklist, figures(true)), edited(checklist, figures(false))];
+// The second store's three: one that proposes a fix it does not need, and two that change nothing, the first citing the
+// website's visits.
+const visits = async function* (proposal) {
+  yield [['ga4_run_report', { dateRanges: ['2026-11-18', '2026-11-11'].map(day => ({ startDate: day, endDate: day })), dimensions: [{ name: 'date' }], metrics: [{ name: 'sessions' }], cursor: null }]];
+  yield* plain({ ...proposal, cause: 'traffic_drop', summary: 'Fewer people visited the store.', evidence_ids: ['ga4:2026-11-11', 'ga4:2026-11-18'] });
+};
+const REHEARSAL = {
+  first: [edited(FLOORS.no_cause, plain), edited(checklist, figures(true)), edited(checklist, figures(false))],
+  second: [edited(FLOORS.always_670, plain), edited(checklist, visits), edited(checklist, plain)],
+};
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   try {
-    requireThat(args.length === 0 || (args.length === 1 && args[0] === '--live'), `the only option is --live, not ${args.join(' ')}`);
-    await record({ live: args[0] === '--live' });
+    requireThat(new Set(args).size === args.length && args.every(a => ['--live', '--second'].includes(a)), `the only options are --live and --second, not ${args.join(' ')}`);
+    await record({ live: args.includes('--live'), which: args.includes('--second') ? 'second' : 'first' });
   } catch (error) {
     console.error(error.detail ? `${error.message}\n${error.detail}` : error.message);
     for (const a of error.attempts ?? []) if (a.error) console.error(`  HTTP ${a.httpStatus}: ${a.error}`);

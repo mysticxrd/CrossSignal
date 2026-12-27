@@ -1,4 +1,4 @@
-// Ticket 10: the recorder of the merchant demo's first investigation, with nothing sent. The live path is answered by
+// Tickets 10 and 13: the recorder of the merchant demo's investigations, with nothing sent. The live path is answered by
 // stubs in the provider's shape, on a ledger, a lock and a folder of the test's own.
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { codeCard, codeProvider } from '../e1/code-provider.mjs';
 import { loadPriceCard } from '../e1/price-card.mjs';
 import { PROMPTS } from '../e1/prompt.mjs';
 import { createRunLog } from '../e1/run-log.mjs';
-import { CAP_MICROS, RUNS, checkRun, demoStore, draftIncident } from '../merchant-demo/recording.mjs';
+import { CAP_MICROS, RUNS, STORES, checkRun, demoStore, draftIncident } from '../merchant-demo/recording.mjs';
 import { readIncident } from '../merchant-demo/incident.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { LIVE_CARD } from '../scripts/e1-batch.mjs';
@@ -63,6 +63,29 @@ test('a rehearsal spends nothing and shows the first run that passes, with why t
   const checks = await checkRun(forged, { store, card: codeCard('rehearsal'), system: PROMPTS.v4 });
   assert.deepEqual(checks.map(c => c.ok), [true, false, true, false, true]);
   assert.match(checks[3].detail, /10836/);
+});
+
+test('a rehearsal of the second store passes over a run that proposes a fix, and shows the first that changes nothing', { timeout: 120_000 }, async () => {
+  const { runs, chosen, report } = await record({ which: 'second', dir: folder(), log: () => {}, env: {}, fetchImpl: () => assert.fail('a rehearsal sent something') });
+  assert.deepEqual(runs.map(r => r.attempts[0].checks.map(c => c.ok)), [[false, true, true, true], [true, true, true, true], [true, true, true, true]]);
+  assert.equal(chosen.repeat, 2);
+  // The fix it proposed is reported, not hidden.
+  assert.match(report, /Run 1: not shown: it failed a check[\s\S]*Fix: update_plugin[\s\S]*Run 2: shown/);
+  const store = demoStore(STORES.second), read = readIncident(draftIncident(chosen.attempts[0].path, { store, card: codeCard('rehearsal') }));
+  assert.deepEqual([read.id, read.proposal, read.branches, read.alert.gap_pct, read.gap.explained_paise], ['no-change', null, { monitor: null }, 34.21, 0]);
+});
+
+test('a run of the second store that asks the merchant about an order, or reports another problem, says so', { timeout: 120_000 }, async () => {
+  const { root, options } = live(undefined, { which: 'second', fetchFor: () => codeProvider(card, asks).fetchImpl });
+  async function* asks(trigger) {
+    const run = fix(trigger);
+    for (let step = await run.next(); !step.done; ) step = await run.next(yield step.value.map(([tool, args]) => [tool, tool === 'propose'
+      ? { ...args, asks: [{ order_id: 10865, reason: 'Is this one wanted?' }], side_findings: [{ summary: 'Some payments failed.', evidence_ids: [] }] } : args]));
+  }
+  const { runs, chosen, report } = await record(options);
+  assert.deepEqual([chosen, claimed(root)], [null, RUNS]);
+  assert.deepEqual(runs[0].attempts[0].checks.map(c => c.ok), [true, true, true, false]);
+  assert.match(report, /^# Recording the second incident[\s\S]*No run passed every check[\s\S]*Asks about order 10865: Is this one wanted\?[\s\S]*Another problem it reports: Some payments failed/);
 });
 
 test('live runs are three, never made again, and never replaced by new ones', { timeout: 120_000 }, async () => {
