@@ -128,11 +128,30 @@ test('every figure and record in the second evidence is in its log', () => {
     ['deploy:1840000102', 'created_at', '2026-11-18 11:45:00'], ['issue:670', 'status', 'closed'], ['msg_6gr1SIUgolb2rU', 'created_at', '2026-11-18 16:49:43']]) assert.deepEqual(odd(id, field, value), [id], `${id} ${field}`);
 });
 
-test('the second reads as recorded, with nothing proposed, nothing prepared to follow and the coupon complaints told', () => {
-  const { alert, gap, proposal, branches, findings, disclosure } = readIncident(JSON.parse(next));
-  assert.deepEqual([alert.gap_pct, gap, proposal, branches], [34.21, { explained_paise: 0, untimed_paise: 0, unexplained_paise: alert.gap_paise }, null, { monitor: null }]);
+test('the second reads as recorded, with nothing proposed, a simulated follow-up and the coupon complaints told', () => {
+  const { alert, gap, proposal, findings, disclosure } = readIncident(JSON.parse(next));
+  assert.deepEqual([alert.gap_pct, gap, proposal], [34.21, { explained_paise: 0, untimed_paise: 0, unexplained_paise: alert.gap_paise }, null]);
   assert.deepEqual(findings.map(f => f.standing), ['confirmed', 'confirmed', 'confirmed', 'confirmed', 'likely', 'likely', 'unknown', 'unknown']);
   assert.match(disclosure.investigation, /DeepSeek-V4\.1-Flash.*recorded 2026-12-27/);
+  assert.equal(disclosure.consequences, 'What follows was prepared in a simulator');
+});
+
+test('changing nothing changes nothing in the store, and gives the revenue the recorded run itself went on to see', async () => {
+  const { alert, branches: { monitor } } = readIncident(JSON.parse(next)), { events: ran } = verifyChain(readFileSync(INCIDENTS.second.log, 'utf8'));
+  const { approval } = ran.find(e => e.type === 'decision'), { arguments: proposal } = ran.find(e => e.type === 'proposal');
+  assert.deepEqual([monitor.changed, monitor.connection_repaired, monitor.newly_stuck, monitor.revenue.fixed], ['none', false, { orders: 0, paise: 0 }, 'resolved']);
+  // The run watched from the next day, as it had asked to. Its first day is the second of these 48 hours.
+  const watched = ran.find(e => e.type === 'watch_window'), [day, second] = monitor.windows;
+  assert.deepEqual([day.from, second.from, second.revenue_paise, second.weeks], [alert.now, watched.from, watched.revenue_paise, watched.weeks]);
+  const from = { store: demoStore(INCIDENTS.second.store), proposal, approved: true, follows: 'a'.repeat(64), starts_at: approval.world_state_hash };
+  // The run itself refuses if the store's own hash is different after the 48 hours.
+  const { follows, applied, connection_repaired, newly_stuck, windows } = JSON.parse(next).branches.monitor;
+  assert.deepEqual({ ...await runBranch(from), follows }, { follows, applied, connection_repaired, newly_stuck, windows });
+  // It belongs to its own recording and store: neither the first store nor another log will do.
+  await assert.rejects(runBranch({ ...from, store: demoStore() }), /not the one the recording’s decision saw/);
+  const raw = JSON.parse(next);
+  raw.branches.monitor.follows = JSON.parse(committed).source.investigation.log_sha256;
+  assert.throws(() => readIncident(raw), /branches\.monitor does not follow this incident's recording/);
 });
 
 // The evidence shows neither a message's words nor that a list is complete, so what our captions add is checked here.

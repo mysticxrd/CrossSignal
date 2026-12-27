@@ -1,6 +1,6 @@
 // Writes the merchant demo's two recorded incidents, each from the log of the run that its ticket's rule chose (10 and 13).
-// What follows each decision on the first comes from the simulator (ticket 11); for the second nothing is prepared yet
-// (ticket 14). Code works out the alert, evidence and proposal, or that there is none, from the log and its store. Only
+// What follows, each decision on the first and changing nothing on the second, comes from the simulator (tickets 11 and
+// 14). Code works out the alert, evidence and proposal, or that there is none, from the log and its store. Only
 // the words below are ours. The committed log is a masked copy (e1/export.mjs): its customers are made up, but a made-up
 // phone number can be somebody's. The project replays and reads evidence only from an original, so `--log` does both
 // there. Without it, the evidence is the committed one, and must agree with the results in the masked log.
@@ -79,17 +79,18 @@ export async function recorded({ store: spec, log, file, title, steps, findings 
   const store = demoStore(spec), draft = draftIncident(path, { store, card: loadPriceCard(LIVE_CARD) }), { events } = verifyChain(readFileSync(path, 'utf8')), [{ masked }] = events;
   // The incident names the original, as the masked copy's header does.
   if (masked) { draft.source.investigation.log_sha256 = masked.original_sha256; draft.evidence = JSON.parse(readFileSync(file, 'utf8')).evidence; }
-  if (draft.proposal) await prepare(draft, { spec, store, events });
+  await prepare(draft, { spec, store, events });
   return { ...draft, title, steps: steps.map(({ id, checked, why, learned, claims }) => ({ id, checked, why, learned, claims })), findings };
 }
 export const recordedText = async (incident, path) => `${JSON.stringify(await recorded(incident, path), null, 1)}\n`;
 
-// What follows an approval and a rejection, each carried out on its own copy of the store.
+// What follows an approval and a rejection, or changing nothing, each carried out on its own copy of the store. The 48
+// hours start at the alert, as the page says. The second run asked to look again a day later, so its own watch did.
 async function prepare(draft, { spec, store, events }) {
   const from = { proposal: events.find(e => e.type === 'proposal').arguments, starts_at: events.find(e => e.type === 'decision').approval.world_state_hash,
     follows: draft.source.investigation.log_sha256 };
   draft.source.consequences = { kind: 'simulated', world_version: store.key.world_version };
-  for (const [name, approved] of [['approve', true], ['reject', false]]) draft.branches[name] = await runBranch({ ...from, store: demoStore(spec), approved });
+  for (const [name, approved] of draft.proposal ? [['approve', true], ['reject', false]] : [['monitor', true]]) draft.branches[name] = await runBranch({ ...from, store: demoStore(spec), approved });
 }
 
 // The calls in a log that returned a result, in order: [{ seq, tool, result }].

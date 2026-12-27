@@ -106,7 +106,12 @@ async function journey(size, width, height, colorScheme) {
   await on('findings', 'What was found');
   await press('See the recommendation');
   await on('decision', 'Change nothing and keep watching');
-  assert.match(await text(), /What happens in those 48 hours has not been prepared yet/, size);
+  await press('Move the clock 48 hours forward');
+  await on('later', '48 hours later');
+  assert.match(await text(), /Nothing in your store was changed[\s\S]*Revenue is back[\s\S]*Why fewer people visited/, size);
+  await press(ACCOUNT);
+  assert.equal(await page.getByText('A simulator ran a copy of this store').isVisible(), true, size);
+  await accessible('the second account');
   await everyScreen();
 
   // The visit read the two pages and sent nothing.
