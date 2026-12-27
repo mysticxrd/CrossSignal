@@ -43,7 +43,8 @@ function kindOf(value, kinds, where) {
   fields(value, ['kind', ...kinds[value.kind]], where);
   return value.kind;
 }
-function disclosureOf(source, prepared) {
+// `decides` is whether the visitor has a decision to make: with nothing proposed there is none to speak of.
+function disclosureOf(source, prepared, decides) {
   fields(source, ['investigation', 'consequences'], 'source');
   const { investigation, consequences } = source;
   const recorded = kindOf(investigation, INVESTIGATION, 'source.investigation') === 'recorded';
@@ -58,8 +59,8 @@ function disclosureOf(source, prepared) {
   return {
     store: 'Simulated store',
     investigation: recorded ? `AI investigation by ${investigation.model}, recorded ${investigation.recorded_on}. The short captions are ours, not the AI's.` : 'Example investigation written by hand. No AI ran.',
-    consequences: !prepared ? 'What follows a decision is not prepared yet' : simulated ? 'What follows each decision was prepared in a simulator' : 'What follows each decision was written by hand',
-    visitor: 'Your choices affect this demonstration only. No real money moves.',
+    consequences: !prepared ? `What follows${decides ? ' a decision' : ''} is not prepared yet` : `What follows${decides ? ' each decision' : ''} was ${simulated ? 'prepared in a simulator' : 'written by hand'}`,
+    visitor: `${decides ? 'Your choices affect this demonstration only' : 'This is only a demonstration'}. No real money moves.`,
   };
 }
 
@@ -264,7 +265,7 @@ export function readIncident(raw) {
   need(raw.format === FORMAT, `format is not ${FORMAT}`);
   need(isId(raw.id), 'id is not a short name');
   words(raw.title, 'title');
-  const disclosure = disclosureOf(raw.source, isObject(raw.branches) && Object.values(raw.branches).some(branch => branch !== null));
+  const disclosure = disclosureOf(raw.source, isObject(raw.branches) && Object.values(raw.branches).some(branch => branch !== null), raw.proposal !== null);
   checkAlert(raw.alert);
   const claims = claimsOf(raw.evidence);
   checkRevenue(raw.alert, claims);

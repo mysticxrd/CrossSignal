@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { GET } from '../app/runs/merchant/route.ts';
+import { GET as GET_SECOND } from '../app/runs/merchant/second/route.ts';
 import { readIncident } from '../merchant-demo/incident.mjs';
 import { demoHtml } from '../merchant-demo/page.mjs';
 import { EXAMPLE } from '../scripts/merchant-demo-example.mjs';
 import { drifted } from '../scripts/merchant-demo-explorer.mjs';
+import { NO_CHANGE } from '../scripts/merchant-demo-no-change.mjs';
 import { RECORDED } from '../scripts/merchant-demo-recorded.mjs';
 import { reachedFrom } from './helpers/import-walk.mjs';
 import { publicReplayGate } from '../worker/public-replay.mjs';
@@ -83,13 +85,13 @@ test('each part of the gap is shown as what it is, and the unexplained part when
   assert.deepEqual(parts(3200000, 0, 0), [['Explained', '₹32,000']]);
   // With no fix proposed, all of it is unexplained.
   const monitor = screen(page(raw => { raw.proposal = null; raw.branches = { monitor: null }; }), 'findings');
-  assert.match(words(monitor), /less than a week earlier\. This is how much of that is explained\. Unexplained ₹32,000 /);
+  assert.match(words(monitor), /less than a week earlier\. This is how much of that is explained\. Unexplained ₹32,000 No record proves what caused this\. /);
 });
 
 const opens = html => [...html.matchAll(/<button type="button" data-open="(.*?)".*?>(.*?)<\/button>/g)].map(m => m.slice(1));
 
 test('every finding with evidence opens its own claim, and one without says there is none', () => {
-  for (const path of [EXAMPLE, RECORDED]) {
+  for (const path of [EXAMPLE, RECORDED, NO_CHANGE]) {
     const raw = JSON.parse(readFileSync(path, 'utf8')), html = demoHtml(readIncident(raw)), listed = screen(html, 'findings').split('Every check behind this')[0];
     const items = listed.match(/<li>.*?<\/li>/g);
     assert.equal(items.length, raw.findings.length);
@@ -200,6 +202,8 @@ test('only a decision with a prepared branch has a result screen, and each leads
   assert.deepEqual(results(raw => { raw.branches.approve = null; }), ['reject']);
   assert.deepEqual(results(raw => { raw.branches = { approve: null, reject: null }; }), []);
   assert.deepEqual(results(raw => { raw.proposal = null; raw.branches = { monitor: null }; }), []);
+  assert.match(second(), /data-screen="later" hidden data-result=""/);
+  assert.deepEqual(goes(screen(second(), 'later')), ['decision', 'alert']);
   assert.deepEqual(['approve', 'later', 'reject'].map(name => goes(screen(page(), name))), [['later', 'decision', 'alert'], ['approve', 'alert'], ['decision', 'alert']]);
 });
 
@@ -226,17 +230,64 @@ test('the account of what is AI, code and simulation says only what the incident
   const told = html => words(html.match(/<section class="account">.*?<\/section>/s)[0]);
   const recorded = told(demoHtml(readIncident(JSON.parse(readFileSync(RECORDED, 'utf8')))));
   assert.match(recorded, /AI An AI chose what to look up.*no AI runs while you are here\. People worded the checks and findings you read\. .*Code Ordinary code .*Simulation The store.*made up\. A simulator carried out each decision/);
-  assert.match(told(page()), /AI None\. This example was written by hand\./);
-  assert.doesNotMatch(told(page()), /An AI|A simulator|People/);
+  assert.match(told(page()), /AI None\. This example was written by hand\. Code Ordinary code checks that the figures agree/);
+  assert.doesNotMatch(told(page()), /An AI|A simulator|People|raises the alert|works out every figure/);
   // One decision was not prepared, so it does not say that each was carried out.
   const raw = JSON.parse(readFileSync(RECORDED, 'utf8'));
   raw.branches.approve = null;
   assert.doesNotMatch(told(demoHtml(readIncident(raw))), /A simulator/);
 });
 
-test('nothing on the public page promises a second incident', () => {
-  const html = words(demoHtml(readIncident(JSON.parse(readFileSync(RECORDED, 'utf8')))).replace(/<(style|script).*?<\/\1>/gs, ''));
-  assert.doesNotMatch(html, /(?:second|next|another|other|more) incident|incidents|coming soon|no[- ]change/i);
+// What a reader sees, without the page's style, script and evidence templates.
+const shown = html => words(html.replace(/<(style|script|template).*?<\/\1>/gs, ''));
+
+test('the second incident is offered only once the first is finished, and without its answer', async () => {
+  const html = await GET().text(), offers = name => screen(html, name).match(/<div data-next>.*?<\/div>/s)?.[0];
+  assert.equal(html.match(/data-next>/g).length, 2);
+  for (const name of ['later', 'reject']) {
+    assert.match(offers(name), /<a href="\/runs\/merchant\/second">See the second incident<\/a>/, name);
+    assert.doesNotMatch(offers(name), /traffic|visit|no[- ]change|nothing/i);
+    // The first store can be left with a broken connection, so the second incident is not that store's.
+    assert.match(offers(name), /at a different store/);
+  }
+  const rest = shown(html.replace(/<div data-next>.*?<\/div>/gs, ''));
+  assert.doesNotMatch(rest, /(?:second|next|another|other|more) incident|incidents|coming soon|no[- ]change/i);
+  // An incident with none after it offers nothing.
+  for (const last of [await GET_SECOND().text(), page()]) assert.doesNotMatch(last, /data-next>|<a /);
+});
+
+const second = (edit = () => {}) => { const raw = JSON.parse(readFileSync(NO_CHANGE, 'utf8')); edit(raw); return demoHtml(readIncident(raw)); };
+
+test('each incident carries only its own disclosure', async () => {
+  const [first, next] = [await GET().text(), await GET_SECOND().text()].map(shown);
+  assert.notEqual(...[await GET().text(), await GET_SECOND().text()].map(html => html.match(/<title>(.*?)<\/title>/)[1]));
+  assert.match(first, /AI investigation by .*prepared in a simulator/);
+  assert.doesNotMatch(first, /written by hand|No AI ran/);
+  assert.match(next, /Example investigation written by hand\. No AI ran\. .*What follows was written by hand .*No real money moves/);
+  assert.doesNotMatch(next, /AI investigation|recorded|simulator|[Yy]our choices/);
+});
+
+test('with no change recommended, nothing asks for a decision or hints that one is missing', () => {
+  const html = second(), card = screen(html, 'decision');
+  assert.match(words(card), /Change nothing and keep watching .*no repair to make in your store\. .*Unexplained ₹1,26,000/);
+  assert.deepEqual(goes(card), ['later', 'findings']);
+  assert.match(screen(html, 'findings'), /See the recommendation/);
+  assert.doesNotMatch(html, /<button[^>]*(?:data-decide| disabled)/);
+  assert.doesNotMatch(shown(html), /approv|reject|decision|decide|\bfix\b|proposed|not available/i);
+  // With no follow-up prepared the card says so, and offers no clock to move.
+  const none = second(raw => { raw.branches.monitor = null; });
+  assert.deepEqual(goes(screen(none, 'decision')), ['findings']);
+  assert.match(words(screen(none, 'decision')), /has not been prepared yet/);
+  assert.match(shown(none), /What follows is not prepared yet/);
+});
+
+test('48 hours after changing nothing, revenue is back and why visits fell is still unknown', () => {
+  const later = words(screen(second(), 'later'));
+  assert.match(later, /reads 2026-12-12 00:00 IST \. Nothing in your store was changed\. Did any orders get stuck\? No\. .*Yes\. Revenue is back .*First day ₹4,18,500 7% below the usual ₹4,50,000.*Second day ₹4,41,000 2% below/);
+  assert.match(later, /What is still unknown .*They do not answer: Why fewer people visited your store on 9 December\./);
+  // Whatever the revenue did, and only what the findings left unknown.
+  assert.match(words(screen(second(raw => { raw.branches.monitor.windows.forEach(w => { w.revenue_paise = 30000000; }); }), 'later')), /No\. Revenue is still down\. .*What is still unknown/);
+  assert.doesNotMatch(words(screen(second(raw => { raw.findings.pop(); }), 'later')), /still unknown/);
 });
 
 test('a partly applied fix names the orders left out 48 hours later, and counts only the others', () => {
@@ -253,28 +304,23 @@ test('every way of not knowing says why in plain words', () => {
   assert.match(result('later', raw => { raw.branches.approve.windows[0].revenue_paise = 10500000; }), /5% above the usual/);
 });
 
-test('with no fix proposed there is nothing to approve', () => {
-  const none = edit => { edit.proposal = null; edit.branches = { monitor: null }; };
-  assert.deepEqual(buttons(decision(none)), []);
-  assert.match(words(decision(none)), /No change is proposed .*nothing to approve\. Unexplained ₹32,000/);
-  assert.match(screen(page(none), 'findings'), /See the decision/);
-});
-
 // The deployed Worker has no disk, so a file read as a module loads would break the page there and nowhere else.
 test('nothing the page loads reads a file as it loads, sends a request or reads a key', () => {
-  const reached = reachedFrom('app/runs/merchant/route.ts');
+  const reached = [...new Set(['app/runs/merchant/route.ts', 'app/runs/merchant/second/route.ts'].flatMap(file => reachedFrom(file)))];
   assert.ok(reached.includes('e1/merchant-evidence-html.mjs'), 'the walk follows imports');
   // The one that can read a file does so only when loadDaily is called, and the page never calls it.
   assert.deepEqual(reached.filter(file => /node:fs/.test(readFileSync(file, 'utf8'))), ['db/benchmark/ga4-daily.mjs']);
   assert.deepEqual(reached.filter(file => /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|process\.env/.test(readFileSync(file, 'utf8'))), []);
 });
 
-test('the public gate serves the page to a read and refuses anything else', async () => {
-  const gate = method => publicReplayGate(new Request('https://crosssignal.example.workers.dev/runs/merchant', { method }));
-  assert.equal(gate('GET'), null);
-  assert.equal(gate('HEAD'), null);
-  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) assert.equal(gate(method).status, 405, method);
-  const response = GET();
-  assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
-  assert.equal(await response.text(), demoHtml(readIncident(JSON.parse(readFileSync(RECORDED, 'utf8')))));
+test('the public gate serves both pages to a read and refuses anything else', async () => {
+  for (const [path, get, html] of [['', GET, demoHtml(readIncident(JSON.parse(readFileSync(RECORDED, 'utf8'))), '/runs/merchant/second')], ['/second', GET_SECOND, second()]]) {
+    const gate = method => publicReplayGate(new Request(`https://crosssignal.example.workers.dev/runs/merchant${path}`, { method }));
+    assert.equal(gate('GET'), null);
+    assert.equal(gate('HEAD'), null);
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) assert.equal(gate(method).status, 405, method);
+    const response = get();
+    assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
+    assert.equal(await response.text(), html);
+  }
 });

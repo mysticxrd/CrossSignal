@@ -4,6 +4,7 @@ import test from 'node:test';
 import { gapPct } from '../e1/trigger.mjs';
 import { readIncident } from '../merchant-demo/incident.mjs';
 import { EXAMPLE, exampleText } from '../scripts/merchant-demo-example.mjs';
+import { NO_CHANGE, noChangeText } from '../scripts/merchant-demo-no-change.mjs';
 import { PRIVATE } from './fixtures/e1-evidence.mjs';
 
 const committed = readFileSync(EXAMPLE, 'utf8').replace(/\r\n/g, '\n');
@@ -28,6 +29,18 @@ test('the fictional incident reads as designed, and its committed file is what t
   assert.match(disclosure.investigation, /written by hand\. No AI ran/);
   assert.match(disclosure.consequences, /written by hand/);
   for (const secret of PRIVATE) assert.ok(!committed.includes(secret), secret);
+});
+
+test('the no-change incident reads as designed, and its committed file is what the evidence code makes', () => {
+  const text = readFileSync(NO_CHANGE, 'utf8').replace(/\r\n/g, '\n');
+  assert.equal(noChangeText(), text);
+  const { alert, findings, gap, proposal, disclosure, branches: { monitor } } = readIncident(JSON.parse(text));
+  assert.deepEqual([alert.gap_pct, gap.unexplained_paise, proposal], [28, alert.gap_paise, null]);
+  assert.deepEqual(findings.map(f => f.standing), ['confirmed', 'confirmed', 'confirmed', 'likely', 'unknown']);
+  assert.deepEqual([monitor.newly_stuck.orders, monitor.revenue.fixed], [0, 'resolved']);
+  assert.match(disclosure.investigation, /written by hand\. No AI ran/);
+  assert.equal(disclosure.consequences, 'What follows was written by hand');
+  for (const secret of PRIVATE) assert.ok(!text.includes(secret), secret);
 });
 
 test('a finding is only as certain as the claim behind it', () => {

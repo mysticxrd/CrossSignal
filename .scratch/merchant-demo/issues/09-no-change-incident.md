@@ -4,8 +4,8 @@
 
 **Blocked by:** 12
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The incident passes the same reader and carries its own disclosure.
-- [ ] There is no approval button, and nothing suggests one is missing.
-- [ ] Advancing the clock shows the follow-up, and why traffic fell stays Unknown.
+- [x] The incident passes the same reader and carries its own disclosure.
+- [x] There is no approval button, and nothing suggests one is missing.
+- [x] Advancing the clock shows the follow-up, and why traffic fell stays Unknown.

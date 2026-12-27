@@ -1,25 +1,27 @@
-// Ticket 12: the public incident from alert to follow-up, through each decision, with the keyboard alone, and an
-// accessibility check of every screen on the way. Run with
+// The public incidents from alert to follow-up, the first through each decision and then the second it offers, with the
+// keyboard alone and an accessibility check of every screen on the way. Run with
 //   node --import tsx tests/merchant-demo-journey-browser.mjs [address of a running build]
-// where Playwright and Chrome are available; axe-core comes with the lint packages. With no address it checks the page as this checkout makes it.
+// where Playwright and Chrome are available; axe-core comes with the lint packages. With no address it checks the pages as this checkout makes them.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { GET } from '../app/runs/merchant/route.ts';
+import { GET as GET_SECOND } from '../app/runs/merchant/second/route.ts';
 
 const require = createRequire(import.meta.url), { chromium } = require('playwright');
-const AXE = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'), html = await GET().text();
-const served = process.argv[2], address = served ?? 'http://fictional.test/runs/merchant';
+const AXE = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'), html = await GET().text(), second = await GET_SECOND().text();
+const served = process.argv[2], address = served ?? 'http://fictional.test/runs/merchant', after = new URL('/runs/merchant/second', address).href;
 const APPROVE = 'Approve (simulated store)', REJECT = 'Reject (simulated store)', ACCOUNT = 'What is AI, code and simulation here?';
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 
 async function journey(size, width, height, colorScheme) {
-  const page = await browser.newPage({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' }), asked = [], errors = [], seen = [];
+  const page = await browser.newPage({ viewport: { width, height }, colorScheme, reducedMotion: 'reduce' }), asked = [], errors = [];
+  let seen = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('request', r => asked.push(`${r.method()} ${r.url()}`));
-  if (!served) await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: html }));
+  if (!served) await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: route.request().url() === after ? second : html }));
   await page.goto(address);
-  if (served) assert.equal(await (await page.request.get(address)).text(), html, 'the build serves this checkout’s page');
+  if (served) for (const [url, body] of [[address, html], [after, second]]) assert.equal(await (await page.request.get(url)).text(), body, 'the build serves this checkout’s page');
 
   // Tab until the control has the focus, as a reader would, and see that the page shows where the focus is.
   const reach = async name => {
@@ -88,9 +90,29 @@ async function journey(size, width, height, colorScheme) {
   await on('reject', 'Nothing was changed');
   assert.match(await text(), /this incident is closed/, size);
 
-  // Every screen the page has was reached, and the visit read one page and sent nothing.
-  assert.deepEqual([...new Set(seen)].sort(), (await page.locator('[data-screen]').evaluateAll(all => all.map(s => s.dataset.screen))).sort(), size);
-  assert.deepEqual(asked.filter(a => !a.endsWith('/favicon.ico')), [`GET ${address}`], size);
+  // Every screen the page has was reached.
+  const everyScreen = async () =>   assert.deepEqual([...new Set(seen)].sort(), (await page.locator('[data-screen]').evaluateAll(all => all.map(s => s.dataset.screen))).sort(), size);
+  await everyScreen();
+
+  // The second incident, which has nothing to decide.
+  seen = [];
+  await press('See the second incident');
+  await page.waitForURL(after);
+  await on('alert', 'down 28%');
+  await press('See what was checked');
+  for (let n = 1; n < 4; n++) { await on(`check-${n}`, `check ${n} of 4`); await press('Next check'); }
+  await on('check-4', 'check 4 of 4');
+  await press('See the findings');
+  await on('findings', 'What was found');
+  await press('See the recommendation');
+  await on('decision', 'Change nothing and keep watching');
+  await press('Move the clock 48 hours forward');
+  await on('later', '48 hours later');
+  assert.match(await text(), /Nothing in your store was changed[\s\S]*Revenue is back[\s\S]*Why fewer people visited your store/, size);
+  await everyScreen();
+
+  // The visit read the two pages and sent nothing.
+  assert.deepEqual(asked.filter(a => !a.endsWith('/favicon.ico')), [`GET ${address}`, `GET ${after}`], size);
   assert.deepEqual(errors, []);
   await page.close();
   console.log(`${size}: ok`);

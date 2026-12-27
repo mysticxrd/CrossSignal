@@ -6,12 +6,13 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GET } from '../app/runs/merchant/route.ts';
+import { GET as GET_SECOND } from '../app/runs/merchant/second/route.ts';
 import { readIncident } from '../merchant-demo/incident.mjs';
 import { demoHtml } from '../merchant-demo/page.mjs';
 import { EXAMPLE } from '../scripts/merchant-demo-example.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const html = await GET().text(), shots = process.argv[2];
+const html = await GET().text(), second = await GET_SECOND().text(), shots = process.argv[2];
 // How deciding behaves in every order of clicks is tried on the handwritten example, and on a version of it whose fix changed
 // only four of the six orders. The public incident's own results are looked at once each.
 const example = (edit = () => {}) => { const raw = JSON.parse(readFileSync(EXAMPLE, 'utf8')); edit(raw); return demoHtml(readIncident(raw)); };
@@ -232,4 +233,57 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await page.close();
   console.log(`${size}, deciding: ok`);
 }
+
+// The second incident: opened from the first, watched with nothing to decide, and left again with the browser's Back.
+await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'], ['small phone', 320, 568, 'dark']].map(async ([size, width, height, colorScheme]) => {
+  const page = await browser.newPage({ viewport: { width, height }, colorScheme }), errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: route.request().url().endsWith('/second') ? second : html }));
+  await page.goto('http://fictional.test/runs/merchant');
+  const button = name => page.locator('[data-screen]:not([hidden])').getByRole('button', { name, exact: true }), next = page.getByRole('link', { name: 'See the second incident' });
+  const on = async (heading, where) => assert.deepEqual(await page.evaluate(() => {
+    const strip = document.querySelector('.strip').getBoundingClientRect();
+    return { heading: document.querySelector('[data-screen]:not([hidden]) h1').textContent.trim(), disclosed: strip.top >= 0 && strip.bottom <= innerHeight, sideways: document.documentElement.scrollWidth > innerWidth };
+  }), { heading, disclosed: true, sideways: false }, `${size}: ${where ?? heading}`);
+  const shot = async name => { await page.waitForFunction(() => !document.getAnimations().length); if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-second-${name}.png`), fullPage: true }); };
+  for (const name of ['See what was checked', 'Skip to findings', 'See the proposed fix']) await button(name).click();
+  assert.equal(await next.count(), 0, `${size}: no offer before the first incident is finished`);
+  // The second half of a double-click on Reject falls on the link, put under the pointer on purpose, and does not follow it.
+  const under = await page.addStyleTag({ content: '[data-next] a{position:fixed;inset:0;width:100%}' });
+  await button('Reject (simulated store)').dblclick();
+  await on('Nothing was changed', 'a double-click');
+  await under.evaluate(style => style.remove());
+  assert.equal(new URL(page.url()).pathname, '/runs/merchant', size);
+  assert.ok((await next.boundingBox()).height >= 44, `${size}: the link is large enough to touch`);
+  await shot('offer');
+  await next.click();
+  await page.waitForURL('**/second');
+  await on('Your store’s revenue is down 28%');
+  await shot('alert');
+  await button('See what was checked').click();
+  await shot('check');
+  await button('Skip to findings').click();
+  await on('What was found');
+  await shot('findings');
+  const clock = await page.addStyleTag({ content: '[data-screen=decision] [data-go=later]{position:fixed;inset:0;width:100%}' });
+  await button('See the recommendation').dblclick();
+  await on('Change nothing and keep watching', 'a double-click on the recommendation');
+  await clock.evaluate(style => style.remove());
+  await shot('recommendation');
+  // Its second half falls on the new screen, here on a button put under the pointer on purpose.
+  const restart = await page.addStyleTag({ content: '[data-screen=later] [data-restart]{position:fixed;inset:0;width:100%}' });
+  await button('Move the clock 48 hours forward').dblclick();
+  await on('48 hours later', 'a double-click on the clock');
+  await restart.evaluate(style => style.remove());
+  await shot('later');
+  await button('Back to the recommendation').click();
+  await on('Change nothing and keep watching', 'back from the follow-up');
+  await page.goBack();
+  await on('48 hours later', 'browser Back');
+  await button('Start again').click();
+  await on('Your store’s revenue is down 28%', 'started again');
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log(`${size}, second incident: ok`);
+}));
 await browser.close();

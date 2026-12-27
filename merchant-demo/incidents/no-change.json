@@ -1,0 +1,712 @@
+{
+ "format": "crosssignal-merchant-demo-v1",
+ "id": "no-change",
+ "title": "Fewer people visited the store, and nothing in it needs changing",
+ "source": {
+  "investigation": {
+   "kind": "fictional"
+  },
+  "consequences": {
+   "kind": "fictional"
+  }
+ },
+ "alert": {
+  "now": 1796841000,
+  "dip_window": {
+   "from": 1796754600,
+   "to": 1796841000
+  },
+  "dip_revenue_paise": 32400000,
+  "comparison_window": {
+   "from": 1796149800,
+   "to": 1796236200
+  },
+  "comparison_revenue_paise": 45000000,
+  "gap_paise": 12600000,
+  "gap_pct": 28,
+  "threshold_pct": 25
+ },
+ "steps": [
+  {
+   "id": "traffic",
+   "checked": "Website visits and checkouts",
+   "why": "Fewer visitors would mean fewer sales.",
+   "learned": "Your store had 2,880 visits, against 4,000 a week earlier. Checkouts fell by about the same share.",
+   "claims": [
+    "record:ga4:2026-12-09",
+    "record:ga4:2026-12-02"
+   ]
+  },
+  {
+   "id": "payments",
+   "checked": "Payments taken by Razorpay",
+   "why": "If payments were failing, less money would come in.",
+   "learned": "Razorpay took ₹3,24,000, exactly what your store counted. Eight payments failed, against 11 a week earlier.",
+   "claims": [
+    "c2",
+    "c3",
+    "c4"
+   ]
+  },
+  {
+   "id": "records",
+   "checked": "Razorpay payments against store orders",
+   "why": "The store and Razorpay should agree on who has paid.",
+   "learned": "They agree. All 162 payments belong to orders that your store counts as paid.",
+   "claims": [
+    "c5",
+    "c6"
+   ]
+  },
+  {
+   "id": "messages",
+   "checked": "The messages Razorpay sends the store",
+   "why": "The store marks an order paid when Razorpay tells it to.",
+   "learned": "Every payment message arrived.",
+   "claims": [
+    "c7"
+   ]
+  }
+ ],
+ "findings": [
+  {
+   "id": "orders-match",
+   "text": "Every payment Razorpay took matches an order that your store counts as paid.",
+   "claim": "c5"
+  },
+  {
+   "id": "visits",
+   "text": "Your store had 2,880 visits on 9 December.",
+   "claim": "record:ga4:2026-12-09"
+  },
+  {
+   "id": "visits-before",
+   "text": "It had 4,000 visits on the same day a week earlier.",
+   "claim": "record:ga4:2026-12-02"
+  },
+  {
+   "id": "cause",
+   "text": "Your store probably took less money because fewer people visited it.",
+   "claim": "cause"
+  },
+  {
+   "id": "why-fewer",
+   "text": "Why fewer people visited your store on 9 December.",
+   "claim": null
+  }
+ ],
+ "evidence": {
+  "status": "ready",
+  "citations": [
+   {
+    "ref": "ga4:2026-12-02",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "ga4:2026-12-02"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "ga4:2026-12-09",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "ga4:2026-12-09"
+    ],
+    "named_by": []
+   }
+  ],
+  "claims": [
+   {
+    "id": "cause",
+    "kind": "explanation",
+    "label": "inferred",
+    "text": "a drop in traffic",
+    "within": [
+     "cause"
+    ],
+    "context": [
+     0,
+     1
+    ]
+   },
+   {
+    "id": "summary",
+    "kind": "explanation",
+    "label": "inferred",
+    "text": null,
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1
+    ]
+   },
+   {
+    "id": "c1",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "revenue (paid orders) fell 28% between 2026-12-09 00:00 and 2026-12-10 00:00 IST, to ₹3,24,000.00 from ₹4,50,000.00 in the same hours a week earlier",
+    "report": "store_revenue",
+    "why": null,
+    "working": {
+     "operation": "change",
+     "measure": "inr",
+     "unit": "rupees",
+     "as_of": "2026-12-10 00:00:00",
+     "asked_to": "2026-12-10 00:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "orders",
+       "value": "paid"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-12-09 00:00:00",
+       "to": "2026-12-10 00:00:00"
+      },
+      {
+       "name": "week_before",
+       "from": "2026-12-02 00:00:00",
+       "to": "2026-12-03 00:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "₹3,24,000.00",
+        "₹4,50,000.00"
+       ],
+       "group": [
+        {
+         "key": "orders",
+         "value": "paid"
+        },
+        {
+         "key": "woocommerce_status",
+         "value": "processing"
+        }
+       ]
+      }
+     ],
+     "left_out": 1,
+     "totals": [
+      "₹3,24,000.00",
+      "₹4,50,000.00"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1
+    ]
+   },
+   {
+    "id": "c2",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "revenue (status captured) fell 28% between 2026-12-09 00:00 and 2026-12-10 00:00 IST, to ₹3,24,000.00 from ₹4,50,000.00 in the same hours a week earlier",
+    "report": "payment_outcomes",
+    "why": null,
+    "working": {
+     "operation": "change",
+     "measure": "inr",
+     "unit": "rupees",
+     "as_of": "2026-12-10 00:00:00",
+     "asked_to": "2026-12-10 00:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "status",
+       "value": "captured"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-12-09 00:00:00",
+       "to": "2026-12-10 00:00:00"
+      },
+      {
+       "name": "week_before",
+       "from": "2026-12-02 00:00:00",
+       "to": "2026-12-03 00:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "₹3,24,000.00",
+        "₹4,50,000.00"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "upi"
+        },
+        {
+         "key": "status",
+         "value": "captured"
+        }
+       ]
+      }
+     ],
+     "left_out": 1,
+     "totals": [
+      "₹3,24,000.00",
+      "₹4,50,000.00"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1
+    ]
+   },
+   {
+    "id": "c3",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "payments (status failed) came to 8 between 2026-12-09 00:00 and 2026-12-10 00:00 IST",
+    "report": "payment_outcomes",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "count",
+     "unit": "payments",
+     "as_of": "2026-12-10 00:00:00",
+     "asked_to": "2026-12-10 00:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "status",
+       "value": "failed"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-12-09 00:00:00",
+       "to": "2026-12-10 00:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "8"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "upi"
+        },
+        {
+         "key": "status",
+         "value": "failed"
+        }
+       ]
+      }
+     ],
+     "left_out": 1,
+     "totals": [
+      "8"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1
+    ]
+   },
+   {
+    "id": "c4",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "payments (status failed) came to 11 between 2026-12-02 00:00 and 2026-12-03 00:00 IST",
+    "report": "payment_outcomes",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "count",
+     "unit": "payments",
+     "as_of": "2026-12-10 00:00:00",
+     "asked_to": "2026-12-10 00:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "status",
+       "value": "failed"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "week_before",
+       "from": "2026-12-02 00:00:00",
+       "to": "2026-12-03 00:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "11"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "upi"
+        },
+        {
+         "key": "status",
+         "value": "failed"
+        }
+       ]
+      }
+     ],
+     "left_out": 1,
+     "totals": [
+      "11"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1
+    ]
+   },
+   {
+    "id": "c5",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "orders (store status processing, Razorpay status captured) came to 162 between 2026-12-09 00:00 and 2026-12-10 00:00 IST",
+    "report": "compare_records",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "count",
+     "unit": "orders",
+     "as_of": "2026-12-10 00:00:00",
+     "asked_to": "2026-12-10 00:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "woocommerce_status",
+       "value": "processing"
+      },
+      {
+       "key": "razorpay_status",
+       "value": "captured"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-12-09 00:00:00",
+       "to": "2026-12-10 00:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "162"
+       ],
+       "group": [
+        {
+         "key": "woocommerce_status",
+         "value": "processing"
+        },
+        {
+         "key": "razorpay_status",
+         "value": "captured"
+        }
+       ]
+      }
+     ],
+     "left_out": 0,
+     "totals": [
+      "162"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1
+    ]
+   },
+   {
+    "id": "c6",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "payments (status captured) came to 162 between 2026-12-09 00:00 and 2026-12-10 00:00 IST",
+    "report": "payment_outcomes",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "count",
+     "unit": "payments",
+     "as_of": "2026-12-10 00:00:00",
+     "asked_to": "2026-12-10 00:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "status",
+       "value": "captured"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-12-09 00:00:00",
+       "to": "2026-12-10 00:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "162"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "upi"
+        },
+        {
+         "key": "status",
+         "value": "captured"
+        }
+       ]
+      }
+     ],
+     "left_out": 1,
+     "totals": [
+      "162"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1
+    ]
+   },
+   {
+    "id": "c7",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "webhook deliveries that never succeeded (event payment.captured) came to 0 between 2026-12-09 00:00 and 2026-12-10 00:00 IST",
+    "report": "webhook_delivery_stats",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "not_delivered",
+     "unit": "deliveries",
+     "as_of": "2026-12-10 00:00:00",
+     "asked_to": "2026-12-10 00:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "event",
+       "value": "payment.captured"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-12-09 00:00:00",
+       "to": "2026-12-10 00:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "0"
+       ],
+       "group": [
+        {
+         "key": "event",
+         "value": "payment.captured"
+        }
+       ]
+      }
+     ],
+     "left_out": 0,
+     "totals": [
+      "0"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1
+    ]
+   },
+   {
+    "id": "record:ga4:2026-12-02",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "ga4:2026-12-02",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "ga4:2026-12-02"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:ga4:2026-12-09",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "ga4:2026-12-09",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "ga4:2026-12-09"
+    ],
+    "named_by": []
+   }
+  ],
+  "records": [
+   {
+    "id": "ga4:2026-12-02",
+    "kind": "traffic_day",
+    "source": "Google Analytics",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-12-10 00:00:00",
+      "fields": {
+       "sessions": 4000,
+       "checkouts": 230,
+       "currency": "INR"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "ga4:2026-12-09",
+    "kind": "traffic_day",
+    "source": "Google Analytics",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-12-10 00:00:00",
+      "fields": {
+       "sessions": 2880,
+       "checkouts": 166,
+       "currency": "INR"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": []
+   }
+  ]
+ },
+ "proposal": null,
+ "branches": {
+  "monitor": {
+   "follows": null,
+   "applied": [],
+   "connection_repaired": false,
+   "newly_stuck": {
+    "orders": 0,
+    "paise": 0
+   },
+   "windows": [
+    {
+     "from": 1796841000,
+     "to": 1796927400,
+     "revenue_paise": 41850000,
+     "sale_week": false,
+     "weeks": [
+      {
+       "from": 1796236200,
+       "revenue_paise": 45000000
+      },
+      {
+       "from": 1795631400,
+       "revenue_paise": 44000000
+      },
+      {
+       "from": 1795026600,
+       "revenue_paise": 46000000
+      }
+     ]
+    },
+    {
+     "from": 1796927400,
+     "to": 1797013800,
+     "revenue_paise": 44100000,
+     "sale_week": false,
+     "weeks": [
+      {
+       "from": 1796322600,
+       "revenue_paise": 45000000
+      },
+      {
+       "from": 1795717800,
+       "revenue_paise": 44000000
+      },
+      {
+       "from": 1795113000,
+       "revenue_paise": 46000000
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
