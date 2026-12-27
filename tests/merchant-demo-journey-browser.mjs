@@ -91,7 +91,7 @@ async function journey(size, width, height, colorScheme) {
   assert.match(await text(), /this incident is closed/, size);
 
   // Every screen the page has was reached.
-  const everyScreen = async () =>   assert.deepEqual([...new Set(seen)].sort(), (await page.locator('[data-screen]').evaluateAll(all => all.map(s => s.dataset.screen))).sort(), size);
+  const everyScreen = async () => assert.deepEqual([...new Set(seen)].sort(), (await page.locator('[data-screen]').evaluateAll(all => all.map(s => s.dataset.screen))).sort(), size);
   await everyScreen();
 
   // The second incident, which has nothing to decide.
@@ -108,14 +108,18 @@ async function journey(size, width, height, colorScheme) {
   await on('decision', 'Change nothing and keep watching');
   await press('Move the clock 48 hours forward');
   await on('later', '48 hours later');
-  assert.match(await text(), /Nothing in your store was changed[\s\S]*Revenue is back[\s\S]*Why fewer people visited/, size);
+  assert.match(await text(), /Nothing in your store was changed[\s\S]*Revenue is back[\s\S]*Why fewer people visited[\s\S]*What the two incidents show[\s\S]*does not prove that a revenue drop is solved/, size);
   await press(ACCOUNT);
-  assert.equal(await page.getByText('A simulator ran a copy of this store').isVisible(), true, size);
+  assert.equal(await page.getByText('In both incidents, an AI chose what to look up').isVisible(), true, size);
   await accessible('the second account');
   await everyScreen();
+  // The way back leads to the first one's alert.
+  await press('Go to the first incident');
+  await page.waitForURL(new URL('/runs/merchant', address).href);
+  await on('alert', 'down 25.72%');
 
   // The visit read the two pages and sent nothing.
-  assert.deepEqual(asked.filter(a => !a.endsWith('/favicon.ico')), [`GET ${address}`, `GET ${after}`], size);
+  assert.deepEqual(asked.filter(a => !a.endsWith('/favicon.ico')), [`GET ${address}`, `GET ${after}`, `GET ${address}`], size);
   assert.deepEqual(errors, []);
   await page.close();
   console.log(`${size}: ok`);

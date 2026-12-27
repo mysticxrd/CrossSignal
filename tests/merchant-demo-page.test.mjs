@@ -255,8 +255,32 @@ test('the second incident is offered only once the first is finished, and withou
   }
   const rest = shown(html.replace(/<div data-next>.*?<\/div>/gs, ''));
   assert.doesNotMatch(rest, /(?:second|next|another|other|more) incident|incidents|coming soon|no[- ]change/i);
-  // An incident with none after it offers nothing.
-  for (const last of [await GET_SECOND().text(), page()]) assert.doesNotMatch(last, /data-next>|<a /);
+  // An incident with none after it offers nothing, and with none before it has nothing to compare.
+  assert.doesNotMatch(await GET_SECOND().text(), /See the second incident/);
+  assert.doesNotMatch(page(), /data-next>|<a /);
+});
+
+const recorded = which => readIncident(JSON.parse(readFileSync(INCIDENTS[which].file, 'utf8')));
+const both = (edit = () => {}) => { const incident = structuredClone(recorded('first')); edit(incident); return demoHtml(recorded('second'), { before: { incident, href: '/runs/merchant' } }); };
+const CLOSING = /<div data-next>.*?<\/div>/s;
+
+test('the last incident closes with what the two show, true whatever the visitor chose', async () => {
+  const html = await GET_SECOND().text(), closing = html.match(CLOSING)[0];
+  assert.equal(html.match(/data-next>/g).length, 1);
+  assert.ok(screen(html, 'later').includes(closing), 'only once the last incident is finished');
+  assert.match(words(closing), /What the two incidents show .*at a different store, .*7 orders worth ₹27,247\.47, .*would still leave ₹87,993\.81 of the drop unexplained\. .*nothing to repair.*does not prove that a revenue drop is solved/);
+  assert.match(closing, /<a href="\/runs\/merchant">Go to the first incident<\/a>/);
+  // This page cannot know what was chosen in the first incident, or whether it was opened. Nor did either problem end.
+  assert.doesNotMatch(words(closing), /\byou\b|approv|reject|recover|is back|\bended\b|was fixed/i);
+  // The figures are the first incident's own.
+  assert.match(words(both(i => { i.proposal.orders.length = 1; i.proposal.recoverable_paise = 100000; i.gap.unexplained_paise = 200000; }).match(CLOSING)[0]), /1 order worth ₹1,000, .*leave ₹2,000 of/);
+});
+
+test('the last account covers both incidents, and is refused when they were not made alike', async () => {
+  const account = html => words(html.match(/<section class="account">.*?<\/section>/s)[0]);
+  assert.match(account(await GET_SECOND().text()), /AI In both incidents, an AI .*no AI runs while you are here.*Code In both incidents, .*Simulation Both stores, .*made up\. .*each decision in the first incident .*this store through the next 48 hours, with nothing changed/);
+  assert.doesNotMatch(account(await GET().text()), /both|incident/i);
+  for (const edit of [i => { i.source.investigation.kind = 'handwritten'; }, i => { i.source.consequences.kind = 'handwritten'; }, i => { i.branches.reject = null; }]) assert.throws(() => both(edit), /One account of two incidents/);
 });
 
 // The handwritten second incident, whose figures tests may change.
@@ -333,7 +357,7 @@ test('nothing the page loads reads a file as it loads, sends a request or reads 
 });
 
 test('the public gate serves both pages to a read and refuses anything else', async () => {
-  for (const [path, get, html] of [['', GET, demoHtml(readIncident(JSON.parse(readFileSync(INCIDENTS.first.file, 'utf8'))), '/runs/merchant/second')], ['/second', GET_SECOND, demoHtml(readIncident(JSON.parse(readFileSync(INCIDENTS.second.file, 'utf8'))))]]) {
+  for (const [path, get, html] of [['', GET, demoHtml(recorded('first'), { next: '/runs/merchant/second' })], ['/second', GET_SECOND, both()]]) {
     const gate = method => publicReplayGate(new Request(`https://crosssignal.example.workers.dev/runs/merchant${path}`, { method }));
     assert.equal(gate('GET'), null);
     assert.equal(gate('HEAD'), null);

@@ -103,14 +103,26 @@ ${[d.store, d.investigation, d.consequences, d.visitor].map(text => `<p>${h(text
 
 const simulated = ({ approve, reject, monitor }) => monitor ? ' A simulator ran a copy of this store through the next 48 hours beforehand, with nothing changed.'
   : approve && reject ? ' A simulator carried out each decision on its own copy of this store beforehand, and your choice shows you the matching result.' : '';
+const ACCOUNT = 'What is AI, code and simulation here?';
 // Who did what, below every screen for whoever wants it. Like the disclosure, it says only what the incident's source supports.
 // The rule for every recording is three runs; their reports (reports/merchant-demo/) show that neither incident's runs agreed.
-const account = ({ investigation, consequences }, branches) => `<section class="account"><details><summary>What is AI, code and simulation here?</summary>
+// The last incident's account covers the one before it too, in words that are true only when both were made the same way.
+const replayed = ({ source, branches }) => source.investigation.kind === 'recorded' && source.consequences.kind === 'simulated' && simulated(branches);
+const account = (incident, before) => {
+  const { source: { investigation, consequences }, branches } = incident;
+  if (before && !(replayed(before) && replayed(incident))) throw new Error('One account of two incidents needs both recorded, and what follows both simulated.');
+  return before ? `<section class="account"><details><summary>${ACCOUNT}</summary>
+<dl>
+<dt>AI</dt><dd>In both incidents, an AI chose what to look up, explained the likely cause and decided what to recommend. That was recorded earlier, so no AI runs while you are here. Each incident was recorded three times and you see one of the three. They did not all end the same way. People worded the checks and findings you read.</dd>
+<dt>Code</dt><dd>In both incidents, ordinary code raises the alert, works out every figure, sorts the findings into Confirmed, Likely and Unknown, and judges whether revenue recovered.</dd>
+<dt>Simulation</dt><dd>Both stores, their customers, their orders and their payments are made up. Beforehand, a simulator carried out each decision in the first incident on its own copy of that store. It also ran a copy of this store through the next 48 hours, with nothing changed.</dd>
+</dl></details></section>` : `<section class="account"><details><summary>${ACCOUNT}</summary>
 <dl>
 <dt>AI</dt><dd>${investigation.kind === 'recorded' ? 'An AI chose what to look up, explained the likely cause and decided what to recommend. That was recorded earlier, so no AI runs while you are here. It is one of three recorded runs, and they did not all end the same way. People worded the checks and findings you read.' : 'None. This example was written by hand.'}</dd>
 <dt>Code</dt><dd>Ordinary code ${investigation.kind === 'recorded' ? 'raises the alert, works out every figure,' : 'checks that the figures agree with each other,'} sorts the findings into Confirmed, Likely and Unknown, and judges whether revenue recovered.</dd>
 <dt>Simulation</dt><dd>The store, its customers, its orders and its payments are made up.${consequences.kind === 'simulated' ? simulated(branches) : ''}</dd>
 </dl></details></section>`;
+};
 
 // `detail` is markup: a time never breaks across two lines.
 const figure = (name, amount, detail) => `<div><dt>${name}</dt><dd><b>${h(amount)}</b><span class="muted">${detail}</span></dd></div>`;
@@ -322,11 +334,24 @@ const offer = next => next ? `
 <p>Revenue has dropped at a different store. Find out what happened there.</p>
 <a href="${h(next)}">See the second incident</a></div>` : '';
 
+// The last incident ends with what the two show together. A visitor may have rejected the first one's fix, or never opened
+// it, and this page cannot know, so it tells what was found there and not what the visitor did. The figures are that incident's.
+const closing = before => {
+  if (!before) return '';
+  const { proposal: { orders, recoverable_paise }, gap: { unexplained_paise } } = before.incident;
+  return `
+<div data-next><h2>What the two incidents show</h2>
+<ul><li>In the first incident, at a different store, there was something to correct: ${count(orders.length)} worth ${h(inr(recoverable_paise))}, paid by customers but not counted by the store. Correcting them would still leave ${h(inr(unexplained_paise))} of the drop unexplained.</li>
+<li>In this one, the investigation found nothing to repair, so it recommended changing nothing.</li></ul>
+<p>Correcting orders does not prove that a revenue drop is solved. A drop does not prove that something in the store is broken.</p>
+<a href="${h(before.href)}">Go to the first incident</a></div>`;
+};
+
 // A decision leads to its own prepared branch. One with no branch has no screen to reach. With nothing to decide, the
 // follow-up stands for no decision, and an empty data-result keeps the guard against a double-click.
 const RESULT = { approve: approvedScreen, reject: rejectedScreen };
-const resultScreens = ({ proposal, findings, branches }, next) => branches.monitor ? `<section data-screen="later" hidden data-result="">
-${laterScreen({ proposal, findings }, branches.monitor)}
+const resultScreens = ({ proposal, findings, branches }, next, before) => branches.monitor ? `<section data-screen="later" hidden data-result="">
+${laterScreen({ proposal, findings }, branches.monitor)}${closing(before)}
 <div>${go('decision', 'Back to the recommendation')}${restart}</div>${offer(next)}</section>` : CHOICES.filter(([name]) => branches[name]).map(([name]) => `<section data-screen="${name}" hidden data-result="${name}">
 ${RESULT[name](proposal, branches[name])}
 <div>${name === 'approve' ? go('later', 'Move the clock 48 hours forward', true) : ''}${go('decision', 'Review the decision')}${restart}</div>${name === 'reject' ? offer(next) : ''}</section>${name === 'approve' ? `
@@ -334,8 +359,8 @@ ${RESULT[name](proposal, branches[name])}
 ${laterScreen({ proposal, findings }, branches.approve)}
 <div>${go('approve', 'Back to what was changed')}${restart}</div>${offer(next)}</section>` : ''}`).join('\n');
 
-// `next` is the address of the incident offered after this one.
-export const demoHtml = (incident, next) => `<!doctype html>
+// `next` is the address of the incident offered after this one. `before` is the incident before the last one, and its address.
+export const demoHtml = (incident, { next, before } = {}) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Your store’s revenue is down ${incident.alert.gap_pct}% · CrossSignal demo</title><style>${CSS}${PAGE_CSS}${EXPLORER_CSS}</style></head>
 <body><main>
@@ -344,8 +369,8 @@ ${alertScreen(incident.alert)}
 ${incident.steps.map((s, i, all) => checkScreen(s, i, all, incident.evidence)).join('\n')}
 ${findingsScreen(incident)}
 ${decisionScreen(incident)}
-${resultScreens(incident, next)}
-${account(incident.source, incident.branches)}
+${resultScreens(incident, next, before)}
+${account(incident, before?.incident)}
 <noscript><p>This demonstration needs JavaScript to move past the alert.</p></noscript>
 </main>
 ${explorerHtml([{ investigationId: INVESTIGATION, evidence: incident.evidence }], incident.disclosure.store)}

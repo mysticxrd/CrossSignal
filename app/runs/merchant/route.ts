@@ -6,5 +6,5 @@ import { demoHtml } from "../../../merchant-demo/page.mjs";
 // than a React page because the evidence panel has to sit directly inside <body>. A refused incident throws, so the
 // visitor gets an error and never a half-true page. Its last screen offers the second incident (second/route.ts).
 export function GET() {
-  return new Response(demoHtml(readIncident(incident), "/runs/merchant/second"), { headers: { "content-type": "text/html; charset=utf-8" } });
+  return new Response(demoHtml(readIncident(incident), { next: "/runs/merchant/second" }), { headers: { "content-type": "text/html; charset=utf-8" } });
 }
