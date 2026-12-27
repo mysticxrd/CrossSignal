@@ -33,8 +33,7 @@ export function questionsFor(status, card) {
 export function readJudgment(questions, form, targets = new Map(), sources) {
   const once = new Set(questions.flatMap(q => [q.id, `${q.id}_note`]));
   const links = ['finding_link', 'finding_other', 'finding_mark'];
-  const comparison = ['finding_passage', 'finding_prior', 'finding_support'];
-  if (sources?.paired) comparison.push('finding_owner');
+  const comparison = ['finding_passage', 'finding_support', sources?.paired ? 'finding_owner' : 'finding_prior'];
   for (const name of new Set(form.keys())) {
     if (once.has(name) ? form.getAll(name).length > 1 : !['finding_kind', 'finding_note', ...links, ...comparison].includes(name))
       throw Error(`Unexpected answer: ${name}`);
@@ -65,21 +64,20 @@ export function readJudgment(questions, form, targets = new Map(), sources) {
   const columns = comparison.map(key => form.getAll(key));
   if (columns.some(c => c.length && c.length !== findings.length)) throw Error('Malformed finding');
   findings.forEach((finding, i) => {
-    const [passage, prior, support, owner] = columns.map(c => c[i]);
+    const [passage, support, match] = columns.map(c => c[i]);
+    const [owner, prior] = sources?.paired ? [match] : [undefined, match];
     if (sources?.paired) {
       if ((owner && sources.passages.get(owner)?.side !== 'owner')
-          || (passage && sources.passages.get(passage)?.side !== 'ai')
-          || (prior === 'absent' && (!sources.complete || !passage || owner))) throw Error('Unknown source');
+          || (passage && sources.passages.get(passage)?.side !== 'ai')) throw Error('Unknown source');
       if (owner) finding.owner = owner;
     }
-    if ((passage && !sources?.passages.has(passage)) || (prior && !(prior === 'absent' && sources?.paired) && !sources?.earlier.has(prior)))
-      throw Error('Unknown source');
+    if ((passage && !sources?.passages.has(passage)) || (prior && !sources?.earlier.has(prior))) throw Error('Unknown source');
     if (support && !['supported', 'unsupported', 'unresolved'].includes(support)) throw Error('Unknown support');
     if (passage) finding.passage = passage;
     if (prior) finding.prior = prior;
     if (support) finding.support = support;
     if (sources?.paired) {
-      Object.assign(finding, adjudicate(finding, sources.complete));
+      Object.assign(finding, adjudicate(finding));
       if (!finding.link) missing.push({ id: 'finding_' + i, needs: 'link' });
       if (finding.kind === 'conflict' && (!finding.other || finding.other === finding.link))
         missing.push({ id: 'finding_' + i, needs: 'other' });
