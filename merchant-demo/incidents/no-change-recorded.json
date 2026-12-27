@@ -1,0 +1,1538 @@
+{
+ "format": "crosssignal-merchant-demo-v1",
+ "id": "no-change",
+ "title": "Fewer people visited the store, and the investigation found nothing in it to repair",
+ "source": {
+  "investigation": {
+   "kind": "recorded",
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+   "recorded_on": "2026-12-27",
+   "log_sha256": "3cee212cb3dc6a539b89e75fc6262078940b7ef5c6242dc7081d4c1fa7d46a0b"
+  },
+  "consequences": {
+   "kind": "fictional"
+  }
+ },
+ "alert": {
+  "comparison_revenue_paise": 39340308,
+  "comparison_window": {
+   "from": 1794335400,
+   "to": 1794421800
+  },
+  "dip_revenue_paise": 25880473,
+  "dip_window": {
+   "from": 1794940200,
+   "to": 1795026600
+  },
+  "gap_paise": 13459835,
+  "gap_pct": 34.21,
+  "now": 1795026600,
+  "threshold_pct": 25
+ },
+ "steps": [
+  {
+   "id": "records",
+   "checked": "Store orders against Razorpay payments",
+   "why": "Razorpay could be holding money for orders that the store still calls unpaid.",
+   "learned": "The two agree. The store counted 39 paid orders, and Razorpay took 39 payments. Two more orders failed, and so did their payments.",
+   "claims": [
+    "c2",
+    "c4",
+    "c3"
+   ]
+  },
+  {
+   "id": "visits",
+   "checked": "Website visits and checkouts",
+   "why": "Fewer visitors would mean fewer sales.",
+   "learned": "Your store had 2,393 visits, against 3,809 a week earlier. Checkouts fell from 163 to 92.",
+   "claims": [
+    "record:ga4:2026-11-18",
+    "record:ga4:2026-11-11"
+   ]
+  },
+  {
+   "id": "messages",
+   "checked": "The messages Razorpay sends the store",
+   "why": "The store marks an order paid when Razorpay tells it to.",
+   "learned": "All 39 “order paid” messages arrived at the first attempt.",
+   "claims": [
+    "c5"
+   ]
+  },
+  {
+   "id": "changes",
+   "checked": "Recent changes to the website",
+   "why": "A change to the site can break the checkout.",
+   "learned": "The last change went live on 12 November, six days before the drop.",
+   "claims": [
+    "record:deploy:1840000102"
+   ]
+  },
+  {
+   "id": "customers",
+   "checked": "Messages from customers",
+   "why": "Customers often notice a problem first.",
+   "learned": "Between 15 and 18 November, four customers wrote that the checkout refused their coupon code.",
+   "claims": [
+    "record:msg_tfgNGd6KWD4QVR",
+    "record:msg_I9ZLMj1OcMj7wg",
+    "record:msg_EDw6iqa6bmJtLm",
+    "record:msg_6gr1SIUgolb2rU"
+   ]
+  }
+ ],
+ "findings": [
+  {
+   "id": "visits",
+   "text": "Your store had 2,393 visits on 18 November.",
+   "claim": "record:ga4:2026-11-18"
+  },
+  {
+   "id": "visits-before",
+   "text": "It had 3,809 visits on the same day a week earlier.",
+   "claim": "record:ga4:2026-11-11"
+  },
+  {
+   "id": "orders",
+   "text": "It had 39 paid orders, against 64 a week earlier.",
+   "claim": "c2"
+  },
+  {
+   "id": "messages",
+   "text": "Razorpay told your store about all 39 at the first attempt.",
+   "claim": "c5"
+  },
+  {
+   "id": "cause",
+   "text": "Your store probably took less money because fewer people visited it.",
+   "claim": "cause"
+  },
+  {
+   "id": "coupons",
+   "text": "Your checkout may be refusing coupon codes that customers expect to work. If those codes should be working now, check them yourself.",
+   "claim": "side_finding:1"
+  },
+  {
+   "id": "why-fewer",
+   "text": "Why fewer people visited your store on 18 November.",
+   "claim": null
+  },
+  {
+   "id": "coupon-sales",
+   "text": "Whether those coupon codes were meant to work, and whether they cost you any sales.",
+   "claim": null
+  }
+ ],
+ "evidence": {
+  "status": "ready",
+  "citations": [
+   {
+    "ref": "ga4:2026-11-18",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "ga4:2026-11-18"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "ga4:2026-11-17",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "ga4:2026-11-17"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "ga4:2026-11-11",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "ga4:2026-11-11"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "evt_RkXuK08KZdGpKy",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "evt_RkXuK08KZdGpKy"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "evt_MvKlVBBi81VFAU",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "evt_MvKlVBBi81VFAU"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "pay_1bz0VNww56Y87B",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "pay_1bz0VNww56Y87B"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "pay_aWu6AGWcWy0oN3",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "pay_aWu6AGWcWy0oN3"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "order:10852",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "order:10852"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "deploy:1840000102",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "deploy:1840000102"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "issue:670",
+    "side_finding": null,
+    "state": "found",
+    "records": [
+     "issue:670"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "msg_I9ZLMj1OcMj7wg",
+    "side_finding": 0,
+    "state": "found",
+    "records": [
+     "msg_I9ZLMj1OcMj7wg"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "msg_EDw6iqa6bmJtLm",
+    "side_finding": 0,
+    "state": "found",
+    "records": [
+     "msg_EDw6iqa6bmJtLm"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "msg_6gr1SIUgolb2rU",
+    "side_finding": 0,
+    "state": "found",
+    "records": [
+     "msg_6gr1SIUgolb2rU"
+    ],
+    "named_by": []
+   },
+   {
+    "ref": "msg_tfgNGd6KWD4QVR",
+    "side_finding": 0,
+    "state": "found",
+    "records": [
+     "msg_tfgNGd6KWD4QVR"
+    ],
+    "named_by": []
+   }
+  ],
+  "claims": [
+   {
+    "id": "cause",
+    "kind": "explanation",
+    "label": "inferred",
+    "text": "a drop in traffic",
+    "within": [
+     "cause"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   },
+   {
+    "id": "summary",
+    "kind": "explanation",
+    "label": "inferred",
+    "text": null,
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   },
+   {
+    "id": "cause_note",
+    "kind": "explanation",
+    "label": "inferred",
+    "text": null,
+    "within": [
+     "cause_note"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   },
+   {
+    "id": "side_finding:1",
+    "kind": "explanation",
+    "label": "inferred",
+    "text": null,
+    "within": [
+     "side_finding:1"
+    ],
+    "context": [
+     10,
+     11,
+     12,
+     13
+    ]
+   },
+   {
+    "id": "c1",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "revenue (paid orders) fell 34% between 2026-11-18 00:00 and 2026-11-19 00:00 IST, to ₹2,58,804.73 from ₹3,93,403.08 in the same hours a week earlier",
+    "report": "store_revenue",
+    "why": null,
+    "working": {
+     "operation": "change",
+     "measure": "inr",
+     "unit": "rupees",
+     "as_of": "2026-11-19 00:00:00",
+     "asked_to": "2026-11-19 00:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "orders",
+       "value": "paid"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-11-18 00:00:00",
+       "to": "2026-11-19 00:00:00"
+      },
+      {
+       "name": "week_before",
+       "from": "2026-11-11 00:00:00",
+       "to": "2026-11-12 00:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "₹2,58,804.73",
+        "₹3,93,403.08"
+       ],
+       "group": [
+        {
+         "key": "orders",
+         "value": "paid"
+        },
+        {
+         "key": "woocommerce_status",
+         "value": "processing"
+        }
+       ]
+      }
+     ],
+     "left_out": 2,
+     "totals": [
+      "₹2,58,804.73",
+      "₹3,93,403.08"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   },
+   {
+    "id": "c2",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "orders (paid orders) fell 39% between 2026-11-18 00:00 and 2026-11-19 00:00 IST, to 39 from 64 in the same hours a week earlier",
+    "report": "store_revenue",
+    "why": null,
+    "working": {
+     "operation": "change",
+     "measure": "count",
+     "unit": "orders",
+     "as_of": "2026-11-19 00:00:00",
+     "asked_to": "2026-11-19 00:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "orders",
+       "value": "paid"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-11-18 00:00:00",
+       "to": "2026-11-19 00:00:00"
+      },
+      {
+       "name": "week_before",
+       "from": "2026-11-11 00:00:00",
+       "to": "2026-11-12 00:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "39",
+        "64"
+       ],
+       "group": [
+        {
+         "key": "orders",
+         "value": "paid"
+        },
+        {
+         "key": "woocommerce_status",
+         "value": "processing"
+        }
+       ]
+      }
+     ],
+     "left_out": 2,
+     "totals": [
+      "39",
+      "64"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   },
+   {
+    "id": "c3",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "orders (store status failed) came to 2 between 2026-11-18 00:00 and 2026-11-19 00:00 IST",
+    "report": "compare_records",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "count",
+     "unit": "orders",
+     "as_of": "2026-11-19 00:00:00",
+     "asked_to": "2026-11-19 00:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "woocommerce_status",
+       "value": "failed"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-11-18 00:00:00",
+       "to": "2026-11-19 00:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "2"
+       ],
+       "group": [
+        {
+         "key": "woocommerce_status",
+         "value": "failed"
+        },
+        {
+         "key": "razorpay_status",
+         "value": "failed"
+        }
+       ]
+      }
+     ],
+     "left_out": 1,
+     "totals": [
+      "2"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   },
+   {
+    "id": "c4",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "payments (authorized after under 10 min) came to 39 between 2026-11-18 00:00 and 2026-11-19 00:00 IST",
+    "report": "late_authorizations",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "count",
+     "unit": "payments",
+     "as_of": "2026-11-19 00:00:00",
+     "asked_to": "2026-11-19 00:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "authorized_after",
+       "value": "under 10 min"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-11-18 00:00:00",
+       "to": "2026-11-19 00:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "13"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "card"
+        },
+        {
+         "key": "authorized_after",
+         "value": "under 10 min"
+        }
+       ]
+      },
+      {
+       "counted": true,
+       "values": [
+        "1"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "netbanking"
+        },
+        {
+         "key": "authorized_after",
+         "value": "under 10 min"
+        }
+       ]
+      },
+      {
+       "counted": true,
+       "values": [
+        "24"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "upi"
+        },
+        {
+         "key": "authorized_after",
+         "value": "under 10 min"
+        }
+       ]
+      },
+      {
+       "counted": true,
+       "values": [
+        "1"
+       ],
+       "group": [
+        {
+         "key": "method",
+         "value": "wallet"
+        },
+        {
+         "key": "authorized_after",
+         "value": "under 10 min"
+        }
+       ]
+      }
+     ],
+     "left_out": 0,
+     "totals": [
+      "39"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   },
+   {
+    "id": "c5",
+    "kind": "figure",
+    "label": "calculated",
+    "text": "webhook deliveries that succeeded first try (event order.paid) came to 39 between 2026-11-18 00:00 and 2026-11-19 00:00 IST",
+    "report": "webhook_delivery_stats",
+    "why": null,
+    "working": {
+     "operation": "value",
+     "measure": "delivered_first_try",
+     "unit": "deliveries",
+     "as_of": "2026-11-19 00:00:00",
+     "asked_to": "2026-11-19 00:00:00",
+     "cut_off": false,
+     "has_history": true,
+     "filters": [
+      {
+       "key": "event",
+       "value": "order.paid"
+      }
+     ],
+     "whole": null,
+     "periods": [
+      {
+       "name": "window",
+       "from": "2026-11-18 00:00:00",
+       "to": "2026-11-19 00:00:00"
+      }
+     ],
+     "rows": [
+      {
+       "counted": true,
+       "values": [
+        "39"
+       ],
+       "group": [
+        {
+         "key": "event",
+         "value": "order.paid"
+        }
+       ]
+      }
+     ],
+     "left_out": 1,
+     "totals": [
+      "39"
+     ],
+     "whole_totals": null
+    },
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   },
+   {
+    "id": "typed:1",
+    "kind": "figure",
+    "label": "unchecked",
+    "text": "4",
+    "report": null,
+    "why": null,
+    "working": null,
+    "within": [
+     "summary"
+    ],
+    "context": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9
+    ]
+   },
+   {
+    "id": "record:ga4:2026-11-18",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "ga4:2026-11-18",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "ga4:2026-11-18"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:ga4:2026-11-17",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "ga4:2026-11-17",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "ga4:2026-11-17"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:ga4:2026-11-11",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "ga4:2026-11-11",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "ga4:2026-11-11"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:evt_RkXuK08KZdGpKy",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "evt_RkXuK08KZdGpKy",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "evt_RkXuK08KZdGpKy"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:evt_MvKlVBBi81VFAU",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "evt_MvKlVBBi81VFAU",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "evt_MvKlVBBi81VFAU"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:pay_1bz0VNww56Y87B",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "pay_1bz0VNww56Y87B",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "pay_1bz0VNww56Y87B"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:pay_aWu6AGWcWy0oN3",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "pay_aWu6AGWcWy0oN3",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "pay_aWu6AGWcWy0oN3"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:order:10852",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "order:10852",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "order:10852"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:deploy:1840000102",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "deploy:1840000102",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "deploy:1840000102"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:issue:670",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "issue:670",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "issue:670"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:msg_I9ZLMj1OcMj7wg",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "msg_I9ZLMj1OcMj7wg",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "msg_I9ZLMj1OcMj7wg"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:msg_EDw6iqa6bmJtLm",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "msg_EDw6iqa6bmJtLm",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "msg_EDw6iqa6bmJtLm"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:msg_6gr1SIUgolb2rU",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "msg_6gr1SIUgolb2rU",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "msg_6gr1SIUgolb2rU"
+    ],
+    "named_by": []
+   },
+   {
+    "id": "record:msg_tfgNGd6KWD4QVR",
+    "kind": "record",
+    "label": "recorded",
+    "ref": "msg_tfgNGd6KWD4QVR",
+    "cited": true,
+    "within": [],
+    "state": "found",
+    "records": [
+     "msg_tfgNGd6KWD4QVR"
+    ],
+    "named_by": []
+   }
+  ],
+  "records": [
+   {
+    "id": "ga4:2026-11-18",
+    "kind": "traffic_day",
+    "source": "Google Analytics",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "sessions": 2393,
+       "checkouts": 92,
+       "purchases": 39,
+       "purchase_paise": 25880473,
+       "currency": "INR"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "ga4:2026-11-17",
+    "kind": "traffic_day",
+    "source": "Google Analytics",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "sessions": 4063,
+       "checkouts": 200,
+       "purchases": 98,
+       "purchase_paise": 54797600,
+       "currency": "INR"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "ga4:2026-11-11",
+    "kind": "traffic_day",
+    "source": "Google Analytics",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "sessions": 3809,
+       "checkouts": 163,
+       "purchases": 64,
+       "purchase_paise": 39340308,
+       "currency": "INR"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "evt_RkXuK08KZdGpKy",
+    "kind": "webhook",
+    "source": "Razorpay",
+    "order": "order:10825",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "event": "payment.authorized",
+       "about": "pay_1bz0VNww56Y87B",
+       "status": "delivered",
+       "response_code": 200,
+       "attempts": 1,
+       "created_at": "2026-11-18 00:17:11",
+       "last_attempt_at": "2026-11-18 00:17:11"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": [
+     {
+      "id": "pay_1bz0VNww56Y87B",
+      "uncertain": false
+     },
+     {
+      "id": "evt_F3gjSL95711xpn",
+      "uncertain": false
+     },
+     {
+      "id": "order:10825",
+      "uncertain": false
+     }
+    ]
+   },
+   {
+    "id": "evt_MvKlVBBi81VFAU",
+    "kind": "webhook",
+    "source": "Razorpay",
+    "order": "order:10832",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "event": "order.paid",
+       "about": "order_ksf1G34epwRSqq",
+       "status": "delivered",
+       "response_code": 200,
+       "attempts": 1,
+       "created_at": "2026-11-18 09:45:32",
+       "last_attempt_at": "2026-11-18 09:45:32"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": [
+     {
+      "id": "evt_bcAWltwbZdF7se",
+      "uncertain": false
+     },
+     {
+      "id": "pay_Yal2IKDBubJRbk",
+      "uncertain": false
+     },
+     {
+      "id": "order:10832",
+      "uncertain": false
+     }
+    ]
+   },
+   {
+    "id": "pay_1bz0VNww56Y87B",
+    "kind": "payment",
+    "source": "Razorpay",
+    "order": "order:10825",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "status": "captured",
+       "amount_paise": 1043217,
+       "currency": "INR",
+       "captured": true,
+       "refunded_paise": 0,
+       "method": "upi",
+       "razorpay_order": "order_tJOeBu7yoAk9tt",
+       "created_at": "2026-11-18 00:17:11"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": [
+     {
+      "id": "evt_RkXuK08KZdGpKy",
+      "uncertain": false
+     },
+     {
+      "id": "evt_F3gjSL95711xpn",
+      "uncertain": false
+     },
+     {
+      "id": "order:10825",
+      "uncertain": false
+     }
+    ]
+   },
+   {
+    "id": "pay_aWu6AGWcWy0oN3",
+    "kind": "payment",
+    "source": "Razorpay",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "status": "failed",
+       "amount_paise": 657403,
+       "currency": "INR",
+       "captured": false,
+       "refunded_paise": 0,
+       "method": "card",
+       "razorpay_order": "order_FRc54E9ScAg2FP",
+       "created_at": "2026-11-18 23:54:39"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "order:10852",
+    "kind": "order",
+    "source": "WooCommerce",
+    "order": "order:10852",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "status": "processing",
+       "amount_paise": 669410,
+       "payment_method": "razorpay",
+       "payment": "pay_xztAzMp5MkRgxg",
+       "created_at": "2026-11-18 18:10:40",
+       "paid_at": "2026-11-18 18:11:10"
+      },
+      "unreadable": [],
+      "withheld": [
+       "billing"
+      ]
+     }
+    ],
+    "related": [
+     {
+      "id": "pay_xztAzMp5MkRgxg",
+      "uncertain": false
+     }
+    ]
+   },
+   {
+    "id": "deploy:1840000102",
+    "kind": "deploy",
+    "source": "GitHub",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "created_at": "2026-11-12 11:45:00"
+      },
+      "unreadable": [],
+      "withheld": [
+       "creator",
+       "description"
+      ]
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "issue:670",
+    "kind": "issue",
+    "source": "GitHub",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "status": "open",
+       "page": "https://github.com/razorpay/razorpay-woocommerce/issues/670",
+       "created_at": "2026-10-28 19:05:00",
+       "changed_at": "2026-11-04 15:45:00",
+       "closed_at": null
+      },
+      "unreadable": [],
+      "withheld": [
+       "title",
+       "body"
+      ]
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "msg_I9ZLMj1OcMj7wg",
+    "kind": "message",
+    "source": "Customer message",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "created_at": "2026-11-17 17:35:40"
+      },
+      "unreadable": [],
+      "withheld": [
+       "email",
+       "phone",
+       "text"
+      ]
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "msg_EDw6iqa6bmJtLm",
+    "kind": "message",
+    "source": "Customer message",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "created_at": "2026-11-17 18:26:25"
+      },
+      "unreadable": [],
+      "withheld": [
+       "email",
+       "phone",
+       "text"
+      ]
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "msg_6gr1SIUgolb2rU",
+    "kind": "message",
+    "source": "Customer message",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "created_at": "2026-11-18 16:49:42"
+      },
+      "unreadable": [],
+      "withheld": [
+       "email",
+       "phone",
+       "text"
+      ]
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "msg_tfgNGd6KWD4QVR",
+    "kind": "message",
+    "source": "Customer message",
+    "order": null,
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "created_at": "2026-11-15 22:17:24"
+      },
+      "unreadable": [],
+      "withheld": [
+       "email",
+       "phone",
+       "text"
+      ]
+     }
+    ],
+    "related": []
+   },
+   {
+    "id": "evt_F3gjSL95711xpn",
+    "kind": "webhook",
+    "source": "Razorpay",
+    "order": "order:10825",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "event": "order.paid",
+       "about": "order_tJOeBu7yoAk9tt",
+       "status": "delivered",
+       "response_code": 200,
+       "attempts": 1,
+       "created_at": "2026-11-18 00:17:15",
+       "last_attempt_at": "2026-11-18 00:17:15"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": [
+     {
+      "id": "evt_RkXuK08KZdGpKy",
+      "uncertain": false
+     },
+     {
+      "id": "pay_1bz0VNww56Y87B",
+      "uncertain": false
+     },
+     {
+      "id": "order:10825",
+      "uncertain": false
+     }
+    ]
+   },
+   {
+    "id": "order:10825",
+    "kind": "order",
+    "source": "WooCommerce",
+    "order": "order:10825",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "status": "processing",
+       "amount_paise": 1043217,
+       "payment_method": "razorpay",
+       "payment": "pay_1bz0VNww56Y87B",
+       "created_at": "2026-11-18 00:16:04",
+       "paid_at": "2026-11-18 00:17:15"
+      },
+      "unreadable": [],
+      "withheld": [
+       "billing"
+      ]
+     }
+    ],
+    "related": [
+     {
+      "id": "evt_RkXuK08KZdGpKy",
+      "uncertain": false
+     },
+     {
+      "id": "pay_1bz0VNww56Y87B",
+      "uncertain": false
+     },
+     {
+      "id": "evt_F3gjSL95711xpn",
+      "uncertain": false
+     }
+    ]
+   },
+   {
+    "id": "evt_bcAWltwbZdF7se",
+    "kind": "webhook",
+    "source": "Razorpay",
+    "order": "order:10832",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "event": "payment.authorized",
+       "about": "pay_Yal2IKDBubJRbk",
+       "status": "delivered",
+       "response_code": 200,
+       "attempts": 1,
+       "created_at": "2026-11-18 09:45:27",
+       "last_attempt_at": "2026-11-18 09:45:27"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": [
+     {
+      "id": "evt_MvKlVBBi81VFAU",
+      "uncertain": false
+     },
+     {
+      "id": "pay_Yal2IKDBubJRbk",
+      "uncertain": false
+     },
+     {
+      "id": "order:10832",
+      "uncertain": false
+     }
+    ]
+   },
+   {
+    "id": "pay_Yal2IKDBubJRbk",
+    "kind": "payment",
+    "source": "Razorpay",
+    "order": "order:10832",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "status": "captured",
+       "amount_paise": 573353,
+       "currency": "INR",
+       "captured": true,
+       "refunded_paise": 0,
+       "method": "upi",
+       "razorpay_order": "order_ksf1G34epwRSqq",
+       "created_at": "2026-11-18 09:45:27"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": [
+     {
+      "id": "evt_MvKlVBBi81VFAU",
+      "uncertain": false
+     },
+     {
+      "id": "evt_bcAWltwbZdF7se",
+      "uncertain": false
+     },
+     {
+      "id": "order:10832",
+      "uncertain": false
+     }
+    ]
+   },
+   {
+    "id": "order:10832",
+    "kind": "order",
+    "source": "WooCommerce",
+    "order": "order:10832",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "status": "processing",
+       "amount_paise": 573353,
+       "payment_method": "razorpay",
+       "payment": "pay_Yal2IKDBubJRbk",
+       "created_at": "2026-11-18 09:45:01",
+       "paid_at": "2026-11-18 09:45:32"
+      },
+      "unreadable": [],
+      "withheld": [
+       "billing"
+      ]
+     }
+    ],
+    "related": [
+     {
+      "id": "evt_MvKlVBBi81VFAU",
+      "uncertain": false
+     },
+     {
+      "id": "evt_bcAWltwbZdF7se",
+      "uncertain": false
+     },
+     {
+      "id": "pay_Yal2IKDBubJRbk",
+      "uncertain": false
+     }
+    ]
+   },
+   {
+    "id": "pay_xztAzMp5MkRgxg",
+    "kind": "payment",
+    "source": "Razorpay",
+    "order": "order:10852",
+    "uncertain": false,
+    "observations": [
+     {
+      "at": "2026-11-19 00:00:00",
+      "fields": {
+       "status": "captured",
+       "amount_paise": 669410,
+       "currency": "INR",
+       "captured": true,
+       "refunded_paise": 0,
+       "method": "upi",
+       "razorpay_order": "order_DNmO53wNsiwbyY",
+       "created_at": "2026-11-18 18:11:05"
+      },
+      "unreadable": [],
+      "withheld": []
+     }
+    ],
+    "related": [
+     {
+      "id": "order:10852",
+      "uncertain": false
+     }
+    ]
+   }
+  ]
+ },
+ "proposal": null,
+ "branches": {
+  "monitor": null
+ }
+}

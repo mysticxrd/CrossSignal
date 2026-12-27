@@ -1,4 +1,4 @@
-// The public incidents from alert to follow-up, the first through each decision and then the second it offers, with the
+// The public incidents from alert to end, the first through each decision and then the second it offers, with the
 // keyboard alone and an accessibility check of every screen on the way. Run with
 //   node --import tsx tests/merchant-demo-journey-browser.mjs [address of a running build]
 // where Playwright and Chrome are available; axe-core comes with the lint packages. With no address it checks the pages as this checkout makes them.
@@ -98,17 +98,15 @@ async function journey(size, width, height, colorScheme) {
   seen = [];
   await press('See the second incident');
   await page.waitForURL(after);
-  await on('alert', 'down 28%');
+  await on('alert', 'down 34.21%');
   await press('See what was checked');
-  for (let n = 1; n < 4; n++) { await on(`check-${n}`, `check ${n} of 4`); await press('Next check'); }
-  await on('check-4', 'check 4 of 4');
+  for (let n = 1; n < 5; n++) { await on(`check-${n}`, `check ${n} of 5`); await press('Next check'); }
+  await on('check-5', 'check 5 of 5');
   await press('See the findings');
   await on('findings', 'What was found');
   await press('See the recommendation');
   await on('decision', 'Change nothing and keep watching');
-  await press('Move the clock 48 hours forward');
-  await on('later', '48 hours later');
-  assert.match(await text(), /Nothing in your store was changed[\s\S]*Revenue is back[\s\S]*Why fewer people visited your store/, size);
+  assert.match(await text(), /What happens in those 48 hours has not been prepared yet/, size);
   await everyScreen();
 
   // The visit read the two pages and sent nothing.

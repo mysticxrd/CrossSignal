@@ -1,4 +1,4 @@
-import incident from "../../../../merchant-demo/incidents/no-change.json" with { type: "json" };
+import incident from "../../../../merchant-demo/incidents/no-change-recorded.json" with { type: "json" };
 import { readIncident } from "../../../../merchant-demo/incident.mjs";
 import { demoHtml } from "../../../../merchant-demo/page.mjs";
 

@@ -4,7 +4,7 @@
 
 **Blocked by:** 09, and the owner's word
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Rules, written before the first run (2026-12-27)
 
@@ -27,9 +27,15 @@ If none passes, stop and ask the owner. A run that proposes a fix fails the firs
 
 **The follow-up.** The page says that the 48 hours are not prepared yet, until ticket 14 runs the simulator. A follow-up written by hand must not follow a real recording.
 
+## What happened (2026-12-27)
+
+Three runs, one of them restarted once. The provider cut off run 1 and its restart. Runs 2 and 3 both blamed fewer visitors and proposed no fix. Run 2 asked about two orders, so it failed check 4. Run 3 passed all four and is shown. Charged $0.1194, with $0.1652 more held at its worst case. The full account is `reports/merchant-demo/second-recording.md`.
+
+The handwritten `no-change.json` is no longer on the page. Tests still use it for the follow-up screens. The new captions await the owner's reading.
+
 ## Done when
 
-- [ ] The fictional store, the runs, their limits and how a recording is chosen are written down before the first run, and every run made is reported.
-- [ ] The recording's evidence, alert and lack of a proposal are worked out again from its log and must match.
-- [ ] If the investigator proposes a fix instead, that is reported, not hidden or rerun until it goes away.
-- [ ] No evaluation, held-out or one-time case is used, and no grade is read.
+- [x] The fictional store, the runs, their limits and how a recording is chosen are written down before the first run, and every run made is reported.
+- [x] The recording's evidence, alert and lack of a proposal are worked out again from its log and must match.
+- [x] If the investigator proposes a fix instead, that is reported, not hidden or rerun until it goes away.
+- [x] No evaluation, held-out or one-time case is used, and no grade is read.

@@ -102,9 +102,10 @@ const disclosure = d => `<section class="strip" aria-label="What is real">
 ${[d.store, d.investigation, d.consequences, d.visitor].map(text => `<p>${h(text)}</p>`).join('\n')}</section>`;
 
 // Who did what, below every screen for whoever wants it. Like the disclosure, it says only what the incident's source supports.
+// The rule for every recording is three runs; their reports (reports/merchant-demo/) show that neither incident's runs agreed.
 const account = ({ investigation, consequences }, branches) => `<section class="account"><details><summary>What is AI, code and simulation here?</summary>
 <dl>
-<dt>AI</dt><dd>${investigation.kind === 'recorded' ? 'An AI chose what to look up, explained the likely cause and decided what to recommend. That was recorded earlier, so no AI runs while you are here. People worded the checks and findings you read.' : 'None. This example was written by hand.'}</dd>
+<dt>AI</dt><dd>${investigation.kind === 'recorded' ? 'An AI chose what to look up, explained the likely cause and decided what to recommend. That was recorded earlier, so no AI runs while you are here. It is one of three recorded runs, and they did not all end the same way. People worded the checks and findings you read.' : 'None. This example was written by hand.'}</dd>
 <dt>Code</dt><dd>Ordinary code ${investigation.kind === 'recorded' ? 'raises the alert, works out every figure,' : 'checks that the figures agree with each other,'} sorts the findings into Confirmed, Likely and Unknown, and judges whether revenue recovered.</dd>
 <dt>Simulation</dt><dd>The store, its customers, its orders and its payments are made up.${consequences.kind === 'simulated' && branches.approve && branches.reject ? ' A simulator carried out each decision on its own copy of this store beforehand, and your choice shows you the matching result.' : ''}</dd>
 </dl></details></section>`;
@@ -127,11 +128,15 @@ ${figure('Difference', `${inr(a.gap_paise)} less`, `${h(a.gap_pct)}% down. The a
 const go = (to, text, main) => `<button type="button"${main ? ' class="go"' : ''} data-go="${to}">${text}</button>`;
 const evidence = (claim, text, about = '') => `<button type="button" data-open="${h(claim)}"${about && ` aria-label="${h(`${text}: ${about}`)}"`}>${h(text)}</button>`;
 
-// A step can rest on several claims, so each button says which: the figure as the evidence has it, the order or the day.
-const COUNTED = { inr: n => n.replace('.00', ''), count: (n, unit) => `${n} ${n === '1' ? unit.slice(0, -1) : unit}`, not_delivered: n => `${n} undelivered message${n === '1' ? '' : 's'}` };
+// A step can rest on several claims, so each button says which: the figure as the evidence has it, the order, the day,
+// or when a customer's message or a change to the website was made.
+const COUNTED = { inr: n => n.replace('.00', ''), count: (n, unit) => `${n} ${n === '1' ? unit.slice(0, -1) : unit}`, not_delivered: n => `${n} undelivered message${n === '1' ? '' : 's'}`,
+  delivered_first_try: n => `${n} delivered message${n === '1' ? '' : 's'}` };
 const day = date => new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
-const claimName = ({ ref, text, working }) => {
-  const [kind, id] = ref?.split(':') ?? [];
+const claimName = ({ ref, text, working }, records) => {
+  const [kind, id] = ref?.split(':') ?? [], from = records.find(r => r.id === ref), at = from?.observations.at(-1).fields.created_at;
+  if (from?.kind === 'message') return `Message of ${day(at.slice(0, 10))}, ${at.slice(11, 16)}`;
+  if (from?.kind === 'deploy') return `Change of ${day(at.slice(0, 10))}`;
   if (kind === 'order') return `Order ${id}`;
   if (kind === 'ga4') return `Visits on ${day(id)}`;
   const amount = working?.totals[0] && COUNTED[working.measure]?.(working.totals[0], working.unit);
@@ -139,13 +144,13 @@ const claimName = ({ ref, text, working }) => {
   const moved = working.operation === 'change' && /(?:fell|rose) (?:less than )?[\d.]+%|held level/.exec(text)?.[0];
   return `${amount}${moved ? `, ${moved}` : working.periods[0].name === 'week_before' ? ' a week earlier' : ''}`;
 };
-const step = (s, claims) => `<p class="muted">Why: ${h(s.why)}</p><p class="learned">${h(s.learned)}</p>
-<p>Evidence: ${s.claims.map(id => evidence(id, claimName(claims.find(c => c.id === id)))).join('')}</p>`;
+const step = (s, { claims, records }) => `<p class="muted">Why: ${h(s.why)}</p><p class="learned">${h(s.learned)}</p>
+<p>Evidence: ${s.claims.map(id => evidence(id, claimName(claims.find(c => c.id === id), records))).join('')}</p>`;
 
 // One check at a time, in the past tense: it already happened, and nothing here is running.
-const checkScreen = (s, i, { length }, claims) => `<section data-screen="check-${i + 1}" hidden>
+const checkScreen = (s, i, { length }, evidence) => `<section data-screen="check-${i + 1}" hidden>
 <h1 tabindex="-1"><span class="of">Replay · check ${i + 1} of ${length}</span> ${h(s.checked)}</h1>
-${step(s, claims)}
+${step(s, evidence)}
 ${i + 1 < length ? go(`check-${i + 2}`, 'Next check', true) + go('findings', 'Skip to findings') : go('findings', 'See the findings', true)}
 ${go(i ? `check-${i}` : 'alert', i ? 'Previous check' : 'Back to the alert')}</section>`;
 
@@ -166,7 +171,7 @@ const group = (standing, findings) => {
 };
 
 // Every check is here too, for whoever skipped them.
-const findingsScreen = ({ alert, gap, findings, steps, proposal, evidence: { claims } }) => `<section data-screen="findings" hidden>
+const findingsScreen = ({ alert, gap, findings, steps, proposal, evidence }) => `<section data-screen="findings" hidden>
 <h1 tabindex="-1">What was found</h1>
 <p>Your store took ${h(inr(alert.gap_paise))} less than a week earlier. This is how much of that is explained.</p>
 <dl class="figures split">
@@ -175,7 +180,7 @@ ${gapParts(gap, proposal)}
 ${Object.keys(STANDING).map(standing => group(standing, findings)).join('\n')}
 <h2>Every check behind this</h2>
 <ol class="steps">
-${steps.map(s => `<li><h3>${h(s.checked)}</h3>${step(s, claims)}</li>`).join('\n')}
+${steps.map(s => `<li><h3>${h(s.checked)}</h3>${step(s, evidence)}</li>`).join('\n')}
 </ol>
 ${go('decision', proposal ? 'See the proposed fix' : 'See the recommendation', true)}${go('check-1', 'Replay the checks')}${go('alert', 'Back to the alert')}</section>`;
 
@@ -334,7 +339,7 @@ export const demoHtml = (incident, next) => `<!doctype html>
 <body><main>
 ${disclosure(incident.disclosure)}
 ${alertScreen(incident.alert)}
-${incident.steps.map((s, i, all) => checkScreen(s, i, all, incident.evidence.claims)).join('\n')}
+${incident.steps.map((s, i, all) => checkScreen(s, i, all, incident.evidence)).join('\n')}
 ${findingsScreen(incident)}
 ${decisionScreen(incident)}
 ${resultScreens(incident, next)}

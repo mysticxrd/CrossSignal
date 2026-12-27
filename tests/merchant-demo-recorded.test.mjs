@@ -1,5 +1,5 @@
-// Ticket 10: the recorded incident on the screens, checked against the masked log of the run that was chosen, and worked
-// out again in full where the original log is kept.
+// Tickets 10 and 13: the recorded incidents on the screens, checked against the masked logs of the runs that were chosen,
+// and worked out again in full where the original logs are kept.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -9,20 +9,38 @@ import { readIncident } from '../merchant-demo/incident.mjs';
 import { demoHtml } from '../merchant-demo/page.mjs';
 import { runBranch } from '../merchant-demo/branches.mjs';
 import { demoStore } from '../merchant-demo/recording.mjs';
-import { LOG, RECORDED, STEPS, recordedText, returned, unsupported } from '../scripts/merchant-demo-recorded.mjs';
+import { INCIDENTS, recordedText, returned, unsupported } from '../scripts/merchant-demo-recorded.mjs';
 
-const committed = readFileSync(RECORDED, 'utf8').replace(/\r\n/g, '\n');
+const { log: LOG } = INCIDENTS.first, textOf = ({ file }) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+const committed = textOf(INCIDENTS.first), next = textOf(INCIDENTS.second);
 const read = (edit = () => {}) => { const raw = JSON.parse(committed); edit(raw); return readIncident(raw); };
-const calls = returned();
-const ORIGINAL = 'outputs/merchant-demo/merchant-demo-1/merchant-demo-1-r1-84af391be34a.jsonl';
+const calls = returned(LOG), nextCalls = returned(INCIDENTS.second.log);
+const ORIGINALS = { first: 'outputs/merchant-demo/merchant-demo-1/merchant-demo-1-r1-84af391be34a.jsonl', second: 'outputs/merchant-demo/merchant-demo-2/merchant-demo-2-r3-a9fe2947dccb.jsonl' };
 const claim = (raw, id) => raw.evidence.claims.find(c => c.id === id);
 
-test('the committed alert, proposal and words are what the masked log and the store make, and so is what follows each decision', async () => assert.equal(await recordedText(), committed));
+for (const [name, incident] of Object.entries(INCIDENTS)) {
+  test(`${name}: the committed alert, proposal and words are what the masked log and the store make, and so is what follows each decision`, async () => assert.equal(await recordedText(incident), textOf(incident)));
 
-test('the original log makes the committed incident, evidence included', { skip: !existsSync(ORIGINAL) && 'the original log is private' }, async () => assert.equal(await recordedText(ORIGINAL), committed));
+  test(`${name}: the original log makes the committed incident, evidence included`, { skip: !existsSync(ORIGINALS[name]) && 'the original log is private' }, async () => assert.equal(await recordedText(incident, ORIGINALS[name]), textOf(incident)));
+
+  test(`${name}: the committed log is whole, masked, and names the log that was recorded`, () => {
+    const text = readFileSync(incident.log, 'utf8'), { ok, events: [header] } = verifyChain(text);
+    assert.ok(ok);
+    assert.equal(header.masked.original_sha256, readIncident(JSON.parse(textOf(incident))).source.investigation.log_sha256);
+    for (const each of [text, textOf(incident)]) assert.deepEqual(leaks(each), []);
+  });
+
+  test(`${name}: every step stands for calls that ran, in the order of their main calls`, () => {
+    const ran = returned(incident.log), first = incident.steps.map(({ tools }) => tools.map(tool => ran.find(c => c.tool === tool)?.seq));
+    assert.ok(first.flat().every(Number.isInteger));
+    assert.deepEqual(first.map(([seq]) => seq), first.map(([seq]) => seq).sort((a, b) => a - b));
+    const raw = JSON.parse(textOf(incident));
+    for (const { id, tools, claims } of incident.steps) for (const { report } of claims.map(c => claim(raw, c))) assert.ok(!report || tools.includes(report), `${id}: ${report}`);
+  });
+}
 
 test('every figure and record in the evidence is in the log', () => {
-  const odd = edit => { const { evidence } = JSON.parse(committed); edit(evidence); return unsupported(evidence); };
+  const odd = edit => { const { evidence } = JSON.parse(committed); edit(evidence); return unsupported(evidence, calls); };
   const fields = (e, id) => e.records.find(r => r.id === id).observations[0].fields;
   assert.deepEqual(odd(() => {}), []);
   assert.deepEqual(odd(e => { e.claims.find(c => c.id === 'c7').working.totals = ['₹3,60,078.73']; }), ['c7']);
@@ -30,13 +48,6 @@ test('every figure and record in the evidence is in the log', () => {
   assert.deepEqual(odd(e => { fields(e, 'order:10836').status = 'processing'; }), ['order:10836']);
   assert.deepEqual(odd(e => { fields(e, 'ga4:2026-11-18').sessions = 1812; }), ['ga4:2026-11-18']);
   assert.deepEqual(odd(e => { e.records.find(r => r.kind === 'webhook').id = 'evt_other'; }), ['evt_other']);
-});
-
-test('the committed log is whole, masked, and names the log that was recorded', () => {
-  const text = readFileSync(LOG, 'utf8'), { ok, events: [header] } = verifyChain(text);
-  assert.ok(ok);
-  assert.equal(header.masked.original_sha256, read().source.investigation.log_sha256);
-  for (const each of [text, committed]) assert.deepEqual(leaks(each), []);
 });
 
 test('it reads as recorded, with the report as the proof of payment and the connection left unrepaired', () => {
@@ -81,13 +92,6 @@ test('rejecting changes nothing in the store, and the money stays unrecovered', 
 
 test('a decision is not carried out on a store other than the one the recording’s decision saw', () => assert.rejects(branch({ starts_at: 'b'.repeat(64) }), /not the one the recording’s decision saw/));
 
-test('every step stands for calls that ran, in the order of their main calls', () => {
-  const first = STEPS.map(({ tools }) => tools.map(tool => calls.find(c => c.tool === tool)?.seq));
-  assert.ok(first.flat().every(Number.isInteger));
-  assert.deepEqual(first.map(([seq]) => seq), first.map(([seq]) => seq).sort((a, b) => a - b));
-  for (const { id, tools, claims } of STEPS) for (const { report } of claims.map(c => claim(read(), c))) assert.ok(!report || tools.includes(report), `${id}: ${report}`);
-});
-
 test('in the log, the report has no pending order but the seven proposed', () => {
   const rows = calls.find(c => c.tool === 'compare_records').result.rows.filter(r => r.woocommerce_status === 'pending');
   assert.deepEqual(rows.map(r => [r.razorpay_status, r.window]), [['captured', { count: 7, inr: 27247.47 }]]);
@@ -115,4 +119,30 @@ test('the report is proof only when it matches the proposed orders exactly', () 
   refused(payment('failed'));
   assert.throws(() => read(payment('captured')), /order 10839 has no captured payment/);
   refused(raw => { raw.evidence.citations.push({ ref: 'order_Example0000001', side_finding: null, state: 'no_payments', records: [], named_by: [] }); });
+});
+
+test('every figure and record in the second evidence is in its log', () => {
+  const odd = (id, field, value) => { const { evidence } = JSON.parse(next); if (id) evidence.records.find(r => r.id === id).observations[0].fields[field] = value; return unsupported(evidence, nextCalls); };
+  assert.deepEqual(odd(), []);
+  for (const [id, field, value] of [['ga4:2026-11-18', 'checkouts', 93], ['ga4:2026-11-18', 'purchase_paise', 25880474], ['pay_aWu6AGWcWy0oN3', 'status', 'captured'], ['pay_1bz0VNww56Y87B', 'amount_paise', 1],
+    ['deploy:1840000102', 'created_at', '2026-11-18 11:45:00'], ['issue:670', 'status', 'closed'], ['msg_6gr1SIUgolb2rU', 'created_at', '2026-11-18 16:49:43']]) assert.deepEqual(odd(id, field, value), [id], `${id} ${field}`);
+});
+
+test('the second reads as recorded, with nothing proposed, nothing prepared to follow and the coupon complaints told', () => {
+  const { alert, gap, proposal, branches, findings, disclosure } = readIncident(JSON.parse(next));
+  assert.deepEqual([alert.gap_pct, gap, proposal, branches], [34.21, { explained_paise: 0, untimed_paise: 0, unexplained_paise: alert.gap_paise }, null, { monitor: null }]);
+  assert.deepEqual(findings.map(f => f.standing), ['confirmed', 'confirmed', 'confirmed', 'confirmed', 'likely', 'likely', 'unknown', 'unknown']);
+  assert.match(disclosure.investigation, /DeepSeek-V4\.1-Flash.*recorded 2026-12-27/);
+});
+
+// The evidence shows neither a message's words nor that a list is complete, so what our captions add is checked here.
+test('the second incident’s captions say what its log says', () => {
+  const [{ result: compared }, { result: stats }, { result: deploys }] = ['compare_records', 'webhook_delivery_stats', 'list_deploys'].map(tool => nextCalls.find(c => c.tool === tool));
+  assert.deepEqual(compared.rows.map(r => [r.woocommerce_status, r.razorpay_status, r.window.count]), [['processing', 'captured', 39], ['failed', 'failed', 2]]);
+  assert.deepEqual(stats.rows.filter(r => r.event === 'order.paid').map(r => [r.window.deliveries, r.window.delivered_first_try]), [[39, 39]]);
+  assert.equal(deploys.map(d => d.created_at).sort().at(-1).slice(0, 10), '2026-11-12');
+  const cited = INCIDENTS.second.steps.at(-1).claims.map(c => c.replace('record:', ''));
+  const written = nextCalls.filter(c => c.tool === 'list_messages').flatMap(c => c.result.items).filter(m => /coupon code is not working at checkout/i.test(m.text));
+  assert.deepEqual(new Set(written.map(m => m.id)), new Set(cited));
+  assert.equal(new Set(written.map(m => m.email)).size, 4);
 });
