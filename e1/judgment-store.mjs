@@ -59,7 +59,8 @@ export function openJudgments(file) {
       return { opened_at: first.opened_at, revisions: new Map(JSON.parse(first.revisions)) };
     }
 
-    // Reveal saves a provisional judgment. A final judgment after another final is a correction.
+    // Reveal saves a provisional judgment, always an empty one when a comparison is in scope. A final judgment after
+    // another final is a correction.
     function save(source, questions, form, targets, opinions, sources, scope) {
       const about = ['stage', 'revision', 'binding'];
       if (about.some(name => form.getAll(name).length !== 1)) throw Error('Stale form');
@@ -72,6 +73,7 @@ export function openJudgments(file) {
           || form.get('binding') !== judgmentBinding(source, revision, scope)) throw Error('Stale form');
       const answers = new URLSearchParams(form);
       for (const name of about) answers.delete(name);
+      if (revealing && scope && answers.size) throw Error('Answers with reveal');
       const { judgment, missing } = readJudgment(questions, answers, targets, sources);
       if (deferred) judgment.deferred = true;
       const data = JSON.stringify(judgment);

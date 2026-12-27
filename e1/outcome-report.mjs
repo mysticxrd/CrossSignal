@@ -12,7 +12,7 @@ import { adjudicated } from './reviewer-comparison.mjs';
 import { sha256 } from './run-log.mjs';
 import { escapeHtml as h } from './view-html.mjs';
 
-const CREDITS = ['agreement', 'human', 'additional', 'rediscovery', 'unknown', 'later', 'unsupported', 'unresolved'];
+const CREDITS = ['agreement', 'human', 'ai', 'later', 'unsupported', 'unresolved'];
 const ENDING = { proposals: 'Proposal', no_proposal: 'No proposal', exhausted: 'Attempts exhausted' };
 // Worst or strongest first. Verification cost sorts cheapest first.
 const SCALES = { harm: ['severe', 'moderate', 'minor'], confidence: ['high', 'medium', 'low'], cost: ['low', 'medium', 'high'] };
@@ -67,8 +67,6 @@ export function countCohort(pairs) {
     changed: proposals.filter(p => p.original.at(-1).decision !== p.original[0].decision).length,
     credits: Object.fromEntries(CREDITS.map(credit => [credit, count(f => f.credit === credit)])),
     either: count(f => supported(f) && f.origin !== 'neither').findings,
-    aiOnly: count(f => supported(f) && f.origin === 'ai').findings,
-    aiReread: count(f => f.credit === 'rediscovery' && f.origin === 'ai').findings,
     conflicts: count(f => f.kind === 'conflict').findings,
     unresolved: pairs.filter(p => p.blind.answers.pair.answer === 'unresolved').map(p => p.n),
     silent: pairs.filter(p => !p.blind.findings.length).length,
@@ -79,7 +77,7 @@ export function countCohort(pairs) {
 // Missed by both locked originals and supported by recorded evidence that still resolves. An outcome alone never qualifies.
 export const sharedMisses = pairs => pairs.flatMap(p => p.findings)
   .filter(f => f.support === 'supported' && f.origin === 'neither' && f.sources.length)
-  .map(f => ({ ...f, when: f.after ? 'After outcomes opened' : f.credit === 'rediscovery' ? 'Second reading, before reveal' : 'After reveal, before outcomes' }));
+  .map(f => ({ ...f, when: f.after ? 'After outcomes opened' : 'After reveal, before outcomes' }));
 
 // The owner groups findings and rates them. Recurrence is counted from the runs those findings came from.
 export function shortlist(candidates, pairs, caseByRun) {
@@ -119,7 +117,7 @@ function summary(pairs, opened, { effort, candidates, caseByRun }) {
     note(`Both answered before opening the trace. This is not approval of the proposal. The owner changed this answer after the trace on ${c.changed} of ${c.proposals}.`))
   + section('Finding overlap', p(`Both originals hold ${c.credits.agreement.findings} of the ${c.either} supported findings that either one holds.`),
     table(['Owner’s decision', 'Findings', `Pairs of ${c.pairs}`], CREDITS.map(k => [labels[k], c.credits[k].findings, c.credits[k].pairs])),
-    p(`Supported AI findings missing from the owner’s original: ${c.aiOnly}. Found by the owner on the second reading: ${c.aiReread}. Unknown: ${c.credits.unknown.findings}. Verified additional contributions: ${c.credits.additional.findings}.`),
+    note('“AI only” means missing from the owner’s locked first review. It does not show that the owner would never have found it.'),
     p(`Unresolved pairs: ${c.unresolved.length} of ${c.pairs}${which(c.unresolved)}. Contradictory guidance: ${c.conflicts}. Pairs with no finding: ${c.silent}.`),
     note(`Counts use the judgments saved before outcomes first opened (${opened.opened_at} UTC). Pairs corrected since: ${c.corrected.length}${which(c.corrected)}.`))
   + section('Shared misses', misses.length ? table(['Finding', 'Evidence', 'Recorded'], misses.map(m => [`Pair ${m.n} · ${m.note}`, m.sources.join(', '), m.when]))

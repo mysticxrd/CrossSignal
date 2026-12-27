@@ -2,7 +2,7 @@
 
 Tickets 01–03 and the [EVAL-03 judgment panel](../eval-03-review/spec.md) are built. Reuse them. Test the smallest safe manual workflow before investing in automation.
 
-The owner reviews all 48 investigations first. An isolated subscription agent later reviews 12 blind. This measures additional discoveries and disagreements. It cannot establish human inter-rater reliability or qualify an automated judge.
+The owner reviews all 48 investigations first. An isolated subscription agent later reviews 12 blind. This measures what each first review missed and where the two disagree. It cannot establish human inter-rater reliability or qualify an automated judge.
 
 ## Before the audit
 
@@ -53,31 +53,31 @@ flowchart TD
   C[04–05 · Successful fictional pilot] --> D
   D -->|Missing prerequisite or permission| E[Keep real evidence closed]
   D -->|Both complete and transmission approved| F[Finalize 12 blind reviews]
-  F -->|Owner authorizes comparison| G[06 · Save second reading before revealing opinions]
+  F -->|Owner authorizes comparison| G[06 · Record the reveal, then show both reviews]
   G --> H[07 · Owner adjudicates each pair]
   H -->|All 12 accounted for and outcomes authorized| I[08 · Compare recorded results and report]
 ```
 
-Use the frozen 8 proposal, 2 no-proposal and 2 exhausted assignments. Repeat the proven handoff sequentially. Withhold suggestions, diagnoses from other reviewers, categories, grades, truth, execution and watch results throughout independent review. Recheck exact identities and permissions on every disclosure. Preserve the locked reviews, the owner's pre-reveal answers including gaps, and subsequent decisions as separate records.
+Use the frozen 8 proposal, 2 no-proposal and 2 exhausted assignments. Repeat the proven handoff sequentially. Withhold suggestions, diagnoses from other reviewers, categories, grades, truth, execution and watch results throughout independent review. Recheck exact identities and permissions on every disclosure. Preserve the locked reviews, each reveal and subsequent decisions as separate records. The owner answers nothing between the two locked reviews and the reveal, and decides each pair after it.
 
 ## How to credit a discovery
 
-Compare findings against the locked originals first. Then check the saved second reading to see what the owner discovered before reveal. The owner decides whether passages describe the same issue and whether the evidence supports it.
+Compare findings against the locked originals only. The owner decides whether passages describe the same issue and whether the evidence supports it.
 
 | Evidence | Report |
 |---|---|
 | Both originals identify the same supported issue | Independent agreement |
 | Only the owner identifies a supported issue originally | Human-only finding |
-| Owner first records it on rereading before reveal | Second-reading discovery, even if AI also found it |
-| AI identifies it, neither owner reading does, and the owner verifies it | Additional AI contribution |
+| Only the AI identifies a supported issue originally | AI-only finding |
+| Neither original identifies a supported issue the owner records after reveal | Found after reveal |
 | Evidence contradicts the claim or leaves it uncertain | Unsupported or unresolved, shown separately |
 | Later authorized evidence establishes a miss by both original reviewers | Shared miss, with the source and timing recorded |
 
-Count a supported AI finding absent from the original owner review as new relative to that baseline. Show how many of those the owner also found on rereading. Credit only the remainder with adequate pre-reveal records as additional AI contributions. A gap is unknown. An adverse outcome alone cannot establish an observable miss.
+AI-only means missing from the owner's locked first review. It does not show that the owner would never have found it, and no report may imply that. (Owner, 2026-12-27: this replaced a second owner reading saved before the reveal, which gave no new input.) An adverse outcome alone cannot establish an observable miss.
 
 ## Phase 2 finish line
 
-Deliver one descriptive report. Separate merchant agreement over eight proposal pairs from finding overlap over all 12. Include disagreements, misses, unresolved items, evidence coverage, review effort and additional AI contributions even if zero. Keep original merchant judgment, investigation evidence, action grade, simulated approval, execution and 48-hour watch separate. No agreement target or population inference.
+Deliver one descriptive report. Separate merchant agreement over eight proposal pairs from finding overlap over all 12. Include disagreements, misses, unresolved items, evidence coverage, review effort and AI-only findings even if zero. Keep original merchant judgment, investigation evidence, action grade, simulated approval, execution and 48-hour watch separate. No agreement target or population inference.
 
 Identify the short list of supported, consequential findings worth testing, considering merchant harm, recurrence, confidence and verification cost. Keep severe one-offs visible. An empty list is valid. Assisted grouping or analysis requires separate authorization and an owner-supplied sanitized extract. Confirm a failure on current main before proposing a fix. Regression implementation and later phases are separate decisions.
 

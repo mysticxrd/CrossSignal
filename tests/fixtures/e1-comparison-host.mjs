@@ -61,7 +61,7 @@ export function inventedComparison(root) {
 }
 
 // One invented decision of each kind, in panel order. Pairs 10 to 12 hold no finding.
-const KINDS = [['owner', 'passage'], ['owner'], ['passage', 'absent'], ['passage', 'prior'], ['passage'], ['prior'], [], ['owner', 'unsupported'], ['conflict']];
+const KINDS = [['owner', 'passage'], ['owner'], ['passage'], ['passage'], ['passage'], [], [], ['owner', 'unsupported'], ['conflict']];
 export const hiddenFields = html => Object.fromEntries([...html.matchAll(/type="hidden" name="(\w+)" value="(\w+)"/g)].map(m => [m[1], m[2]]));
 const listed = (html, name) => JSON.parse(html.split('data-' + name + '="')[1].split('"')[0].replaceAll('&quot;', '"'));
 
@@ -69,10 +69,7 @@ export function decision(html, n) {
   const clear = n <= 8 ? { diagnosis: 'yes', action_0: 'safe', action_1: 'safe', action_2: 'safe', complete: 'yes', approve: 'yes' }
     : { useful: 'yes', stopping: 'yes', guidance: 'yes' };
   const kind = KINDS[n - 1];
-  if (!html.includes('Your saved second reading')) {
-    // A gap in the second reading keeps an AI finding uncredited.
-    return { ...hiddenFields(html), ...n === 5 ? {} : clear, stage: 'reveal', finding_kind: 'finding', finding_note: 'Observed earlier', finding_support: 'supported' };
-  }
+  if (html.includes('data-stage="reveal"')) return { ...hiddenFields(html), stage: 'reveal' };
   const base = { ...hiddenFields(html), ...clear, pair: 'resolved', stage: 'final' };
   if (!kind) return base;
   const has = name => kind.includes(name), lines = listed(html, 'passages'), [[link], [other]] = listed(html, 'targets');
@@ -80,12 +77,11 @@ export function decision(html, n) {
   return { ...base, finding_kind: has('conflict') ? 'conflict' : 'finding', finding_note: 'Invented finding ' + n, finding_link: link,
     finding_other: has('conflict') ? other : '', finding_mark: '', finding_owner: has('owner') ? passage('owner', 'Locked original') : '',
     finding_passage: has('passage') ? passage('ai', 'Separate observation') : '',
-    finding_prior: has('absent') ? 'absent' : has('prior') ? listed(html, 'earlier-notes')[0][0] : '',
     finding_support: has('conflict') ? 'unresolved' : has('unsupported') ? 'unsupported' : 'supported',
     ...has('conflict') && { pair: 'unresolved', pair_note: 'Invented doubt' } };
 }
 
-// Saves like the browser: the second reading, then the final decision.
+// Saves like the browser: the reveal, then the final decision.
 export async function decide(url, n, times = 2) {
   for (let i = 0; i < times; i++) {
     const page = url + '/' + n, html = await (await fetch(page)).text();

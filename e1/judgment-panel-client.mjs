@@ -108,25 +108,16 @@ function start() {
         ...[...passages].filter(([, p]) => p.side === side).map(([id, p]) => [id, p.label])]).select;
       const owner = original('owner', 'Your locked original', 'owner');
       const ai = original('passage', 'AI original', 'ai');
-      const complete = list.dataset.complete === 'true';
-      const choices = [['', 'Unknown'], ...earlier];
-      if (complete) choices.push(['absent', 'I verified it was absent from both my readings']);
-      const prior = pick('prior', 'Your second reading before reveal', choices).select;
-      if (!complete) row.append(tag('p', 'Gaps in the second reading prevent credit for an additional AI finding.'));
       const result = tag('p', '');
       result.className = 'origin';
       result.setAttribute('aria-live', 'polite');
       row.append(result);
       const update = () => {
-        if (complete) prior.options[choices.length - 1].disabled = !ai.value || !!owner.value;
-        const { origin, credit } = adjudicate({ owner: owner.value, passage: ai.value, prior: prior.value,
-          support: row.querySelector('[name=finding_support]').value }, complete);
+        const { origin, credit } = adjudicate({ owner: owner.value, passage: ai.value,
+          support: row.querySelector('[name=finding_support]').value });
         result.textContent = origin === credit ? labels[origin] : labels[origin] + ' / ' + labels[credit];
       };
-      row.addEventListener('input', event => {
-        if ([owner, ai, words].includes(event.target) && prior.value === 'absent') prior.value = '';
-        update();
-      });
+      row.addEventListener('input', update);
       refreshCredit = update;
     } else if (passages.size || saved.passage || saved.prior) {
       const passage = pick('passage', 'Reviewer passage', [['', 'None'], ...[...passages].map(([id, p]) => [id, p.label])]);
@@ -272,7 +263,8 @@ function start() {
       : 'No reply, so this may not be saved. Your answers are still on this page. Check that the review command is still running, then save again.');
   }
 
-  add.onclick = () => {
+  // There is nothing to add before a comparison is revealed.
+  if (add) add.onclick = () => {
     const kind = appendFinding();
     renumber();
     keep();

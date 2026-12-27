@@ -7,7 +7,7 @@
 **Status:** done
 
 - [x] Require all 12 adjudications and separate owner authorization. Recheck frozen identities and permission at every disclosure. Separate merchant judgment, evidence, action grade, simulated approval, execution and 48-hour watch.
-- [x] Report merchant agreement across 8 proposal pairs and finding overlap across 12 pairs. Include coverage, time, disagreements, unknowns, second-reading discoveries and verified additional AI contributions even if zero. Require evidence for shared misses.
+- [x] Report merchant agreement across 8 proposal pairs and finding overlap across 12 pairs. Include coverage, time, disagreements, unresolved items, AI-only findings and findings made after reveal, even if zero. Require evidence for shared misses.
 - [x] Shortlist supported regression candidates by harm, recurrence, confidence and verification cost. Allow an empty list. Defer automated checks and fixes. Assisted analysis requires separate permission and a sanitized owner extract.
 - [x] Exercise the fictional workflow including unauthorized URLs, stale approvals, missing results, unresolved judgments, correct denominators and unchanged histories.
 

@@ -81,11 +81,12 @@ test('outcomes stay closed without 12 decisions and a current grant, and the rep
   says('<th scope="row">Owner yes</th><td>3</td><td>0</td>');
   says('<th scope="row">Owner no</th><td>2</td><td>3</td>');
   says('Both originals hold 1 of the 5 supported findings that either one holds.');
-  for (const row of ['Independent agreement</th><td>1</td><td>1', 'Additional AI contribution</th><td>1</td><td>1',
-    'Found on the second reading</th><td>2</td><td>2', 'Unsupported</th><td>1</td><td>1', 'Unresolved</th><td>1</td><td>1']) says(row);
-  says('original: 3. Found by the owner on the second reading: 1. Unknown: 1. Verified additional contributions: 1.');
+  for (const row of ['Independent agreement</th><td>1</td><td>1', 'Owner only</th><td>1</td><td>1', 'AI only</th><td>3</td><td>3',
+    'Found after reveal</th><td>2</td><td>2', 'Unsupported</th><td>1</td><td>1', 'Unresolved</th><td>1</td><td>1']) says(row);
+  says('“AI only” means missing from the owner’s locked first review. It does not show that the owner would never have found it.');
+  assert.doesNotMatch(html, /second reading|rediscover|additional|before reveal/i);
   says('Unresolved pairs: 1 of 12 (pair 9). Contradictory guidance: 1. Pairs with no finding: 3.');
-  assert.match(html, /Shared misses[\s\S]*Pair 6 · Invented finding 6[\s\S]*Second reading, before reveal[\s\S]*Pair 7 · Invented finding 7[\s\S]*After reveal, before outcomes/);
+  assert.match(html, /Shared misses[\s\S]*Pair 6 · Invented finding 6[\s\S]*After reveal, before outcomes[\s\S]*Pair 7 · Invented finding 7[\s\S]*After reveal, before outcomes/);
   says('Owner: Not recorded · AI: 7 minutes, logged by hand');
   says('No candidates listed.');
   // Every pair keeps six separate parts, and a missing grade hides nothing else.
@@ -121,7 +122,7 @@ test('outcomes stay closed without 12 decisions and a current grant, and the rep
   grant = outcomeDigest(panel, store);
   const again = await open(200);
   assert.match(again, /Both originals hold 1 of the 5[\s\S]*Pairs with no finding: 3[\s\S]*Pairs corrected since: 1 \(pair 10\)[\s\S]*Pair 10 · Seen late[\s\S]*After outcomes opened/);
-  assert.match(again, /Owner finding after reveal<\/th><td>1<\/td>/);
+  assert.match(again, /Found after reveal<\/th><td>2<\/td>/);
   assert.equal(again.split('Corrected after outcomes opened').length, 2);
   assert.equal(opened().length, 2);
   assert.deepEqual(store.history(source).slice(0, -1), kept);
