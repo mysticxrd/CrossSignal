@@ -282,6 +282,8 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
   await button('Move the clock 48 hours forward').dblclick();
   await on('48 hours later', 'a double-click on the clock');
   await restart.evaluate(style => style.remove());
+  const back = page.getByRole('link', { name: 'Go to the first incident' });
+  assert.ok((await back.boundingBox()).height >= 44, `${size}: the link back is large enough to touch`);
   await shot('later');
   await button('Back to the recommendation').click();
   await on('Change nothing and keep watching', 'back from the follow-up');
@@ -289,6 +291,11 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
   await on('48 hours later', 'browser Back');
   await button('Start again').click();
   await on('Your store’s revenue is down 34.21%', 'started again');
+  await page.goBack();
+  await on('48 hours later', 'browser Back to the end');
+  await back.click();
+  await page.waitForURL('**/runs/merchant');
+  await on('Your store’s revenue is down 25.72%', 'the first incident again');
   assert.deepEqual(errors, []);
   await page.close();
   console.log(`${size}, second incident: ok`);
