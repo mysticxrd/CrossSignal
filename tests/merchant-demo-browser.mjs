@@ -10,12 +10,14 @@ import { GET as GET_SECOND } from '../app/runs/merchant/second/route.ts';
 import { readIncident } from '../merchant-demo/incident.mjs';
 import { demoHtml } from '../merchant-demo/page.mjs';
 import { EXAMPLE } from '../scripts/merchant-demo-example.mjs';
+import { NO_CHANGE } from '../scripts/merchant-demo-no-change.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const html = await GET().text(), second = await GET_SECOND().text(), shots = process.argv[2];
 // How deciding behaves in every order of clicks is tried on the handwritten example, and on a version of it whose fix changed
 // only four of the six orders. The public incident's own results are looked at once each.
 const example = (edit = () => {}) => { const raw = JSON.parse(readFileSync(EXAMPLE, 'utf8')); edit(raw); return demoHtml(readIncident(raw)); };
+const watched = demoHtml(readIncident(JSON.parse(readFileSync(NO_CHANGE, 'utf8'))));
 const whole = example(), partly = example(raw => { raw.branches.approve.applied.length = 4; });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 
@@ -234,11 +236,11 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   console.log(`${size}, deciding: ok`);
 }
 
-// The second incident: opened from the first, watched with nothing to decide, and left again with the browser's Back.
+// The second incident: opened from the first, with nothing to decide, and then a handwritten one that has a follow-up.
 await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'], ['small phone', 320, 568, 'dark']].map(async ([size, width, height, colorScheme]) => {
   const page = await browser.newPage({ viewport: { width, height }, colorScheme }), errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: route.request().url().endsWith('/second') ? second : html }));
+  await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: route.request().url().endsWith('/second') ? second : route.request().url().endsWith('/example') ? watched : html }));
   await page.goto('http://fictional.test/runs/merchant');
   const button = name => page.locator('[data-screen]:not([hidden])').getByRole('button', { name, exact: true }), next = page.getByRole('link', { name: 'See the second incident' });
   const on = async (heading, where) => assert.deepEqual(await page.evaluate(() => {
@@ -258,18 +260,26 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
   await shot('offer');
   await next.click();
   await page.waitForURL('**/second');
-  await on('Your store’s revenue is down 28%');
+  await on('Your store’s revenue is down 34.21%');
   await shot('alert');
   await button('See what was checked').click();
-  await shot('check');
-  await button('Skip to findings').click();
+  for (let n = 1; n < 5; n++) { await shot(`check-${n}`); await button('Next check').click(); }
+  await shot('check-5');
+  await button('See the findings').click();
   await on('What was found');
   await shot('findings');
+  await button('See the recommendation').click();
+  await on('Change nothing and keep watching');
+  await shot('recommendation');
+  assert.equal(await button('Move the clock 48 hours forward').count(), 0, `${size}: no follow-up is prepared`);
+  // The handwritten example has a follow-up, so the screen for it is checked there.
+  await page.goto('http://fictional.test/example');
+  await button('See what was checked').click();
+  await button('Skip to findings').click();
   const clock = await page.addStyleTag({ content: '[data-screen=decision] [data-go=later]{position:fixed;inset:0;width:100%}' });
   await button('See the recommendation').dblclick();
   await on('Change nothing and keep watching', 'a double-click on the recommendation');
   await clock.evaluate(style => style.remove());
-  await shot('recommendation');
   // Its second half falls on the new screen, here on a button put under the pointer on purpose.
   const restart = await page.addStyleTag({ content: '[data-screen=later] [data-restart]{position:fixed;inset:0;width:100%}' });
   await button('Move the clock 48 hours forward').dblclick();

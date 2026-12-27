@@ -8,7 +8,7 @@ import { demoHtml } from '../merchant-demo/page.mjs';
 import { EXAMPLE } from '../scripts/merchant-demo-example.mjs';
 import { drifted } from '../scripts/merchant-demo-explorer.mjs';
 import { NO_CHANGE } from '../scripts/merchant-demo-no-change.mjs';
-import { RECORDED } from '../scripts/merchant-demo-recorded.mjs';
+import { INCIDENTS } from '../scripts/merchant-demo-recorded.mjs';
 import { reachedFrom } from './helpers/import-walk.mjs';
 import { publicReplayGate } from '../worker/public-replay.mjs';
 
@@ -91,7 +91,7 @@ test('each part of the gap is shown as what it is, and the unexplained part when
 const opens = html => [...html.matchAll(/<button type="button" data-open="(.*?)".*?>(.*?)<\/button>/g)].map(m => m.slice(1));
 
 test('every finding with evidence opens its own claim, and one without says there is none', () => {
-  for (const path of [EXAMPLE, RECORDED, NO_CHANGE]) {
+  for (const path of [EXAMPLE, INCIDENTS.first.file, NO_CHANGE]) {
     const raw = JSON.parse(readFileSync(path, 'utf8')), html = demoHtml(readIncident(raw)), listed = screen(html, 'findings').split('Every check behind this')[0];
     const items = listed.match(/<li>.*?<\/li>/g);
     assert.equal(items.length, raw.findings.length);
@@ -107,7 +107,7 @@ test('every finding with evidence opens its own claim, and one without says ther
 });
 
 test('each step opens the claims it rests on, named by what they are', () => {
-  const recorded = demoHtml(readIncident(JSON.parse(readFileSync(RECORDED, 'utf8')))), names = [1, 2, 3, 4, 5].map(n => opens(screen(recorded, `check-${n}`)));
+  const recorded = demoHtml(readIncident(JSON.parse(readFileSync(INCIDENTS.first.file, 'utf8')))), names = [1, 2, 3, 4, 5].map(n => opens(screen(recorded, `check-${n}`)));
   assert.deepEqual(names.slice(0, 4), [[['c4', '7 orders'], ['c3', '₹27,247.47']], [['c7', '₹3,60,078.72'], ['c8', '₹4,48,072.53 a week earlier'], ['c1', '₹3,32,831.25']],
     [['c5', '13 undelivered messages'], ['c6', '0 undelivered messages a week earlier']], [['record:ga4:2026-11-17', 'Visits on 17 November'], ['record:ga4:2026-11-18', 'Visits on 18 November']]]);
   assert.deepEqual(names[4][0], ['record:order:10836', 'Order 10836']);
@@ -228,12 +228,12 @@ test('orders that got stuck after the fix are counted beside the revenue, whatev
 
 test('the account of what is AI, code and simulation says only what the incident’s source supports', () => {
   const told = html => words(html.match(/<section class="account">.*?<\/section>/s)[0]);
-  const recorded = told(demoHtml(readIncident(JSON.parse(readFileSync(RECORDED, 'utf8')))));
-  assert.match(recorded, /AI An AI chose what to look up.*no AI runs while you are here\. People worded the checks and findings you read\. .*Code Ordinary code .*Simulation The store.*made up\. A simulator carried out each decision/);
+  const recorded = told(demoHtml(readIncident(JSON.parse(readFileSync(INCIDENTS.first.file, 'utf8')))));
+  assert.match(recorded, /AI An AI chose what to look up.*no AI runs while you are here\. It is one of three recorded runs, and they did not all end the same way\. People worded the checks and findings you read\. .*Code Ordinary code .*Simulation The store.*made up\. A simulator carried out each decision/);
   assert.match(told(page()), /AI None\. This example was written by hand\. Code Ordinary code checks that the figures agree/);
   assert.doesNotMatch(told(page()), /An AI|A simulator|People|raises the alert|works out every figure/);
   // One decision was not prepared, so it does not say that each was carried out.
-  const raw = JSON.parse(readFileSync(RECORDED, 'utf8'));
+  const raw = JSON.parse(readFileSync(INCIDENTS.first.file, 'utf8'));
   raw.branches.approve = null;
   assert.doesNotMatch(told(demoHtml(readIncident(raw))), /A simulator/);
 });
@@ -256,6 +256,7 @@ test('the second incident is offered only once the first is finished, and withou
   for (const last of [await GET_SECOND().text(), page()]) assert.doesNotMatch(last, /data-next>|<a /);
 });
 
+// The handwritten second incident, which tests use for the follow-up that the recorded one does not have yet.
 const second = (edit = () => {}) => { const raw = JSON.parse(readFileSync(NO_CHANGE, 'utf8')); edit(raw); return demoHtml(readIncident(raw)); };
 
 test('each incident carries only its own disclosure', async () => {
@@ -263,8 +264,9 @@ test('each incident carries only its own disclosure', async () => {
   assert.notEqual(...[await GET().text(), await GET_SECOND().text()].map(html => html.match(/<title>(.*?)<\/title>/)[1]));
   assert.match(first, /AI investigation by .*prepared in a simulator/);
   assert.doesNotMatch(first, /written by hand|No AI ran/);
-  assert.match(next, /Example investigation written by hand\. No AI ran\. .*What follows was written by hand .*No real money moves/);
-  assert.doesNotMatch(next, /AI investigation|recorded|simulator|[Yy]our choices/);
+  assert.match(next, /AI investigation by .*recorded 2026-12-27.*What follows is not prepared yet .*No real money moves/);
+  assert.doesNotMatch(next, /written by hand|simulator|[Yy]our choices/);
+  assert.match(shown(second()), /Example investigation written by hand\. No AI ran\. .*What follows was written by hand/);
 });
 
 test('with no change recommended, nothing asks for a decision or hints that one is missing', () => {
@@ -279,6 +281,19 @@ test('with no change recommended, nothing asks for a decision or hints that one 
   assert.deepEqual(goes(screen(none, 'decision')), ['findings']);
   assert.match(words(screen(none, 'decision')), /has not been prepared yet/);
   assert.match(shown(none), /What follows is not prepared yet/);
+});
+
+test('the recorded second incident ends at its recommendation, and names each piece of evidence', async () => {
+  const html = await GET_SECOND().text();
+  assert.deepEqual([...html.matchAll(/data-screen="([^"]+)"/g)].map(m => m[1]), ['alert', 'check-1', 'check-2', 'check-3', 'check-4', 'check-5', 'findings', 'decision']);
+  assert.match(words(screen(html, 'decision')), /Change nothing and keep watching .*Unexplained ₹1,34,598\.35 .*has not been prepared yet/);
+  assert.match(words(screen(html, 'check-3')), /Evidence: 39 delivered messages/);
+  assert.match(words(screen(html, 'check-4')), /Evidence: Change of 12 November/);
+  assert.match(words(screen(html, 'check-5')), /Evidence: Message of 15 November, 22:17 ?Message of 17 November, 17:35 ?Message of 17 November, 18:26 ?Message of 18 November, 16:49/);
+  // The one other problem the investigation raised is a finding, and stays only as certain as its evidence.
+  assert.match(words(screen(html, 'findings')), /Likely .*refusing coupon codes.*Unknown .*coupon codes were meant to work/);
+  // The account says that the AI decided what to recommend, which is no decision of the visitor's.
+  assert.doesNotMatch(shown(html.replace(/<section class="account">.*?<\/section>/s, '')), /approv|reject|decision|decide|\bfix\b|proposed|msg_/i);
 });
 
 test('48 hours after changing nothing, revenue is back and why visits fell is still unknown', () => {
@@ -314,7 +329,7 @@ test('nothing the page loads reads a file as it loads, sends a request or reads 
 });
 
 test('the public gate serves both pages to a read and refuses anything else', async () => {
-  for (const [path, get, html] of [['', GET, demoHtml(readIncident(JSON.parse(readFileSync(RECORDED, 'utf8'))), '/runs/merchant/second')], ['/second', GET_SECOND, second()]]) {
+  for (const [path, get, html] of [['', GET, demoHtml(readIncident(JSON.parse(readFileSync(INCIDENTS.first.file, 'utf8'))), '/runs/merchant/second')], ['/second', GET_SECOND, demoHtml(readIncident(JSON.parse(readFileSync(INCIDENTS.second.file, 'utf8'))))]]) {
     const gate = method => publicReplayGate(new Request(`https://crosssignal.example.workers.dev/runs/merchant${path}`, { method }));
     assert.equal(gate('GET'), null);
     assert.equal(gate('HEAD'), null);
