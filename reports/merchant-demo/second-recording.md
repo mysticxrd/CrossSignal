@@ -33,4 +33,17 @@ Run 2 also reported three other problems: the two failed payments, customers who
 
 `merchant-demo/recordings/no-change.jsonl` is a copy of run 3's log with emails and phone numbers masked. The customers are made up. The original is kept privately, and the copy names its sha256. With the original, `node scripts/merchant-demo-recorded.mjs --second --log <original>` works out the whole incident again. Without it, `--second --check` works out the alert and the lack of a proposal from the copy and the store, and checks that every calculated figure and every record in the evidence is in the copy's results. The evidence hides what customers wrote, so a test checks the coupon caption against the messages in the copy. The short captions are ours, not the AI's.
 
-What happens in the 48 hours after the recommendation is not prepared yet (ticket 14).
+## The 48 hours after it
+
+The simulator ran a copy of the recording's store for 48 hours with nothing changed (ticket 14). No AI ran. The store's fingerprint was the same before and after.
+
+| Day | Revenue | Usual at those hours |
+|---|---|---|
+| 19 November | ₹3,02,046.87 | ₹2,26,204 |
+| 20 November | ₹4,57,174.85 | ₹4,07,836 |
+
+No paid order got stuck, and by the project's rule revenue recovered. "Usual" is the average of only two earlier weeks, and those two differ a lot: ₹2,94,712 and ₹1,57,696 for the first day.
+
+The 48 hours start at the alert, as the page says. The AI had asked to look again a day later, so the recorded run watched 20 and 21 November instead. Its figures for 20 November are the same as these, and it too found that revenue recovered.
+
+**The cause had not gone.** This made-up store was built to lose 42% of its traffic from 18 November onwards, with no end. The same store without that loss would have earned ₹5,86,784 and ₹7,19,312 on these two days, from 49 and 63 paid orders instead of 26 and 38. Revenue passed only because the rule compares it with earlier weeks, and those were quieter. The check reads orders and revenue, not visits, so it cannot see this. The page therefore says that the result does not show that the cause of the drop has gone.

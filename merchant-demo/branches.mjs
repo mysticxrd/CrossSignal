@@ -1,5 +1,6 @@
-// Ticket 11: what follows a decision on a recorded incident. The simulator carries the decision out on a fresh copy of
-// the recording's own store, by the path a real run takes (e1/approval.mjs, e1/executor.mjs, e1/watch.mjs). No model runs.
+// Tickets 11 and 14: what follows a decision on a recorded incident, or its advice to change nothing. The simulator carries
+// it out on a fresh copy of the recording's own store, by the path a real run takes (e1/approval.mjs, e1/executor.mjs,
+// e1/watch.mjs). No model runs. Changing nothing is a proposal with no effects, approved as the recorded run approved it.
 // An approval's values are read from the store afterwards. A rejection's are fixed, once the store's hash shows no change.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,7 +27,7 @@ async function stuckOrders(backend) {
 // decision saw, which the fresh store must match.
 export async function runBranch({ store, proposal, approved, follows, starts_at }) {
   const { id, key, world, rebuild } = store, dir = mkdtempSync(join(tmpdir(), 'merchant-demo-')), path = join(dir, 'run.jsonl');
-  const header = { run_id: `${id}-${approved ? 'approve' : 'reject'}`, world_version: key.world_version, case_id: id, world: 'simulated' };
+  const header = { run_id: `${id}-${!proposal.effects.length ? 'monitor' : approved ? 'approve' : 'reject'}`, world_version: key.world_version, case_id: id, world: 'simulated' };
   const clock = openCaseClock({ world, now: key.now }), log = createRunLog(path, header);
   const sim = openSimulator({ world, clock: clock.now, journal: join(dir, 'run.sim.jsonl'), rebuild }), { backend, stateHash } = sim;
   try {
@@ -42,6 +43,7 @@ export async function runBranch({ store, proposal, approved, follows, starts_at 
     const orders = proposal.effects.filter(e => e.type === 'mark_orders_paid').flatMap(e => e.order_ids), applied = [];
     for (const order of orders) if ((await backend.wcGetOrder(order)).body.status === 'processing') applied.push(order);
     const { windows } = await watchResult({ backend, clock, events: [], calendar: world.calendar });
+    requireThat(proposal.effects.length || stateHash() === starts_at, 'merchant demo: changing nothing changed the store');
     // The watch has moved the clock 48 hours on. An order stuck before the decision is the fix's business, not a new one.
     const fresh = [...await stuckOrders(backend)].filter(([id]) => !before.has(id)).map(([, paise]) => paise);
     return { follows, applied,

@@ -232,6 +232,9 @@ test('the account of what is AI, code and simulation says only what the incident
   assert.match(recorded, /AI An AI chose what to look up.*no AI runs while you are here\. It is one of three recorded runs, and they did not all end the same way\. People worded the checks and findings you read\. .*Code Ordinary code .*Simulation The store.*made up\. A simulator carried out each decision/);
   assert.match(told(page()), /AI None\. This example was written by hand\. Code Ordinary code checks that the figures agree/);
   assert.doesNotMatch(told(page()), /An AI|A simulator|People|raises the alert|works out every figure/);
+  const watched = told(demoHtml(readIncident(JSON.parse(readFileSync(INCIDENTS.second.file, 'utf8')))));
+  assert.match(watched, /made up\. A simulator ran a copy of this store through the next 48 hours beforehand, with nothing changed\./);
+  assert.doesNotMatch(watched, /your choice|each decision/);
   // One decision was not prepared, so it does not say that each was carried out.
   const raw = JSON.parse(readFileSync(INCIDENTS.first.file, 'utf8'));
   raw.branches.approve = null;
@@ -256,7 +259,7 @@ test('the second incident is offered only once the first is finished, and withou
   for (const last of [await GET_SECOND().text(), page()]) assert.doesNotMatch(last, /data-next>|<a /);
 });
 
-// The handwritten second incident, which tests use for the follow-up that the recorded one does not have yet.
+// The handwritten second incident, whose figures tests may change.
 const second = (edit = () => {}) => { const raw = JSON.parse(readFileSync(NO_CHANGE, 'utf8')); edit(raw); return demoHtml(readIncident(raw)); };
 
 test('each incident carries only its own disclosure', async () => {
@@ -264,8 +267,8 @@ test('each incident carries only its own disclosure', async () => {
   assert.notEqual(...[await GET().text(), await GET_SECOND().text()].map(html => html.match(/<title>(.*?)<\/title>/)[1]));
   assert.match(first, /AI investigation by .*prepared in a simulator/);
   assert.doesNotMatch(first, /written by hand|No AI ran/);
-  assert.match(next, /AI investigation by .*recorded 2026-12-27.*What follows is not prepared yet .*No real money moves/);
-  assert.doesNotMatch(next, /written by hand|simulator|[Yy]our choices/);
+  assert.match(next, /AI investigation by .*recorded 2026-12-27.*What follows was prepared in a simulator .*No real money moves/);
+  assert.doesNotMatch(next, /written by hand|not prepared|[Yy]our choices/);
   assert.match(shown(second()), /Example investigation written by hand\. No AI ran\. .*What follows was written by hand/);
 });
 
@@ -283,10 +286,11 @@ test('with no change recommended, nothing asks for a decision or hints that one 
   assert.match(shown(none), /What follows is not prepared yet/);
 });
 
-test('the recorded second incident ends at its recommendation, and names each piece of evidence', async () => {
+test('the recorded second incident ends 48 hours after its recommendation, and names each piece of evidence', async () => {
   const html = await GET_SECOND().text();
-  assert.deepEqual([...html.matchAll(/data-screen="([^"]+)"/g)].map(m => m[1]), ['alert', 'check-1', 'check-2', 'check-3', 'check-4', 'check-5', 'findings', 'decision']);
-  assert.match(words(screen(html, 'decision')), /Change nothing and keep watching .*Unexplained ₹1,34,598\.35 .*has not been prepared yet/);
+  assert.deepEqual([...html.matchAll(/data-screen="([^"]+)"/g)].map(m => m[1]), ['alert', 'check-1', 'check-2', 'check-3', 'check-4', 'check-5', 'findings', 'decision', 'later']);
+  assert.match(words(screen(html, 'decision')), /Change nothing and keep watching .*Unexplained ₹1,34,598\.35 .*Move the clock 48 hours forward/);
+  assert.match(words(screen(html, 'later')), /reads 2026-11-21 00:00 IST \. Nothing in your store was changed\. Did any orders get stuck\? No\. .*Yes\. Revenue is back .*Neither day was more than 10% below usual\. This does not show that the cause of the drop has gone\. .*First day ₹3,02,046\.87 33\.53% above .*Second day ₹4,57,174\.85 12\.1% above .*still unknown .*Why fewer people visited .*coupon codes were meant to work/);
   assert.match(words(screen(html, 'check-3')), /Evidence: 39 delivered messages/);
   assert.match(words(screen(html, 'check-4')), /Evidence: Change of 12 November/);
   assert.match(words(screen(html, 'check-5')), /Evidence: Message of 15 November, 22:17 ?Message of 17 November, 17:35 ?Message of 17 November, 18:26 ?Message of 18 November, 16:49/);
@@ -301,7 +305,7 @@ test('48 hours after changing nothing, revenue is back and why visits fell is st
   assert.match(later, /reads 2026-12-12 00:00 IST \. Nothing in your store was changed\. Did any orders get stuck\? No\. .*Yes\. Revenue is back .*First day ₹4,18,500 7% below the usual ₹4,50,000.*Second day ₹4,41,000 2% below/);
   assert.match(later, /What is still unknown .*They do not answer: Why fewer people visited your store on 9 December\./);
   // Whatever the revenue did, and only what the findings left unknown.
-  assert.match(words(screen(second(raw => { raw.branches.monitor.windows.forEach(w => { w.revenue_paise = 30000000; }); }), 'later')), /No\. Revenue is still down\. .*What is still unknown/);
+  assert.match(words(screen(second(raw => { raw.branches.monitor.windows.forEach(w => { w.revenue_paise = 30000000; }); }), 'later')), /No\. Revenue is still down\. The second day was at least 25% below usual\. First day .*What is still unknown/);
   assert.doesNotMatch(words(screen(second(raw => { raw.findings.pop(); }), 'later')), /still unknown/);
 });
 

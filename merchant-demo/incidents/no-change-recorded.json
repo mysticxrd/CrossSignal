@@ -10,7 +10,8 @@
    "log_sha256": "3cee212cb3dc6a539b89e75fc6262078940b7ef5c6242dc7081d4c1fa7d46a0b"
   },
   "consequences": {
-   "kind": "fictional"
+   "kind": "simulated",
+   "world_version": "e1-world-14"
   }
  },
  "alert": {
@@ -1533,6 +1534,48 @@
  },
  "proposal": null,
  "branches": {
-  "monitor": null
+  "monitor": {
+   "follows": "3cee212cb3dc6a539b89e75fc6262078940b7ef5c6242dc7081d4c1fa7d46a0b",
+   "applied": [],
+   "connection_repaired": false,
+   "newly_stuck": {
+    "orders": 0,
+    "paise": 0
+   },
+   "windows": [
+    {
+     "from": 1795026600,
+     "to": 1795113000,
+     "revenue_paise": 30204687,
+     "sale_week": false,
+     "weeks": [
+      {
+       "from": 1794421800,
+       "revenue_paise": 29471200
+      },
+      {
+       "from": 1793817000,
+       "revenue_paise": 15769600
+      }
+     ]
+    },
+    {
+     "from": 1795113000,
+     "to": 1795199400,
+     "revenue_paise": 45717485,
+     "sale_week": false,
+     "weeks": [
+      {
+       "from": 1794508200,
+       "revenue_paise": 51312800
+      },
+      {
+       "from": 1793903400,
+       "revenue_paise": 30254400
+      }
+     ]
+    }
+   ]
+  }
  }
 }

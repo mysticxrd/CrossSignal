@@ -10,14 +10,12 @@ import { GET as GET_SECOND } from '../app/runs/merchant/second/route.ts';
 import { readIncident } from '../merchant-demo/incident.mjs';
 import { demoHtml } from '../merchant-demo/page.mjs';
 import { EXAMPLE } from '../scripts/merchant-demo-example.mjs';
-import { NO_CHANGE } from '../scripts/merchant-demo-no-change.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const html = await GET().text(), second = await GET_SECOND().text(), shots = process.argv[2];
 // How deciding behaves in every order of clicks is tried on the handwritten example, and on a version of it whose fix changed
 // only four of the six orders. The public incident's own results are looked at once each.
 const example = (edit = () => {}) => { const raw = JSON.parse(readFileSync(EXAMPLE, 'utf8')); edit(raw); return demoHtml(readIncident(raw)); };
-const watched = demoHtml(readIncident(JSON.parse(readFileSync(NO_CHANGE, 'utf8'))));
 const whole = example(), partly = example(raw => { raw.branches.approve.applied.length = 4; });
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 
@@ -236,11 +234,11 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   console.log(`${size}, deciding: ok`);
 }
 
-// The second incident: opened from the first, with nothing to decide, and then a handwritten one that has a follow-up.
+// The second incident: opened from the first, with nothing to decide, and then followed for 48 hours.
 await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'], ['small phone', 320, 568, 'dark']].map(async ([size, width, height, colorScheme]) => {
   const page = await browser.newPage({ viewport: { width, height }, colorScheme }), errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: route.request().url().endsWith('/second') ? second : route.request().url().endsWith('/example') ? watched : html }));
+  await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: route.request().url().endsWith('/second') ? second : html }));
   await page.goto('http://fictional.test/runs/merchant');
   const button = name => page.locator('[data-screen]:not([hidden])').getByRole('button', { name, exact: true }), next = page.getByRole('link', { name: 'See the second incident' });
   const on = async (heading, where) => assert.deepEqual(await page.evaluate(() => {
@@ -271,9 +269,8 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
   await button('See the recommendation').click();
   await on('Change nothing and keep watching');
   await shot('recommendation');
-  assert.equal(await button('Move the clock 48 hours forward').count(), 0, `${size}: no follow-up is prepared`);
-  // The handwritten example has a follow-up, so the screen for it is checked there.
-  await page.goto('http://fictional.test/example');
+  // Again, with a double-click on the way to the recommendation: it does not move the clock.
+  await page.reload();
   await button('See what was checked').click();
   await button('Skip to findings').click();
   const clock = await page.addStyleTag({ content: '[data-screen=decision] [data-go=later]{position:fixed;inset:0;width:100%}' });
@@ -291,7 +288,7 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
   await page.goBack();
   await on('48 hours later', 'browser Back');
   await button('Start again').click();
-  await on('Your store’s revenue is down 28%', 'started again');
+  await on('Your store’s revenue is down 34.21%', 'started again');
   assert.deepEqual(errors, []);
   await page.close();
   console.log(`${size}, second incident: ok`);

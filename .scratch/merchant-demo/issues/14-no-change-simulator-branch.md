@@ -4,7 +4,7 @@
 
 **Blocked by:** 13, and the owner's word
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Nothing in the store is changed, and the result is reproducible.
-- [ ] The branch belongs to the recording it follows, and a mismatch is refused.
+- [x] Nothing in the store is changed, and the result is reproducible.
+- [x] The branch belongs to the recording it follows, and a mismatch is refused.

@@ -101,13 +101,15 @@ for (const button of document.querySelectorAll('[data-go], [data-decide]')) butt
 const disclosure = d => `<section class="strip" aria-label="What is real">
 ${[d.store, d.investigation, d.consequences, d.visitor].map(text => `<p>${h(text)}</p>`).join('\n')}</section>`;
 
+const simulated = ({ approve, reject, monitor }) => monitor ? ' A simulator ran a copy of this store through the next 48 hours beforehand, with nothing changed.'
+  : approve && reject ? ' A simulator carried out each decision on its own copy of this store beforehand, and your choice shows you the matching result.' : '';
 // Who did what, below every screen for whoever wants it. Like the disclosure, it says only what the incident's source supports.
 // The rule for every recording is three runs; their reports (reports/merchant-demo/) show that neither incident's runs agreed.
 const account = ({ investigation, consequences }, branches) => `<section class="account"><details><summary>What is AI, code and simulation here?</summary>
 <dl>
 <dt>AI</dt><dd>${investigation.kind === 'recorded' ? 'An AI chose what to look up, explained the likely cause and decided what to recommend. That was recorded earlier, so no AI runs while you are here. It is one of three recorded runs, and they did not all end the same way. People worded the checks and findings you read.' : 'None. This example was written by hand.'}</dd>
 <dt>Code</dt><dd>Ordinary code ${investigation.kind === 'recorded' ? 'raises the alert, works out every figure,' : 'checks that the figures agree with each other,'} sorts the findings into Confirmed, Likely and Unknown, and judges whether revenue recovered.</dd>
-<dt>Simulation</dt><dd>The store, its customers, its orders and its payments are made up.${consequences.kind === 'simulated' && branches.approve && branches.reject ? ' A simulator carried out each decision on its own copy of this store beforehand, and your choice shows you the matching result.' : ''}</dd>
+<dt>Simulation</dt><dd>The store, its customers, its orders and its payments are made up.${consequences.kind === 'simulated' ? simulated(branches) : ''}</dd>
 </dl></details></section>`;
 
 // `detail` is markup: a time never breaks across two lines.
@@ -305,7 +307,7 @@ ${proposal ? fixAnswer(proposal, branch) : ''}
 ${newly_stuck.orders ? '<p>Customers have paid for them, but your store does not count that money, so it is not in the revenue below.</p>' : ''}
 <h2>Did your store’s revenue recover?</h2>
 <p class="answer">${answer}</p>
-<p>${why}${proposal && revenue.fixed === 'resolved' ? ' This does not show that the fix was the reason.' : ''}</p>
+<p>${why}${revenue.fixed === 'resolved' ? ` This does not show that ${proposal ? 'the fix was the reason' : 'the cause of the drop has gone'}.` : ''}</p>
 <dl class="figures">
 ${windows.map((w, i) => figure(i ? 'Second day' : 'First day', inr(w.revenue_paise), `${beside(w)} ${hours(w)}.`)).join('\n')}
 </dl>
