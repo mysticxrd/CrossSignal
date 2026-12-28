@@ -16,8 +16,11 @@ const page = (edit = () => {}) => { const raw = JSON.parse(readFileSync(EXAMPLE,
 const screen = (html, name) => html.match(new RegExp(`<section data-screen="${name}".*?</section>`, 's'))[0];
 const goes = html => [...html.matchAll(/data-go="([\w-]+)"/g)].map(m => m[1]);
 const words = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+// What a screen shows before the reader opens anything: a folded part is its summary, and a hidden one is nothing.
+const atFirst = html => words(html.replace(/<div data-when="\w+" hidden>.*?<\/div>/gs, '').replace(/<details>(<summary>.*?<\/summary>).*?<\/details>/gs, '$1')).trim();
 
-test('the alert shows the incident’s own figures, in rupees and store time', () => {
+test('the alert leads with the size of the drop, and folds the exact figures in rupees and store time', () => {
+  assert.equal(atFirst(screen(page(), 'alert')), 'Your store’s revenue is down 32% You run this store. It took ₹32,000 less than in the same 24 hours a week earlier. Find out why See the exact figures');
   const alert = words(screen(page(), 'alert'));
   for (const text of ['revenue is down 32%', '₹68,000', '₹1,00,000', '₹32,000 less', 'raised at 25%', '2026-12-03 14:00 IST to 2026-12-04 14:00 IST',
     '2026-11-26 14:00 IST to 2026-11-27 14:00 IST']) assert.ok(alert.includes(text), text);
@@ -28,16 +31,20 @@ test('another alert’s figures replace every one of them', () => {
   const incident = readIncident(JSON.parse(readFileSync(EXAMPLE, 'utf8')));
   const alert = words(screen(demoHtml({ ...incident, alert: { ...incident.alert, dip_revenue_paise: 6800000, comparison_revenue_paise: 12500050,
     gap_paise: 5700050, gap_pct: 45.6, threshold_pct: 30 } }), 'alert'));
-  for (const text of ['down 45.6%', '₹1,25,000.50', '₹57,000.50 less', 'raised at 30%']) assert.ok(alert.includes(text), text);
+  for (const text of ['revenue is down 46%', 'It took ₹57,001 less', '45.6% down', '₹1,25,000.50', '₹57,000.50 less', 'raised at 30%']) assert.ok(alert.includes(text), text);
   assert.doesNotMatch(alert, /32%|₹1,00,000/);
 });
 
-test('the disclosure comes first on the page and follows the kind of data', () => {
-  const strip = html => words(html.slice(html.indexOf('<main>'), html.indexOf('data-screen="alert"')));
-  assert.match(strip(page()), /Simulated store .* No AI ran\. .* written by hand .* No real money moves\./);
+// The disclosure above every screen: its one line, and what that opens to.
+const strip = html => html.match(/<main>\s*(<section class="strip".*?<\/section>)\s*<section data-screen="alert"/s)[1];
+
+test('the disclosure comes first on the page, says in one line what is real, and follows the kind of data', () => {
+  assert.equal(atFirst(strip(page())), 'Simulated store. Example written by hand. No real money moves. What is real?');
+  assert.match(words(strip(page())), /AI Example investigation written by hand\. No AI ran\. .* What follows each decision was written by hand\./);
   const recorded = strip(page(raw => { raw.source.investigation = { kind: 'recorded', model: '<b>example', recorded_on: '2026-12-20', log_sha256: 'a'.repeat(64) }; }));
-  assert.match(recorded, /AI investigation by &lt;b&gt;example, recorded 2026-12-20/);
-  assert.doesNotMatch(recorded, /No AI ran/);
+  assert.equal(atFirst(recorded), 'Simulated store. Recorded AI investigation. No real money moves. What is real?');
+  assert.match(words(recorded), /AI investigation by &lt;b&gt;example, recorded 2026-12-20/);
+  assert.doesNotMatch(words(recorded), /No AI ran|by hand\. No real/);
 });
 
 test('it opens on the alert, whose one button leads to the first check and gives nothing away', () => {
@@ -130,32 +137,53 @@ const buttons = html => [...html.matchAll(/<button type="button" data-decide="(\
 
 test('the decision card works out every figure from the incident and lists the orders', () => {
   const { proposal } = JSON.parse(readFileSync(EXAMPLE, 'utf8')), card = decision(), text = words(card);
-  for (const part of ['Mark 6 orders as paid in your store.', 'Worth ₹12,000', 'Unexplained ₹20,000', 'Nobody is charged again.', 'does not show that the revenue drop is solved']) assert.ok(text.includes(part), part);
+  for (const part of ['Mark 6 orders as paid?', 'already paid ₹12,000 for them', 'Nobody is charged again.', 'does not prove the drop is solved ₹20,000 stays unexplained', 'Together, ₹12,000.']) assert.ok(text.includes(part), part);
   assert.deepEqual([...card.matchAll(/<li>Order (\d+): ₹([\d,.]+)<\/li>/g)].map(m => [Number(m[1]), Number(m[2].replace(/,/g, '')) * 100]), proposal.orders.map(o => [o.id, o.paise]));
   assert.deepEqual(goes(card), ['approve', 'alert', 'reject', 'alert', 'findings']);
   assert.deepEqual(goes(screen(page(), 'findings')), ['decision', 'check-1', 'alert']);
   // Changed after reading, as only the display is under test: one order, and a drop it covers.
   const incident = readIncident(JSON.parse(readFileSync(EXAMPLE, 'utf8')));
-  const one = words(screen(demoHtml({ ...incident, gap: { explained_paise: 3200000, untimed_paise: 0, unexplained_paise: 0 },
+  const one = atFirst(screen(demoHtml({ ...incident, gap: { explained_paise: 3200000, untimed_paise: 0, unexplained_paise: 0 },
     proposal: { ...incident.proposal, orders: incident.proposal.orders.slice(0, 1), recoverable_paise: 3200000 } }), 'decision'));
-  assert.match(one, /Mark 1 order as paid .*Worth ₹32,000 The total of the 1 order it/);
-  assert.doesNotMatch(one, /Unexplained|drop is solved|known to explain/);
+  assert.match(one, /Mark 1 order as paid\? .*already paid ₹32,000 for it\. .*See the 1 order /);
+  assert.doesNotMatch(one, /unexplained|drop is solved|known to explain/);
   // Orders paid before the drop are worth fixing, and the card does not count them as part of it.
-  const older = gap => words(screen(demoHtml({ ...incident, gap }), 'decision'));
-  assert.match(older({ explained_paise: 900000, untimed_paise: 200000, unexplained_paise: 2100000 }), /Cannot be placed ₹2,000 .*Unexplained ₹21,000 .*Only ₹9,000 of the ₹12,000 is known to explain the drop/);
+  const older = gap => atFirst(screen(demoHtml({ ...incident, gap }), 'decision'));
+  assert.match(older({ explained_paise: 900000, untimed_paise: 200000, unexplained_paise: 2100000 }), /₹21,000 stays unexplained\. ₹2,000 cannot be placed: .*Only ₹9,000 of the ₹12,000 is known to explain the drop/);
   assert.match(older({ explained_paise: 0, untimed_paise: 0, unexplained_paise: 3200000 }), /None of the ₹12,000 is known to explain the drop/);
 });
 
 test('the card shows both parts of a fix when there are two, and what one part leaves undone', () => {
-  const both = words(decision(raw => { raw.proposal.actions = ['repair_connection', 'mark_orders_paid']; })), one = words(decision());
-  assert.match(both, /Repair the connection .*Mark 6 orders as paid/);
-  assert.doesNotMatch(both, /does not repair|turn(ed)? back on/);
-  assert.match(one, /does not repair the connection/);
+  const both = atFirst(decision(raw => { raw.proposal.actions = ['repair_connection', 'mark_orders_paid']; })), one = atFirst(decision());
+  assert.match(both, /^Repair the connection to Razorpay and mark 6 orders as paid\?/);
+  assert.doesNotMatch(both, /not repaired|get stuck|turn(ed)? back on/);
+  assert.match(one, /More orders could get stuck The connection to Razorpay is not repaired\./);
   assert.doesNotMatch(one, /Repair the connection/);
 });
 
-test('a choice names the simulated store and is unavailable when nothing was prepared for it', () => {
-  const labels = ['Approve (simulated store)', 'Reject (simulated store)'];
+// Fewer words must not be won by dropping or folding a warning, so both are checked on the same screens.
+test('the public incidents ask for little reading, and still show everything that could change the decision', () => {
+  const [first, next] = ['first', 'second'].map(which => demoHtml(recorded(which)));
+  for (const [html, name] of [[first, 'alert'], [first, 'decision'], [next, 'alert'], [next, 'decision']]) {
+    const count = atFirst(screen(html, name)).split(' ').length;
+    assert.ok(count <= 60, `${name}: ${count} words`);
+  }
+  const card = atFirst(screen(first, 'decision'));
+  for (const limit of ['Nobody is charged again.', 'More orders could get stuck The connection to Razorpay is not repaired.', 'It does not prove the drop is solved ₹87,994 stays unexplained.',
+    'The proof is a report The payment records were not opened.']) assert.ok(card.includes(limit), limit);
+  assert.ok(atFirst(screen(next, 'decision')).includes('₹1,34,598 of the drop stays unexplained'));
+});
+
+test('the rounded parts of a public incident’s drop add up to its rounded size', () => {
+  for (const which of ['first', 'second']) {
+    const { alert, gap } = recorded(which), rupees = paise => Math.round(paise / 100);
+    assert.equal(rupees(gap.explained_paise) + rupees(gap.untimed_paise) + rupees(gap.unexplained_paise), rupees(alert.gap_paise), which);
+  }
+});
+
+test('approving is the main button, and a choice is unavailable when nothing was prepared for it', () => {
+  assert.deepEqual(decision().match(/<button[^>]* class="go"[^>]*>.*?<\/button>/g).map(words).map(t => t.trim()), ['Approve', 'See what happened', 'See what happened']);
+  const labels = ['Approve', 'Reject'];
   const states = edit => { const card = decision(edit), all = buttons(card); assert.deepEqual(all.map(b => b[2]), labels); return [...all.map(b => b[1]), card.match(/Not available yet: (.*?)\./)?.[1]]; };
   assert.deepEqual(states(), [false, false, undefined]);
   assert.deepEqual(states(raw => { raw.branches.reject = null; }), [false, true, 'Reject']);
@@ -227,18 +255,19 @@ test('orders that got stuck after the fix are counted beside the revenue, whatev
 });
 
 test('the account of what is AI, code and simulation says only what the incident’s source supports', () => {
-  const told = html => words(html.match(/<section class="account">.*?<\/section>/s)[0]);
+  const told = html => words(strip(html));
   const recorded = told(demoHtml(readIncident(JSON.parse(readFileSync(INCIDENTS.first.file, 'utf8')))));
-  assert.match(recorded, /AI An AI chose what to look up.*no AI runs while you are here\. It is one of three recorded runs, and they did not all end the same way\. People worded the checks and findings you read\. .*Code Ordinary code .*Simulation The store.*made up\. A simulator carried out each decision/);
-  assert.match(told(page()), /AI None\. This example was written by hand\. Code Ordinary code checks that the figures agree/);
-  assert.doesNotMatch(told(page()), /An AI|A simulator|People|raises the alert|works out every figure/);
+  assert.match(recorded, /AI AI investigation by .*, recorded 2026-12-25\. The AI chose what to look up.*No AI runs while you are here\. This is one of three recorded runs, and they did not all end the same way\. People worded the checks and findings you read\. .*Code Ordinary code .*Simulation The store.*made up\. Beforehand, a simulator carried out each decision/);
+  assert.match(told(page()), /AI Example investigation written by hand\. No AI ran\. Code Ordinary code checks that the figures agree/);
+  assert.doesNotMatch(told(page()), /The AI|a simulator|People|raises the alert|works out every figure/);
   const watched = told(demoHtml(readIncident(JSON.parse(readFileSync(INCIDENTS.second.file, 'utf8')))));
-  assert.match(watched, /made up\. A simulator ran a copy of this store through the next 48 hours beforehand, with nothing changed\./);
+  assert.match(watched, /made up\. Beforehand, a simulator ran a copy of this store through the next 48 hours, with nothing changed\./);
   assert.doesNotMatch(watched, /your choice|each decision/);
   // One decision was not prepared, so it does not say that each was carried out.
   const raw = JSON.parse(readFileSync(INCIDENTS.first.file, 'utf8'));
   raw.branches.approve = null;
-  assert.doesNotMatch(told(demoHtml(readIncident(raw))), /A simulator/);
+  assert.doesNotMatch(told(demoHtml(readIncident(raw))), /a simulator carried/);
+  assert.match(told(demoHtml(readIncident(raw))), /made up\. What follows each decision was prepared in a simulator\./);
 });
 
 // What a reader sees, without the page's style, script and evidence templates.
@@ -277,8 +306,8 @@ test('the last incident closes with what the two show, true whatever the visitor
 });
 
 test('the last account covers both incidents, and is refused when they were not made alike', async () => {
-  const account = html => words(html.match(/<section class="account">.*?<\/section>/s)[0]);
-  assert.match(account(await GET_SECOND().text()), /AI In both incidents, an AI .*no AI runs while you are here.*Code In both incidents, .*Simulation Both stores, .*made up\. .*each decision in the first incident .*this store through the next 48 hours, with nothing changed/);
+  const account = html => words(strip(html));
+  assert.match(account(await GET_SECOND().text()), /AI AI investigation by .*, recorded 2026-12-27\. The first incident was recorded 2026-12-25\. In both incidents, an AI .*No AI runs while you are here.*Code In both incidents, .*Simulation Both stores, .*made up\. .*each decision in the first incident .*this store through the next 48 hours, with nothing changed/);
   assert.doesNotMatch(account(await GET().text()), /both|incident/i);
   for (const edit of [i => { i.source.investigation.kind = 'handwritten'; }, i => { i.source.consequences.kind = 'handwritten'; }, i => { i.branches.reject = null; }]) assert.throws(() => both(edit), /One account of two incidents/);
 });
@@ -289,16 +318,16 @@ const second = (edit = () => {}) => { const raw = JSON.parse(readFileSync(NO_CHA
 test('each incident carries only its own disclosure', async () => {
   const [first, next] = [await GET().text(), await GET_SECOND().text()].map(shown);
   assert.notEqual(...[await GET().text(), await GET_SECOND().text()].map(html => html.match(/<title>(.*?)<\/title>/)[1]));
-  assert.match(first, /AI investigation by .*prepared in a simulator/);
+  assert.match(first, /AI investigation by .*recorded 2026-12-25.*a simulator carried out each decision on its own copy of this store/);
   assert.doesNotMatch(first, /written by hand|No AI ran/);
-  assert.match(next, /AI investigation by .*recorded 2026-12-27.*What follows was prepared in a simulator .*No real money moves/);
+  assert.match(next, /No real money moves.*AI investigation by .*recorded 2026-12-27.*a simulator carried out each decision in the first incident.*with nothing changed/);
   assert.doesNotMatch(next, /written by hand|not prepared|[Yy]our choices/);
-  assert.match(shown(second()), /Example investigation written by hand\. No AI ran\. .*What follows was written by hand/);
+  assert.match(shown(second()), /Example investigation written by hand\. No AI ran\. .*What follows was written by hand\./);
 });
 
 test('with no change recommended, nothing asks for a decision or hints that one is missing', () => {
   const html = second(), card = screen(html, 'decision');
-  assert.match(words(card), /Change nothing and keep watching .*no repair to make in your store\. .*Unexplained ₹1,26,000/);
+  assert.match(words(card), /Change nothing and keep watching .*nothing to repair in your store\. .*₹1,26,000 of the drop stays unexplained/);
   assert.deepEqual(goes(card), ['later', 'findings']);
   assert.match(screen(html, 'findings'), /See the recommendation/);
   assert.doesNotMatch(html, /<button[^>]*(?:data-decide| disabled)/);
@@ -313,7 +342,7 @@ test('with no change recommended, nothing asks for a decision or hints that one 
 test('the recorded second incident ends 48 hours after its recommendation, and names each piece of evidence', async () => {
   const html = await GET_SECOND().text();
   assert.deepEqual([...html.matchAll(/data-screen="([^"]+)"/g)].map(m => m[1]), ['alert', 'check-1', 'check-2', 'check-3', 'check-4', 'check-5', 'findings', 'decision', 'later']);
-  assert.match(words(screen(html, 'decision')), /Change nothing and keep watching .*Unexplained ₹1,34,598\.35 .*Move the clock 48 hours forward/);
+  assert.match(words(screen(html, 'decision')), /Change nothing and keep watching .*₹1,34,598 of the drop stays unexplained .*Move the clock 48 hours forward/);
   assert.match(words(screen(html, 'later')), /reads 2026-11-21 00:00 IST \. Nothing in your store was changed\. Did any orders get stuck\? No\. .*Yes\. Revenue is back .*Neither day was more than 10% below usual\. This does not show that the cause of the drop has gone\. .*First day ₹3,02,046\.87 33\.53% above .*Second day ₹4,57,174\.85 12\.1% above .*still unknown .*Why fewer people visited .*coupon codes were meant to work/);
   assert.match(words(screen(html, 'check-3')), /Evidence: 39 delivered messages/);
   assert.match(words(screen(html, 'check-4')), /Evidence: Change of 12 November/);
@@ -321,7 +350,7 @@ test('the recorded second incident ends 48 hours after its recommendation, and n
   // The one other problem the investigation raised is a finding, and stays only as certain as its evidence.
   assert.match(words(screen(html, 'findings')), /Likely .*refusing coupon codes.*Unknown .*coupon codes were meant to work/);
   // The account says that the AI decided what to recommend, which is no decision of the visitor's.
-  assert.doesNotMatch(shown(html.replace(/<section class="account">.*?<\/section>/s, '')), /approv|reject|decision|decide|\bfix\b|proposed|msg_/i);
+  assert.doesNotMatch(shown(html.replace(strip(html), '')), /approv|reject|decision|decide|\bfix\b|proposed|msg_/i);
 });
 
 test('48 hours after changing nothing, revenue is back and why visits fell is still unknown', () => {

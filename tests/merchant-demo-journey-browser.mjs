@@ -11,7 +11,7 @@ import { GET as GET_SECOND } from '../app/runs/merchant/second/route.ts';
 const require = createRequire(import.meta.url), { chromium } = require('playwright');
 const AXE = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8'), html = await GET().text(), second = await GET_SECOND().text();
 const served = process.argv[2], address = served ?? 'http://fictional.test/runs/merchant', after = new URL('/runs/merchant/second', address).href;
-const APPROVE = 'Approve (simulated store)', REJECT = 'Reject (simulated store)', ACCOUNT = 'What is AI, code and simulation here?';
+const APPROVE = 'Approve', REJECT = 'Reject', ACCOUNT = 'Simulated store. Recorded AI investigation. No real money moves. What is real?';
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 
 async function journey(size, width, height, colorScheme) {
@@ -56,8 +56,10 @@ async function journey(size, width, height, colorScheme) {
   const text = () => page.locator('[data-screen]:not([hidden])').innerText();
 
   // Every check, a finding's evidence, the list of orders, then approval and 48 hours.
-  await on('alert', 'down 25.72%');
-  await press('See what was checked');
+  await on('alert', 'down 26%');
+  await press('See the exact figures');
+  await accessible('the exact figures');
+  await press('Find out why');
   for (let n = 1; n < 5; n++) { await on(`check-${n}`, `check ${n} of 5`); await press('Next check'); }
   await on('check-5', 'check 5 of 5');
   await press('See the findings');
@@ -68,8 +70,8 @@ async function journey(size, width, height, colorScheme) {
   await page.keyboard.press('Escape');
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'See the evidence', `${size}: closing gives the focus back`);
   await press('See the proposed fix');
-  await on('decision', 'The proposed fix');
-  await press('List the 7 orders');
+  await on('decision', 'Mark 7 orders as paid?');
+  await press('See the 7 orders');
   await accessible('the orders');
   await press(APPROVE);
   await on('approve', '7 orders are now marked as paid');
@@ -77,13 +79,14 @@ async function journey(size, width, height, colorScheme) {
   await on('later', '48 hours later');
   assert.match(await text(), /59 orders worth ₹6,46,276\.87 got stuck[\s\S]*Revenue is back/, size);
   await press(ACCOUNT);
-  assert.equal(await page.getByText('An AI chose what to look up').isVisible(), true, size);
+  assert.equal(await page.getByText('The AI chose what to look up').isVisible(), true, size);
   await accessible('the account');
 
   // Again from the start, skipping the checks, to rejection.
   await press('Start again');
-  await on('alert', 'down 25.72%');
-  await press('See what was checked');
+  await on('alert', 'down 26%');
+  assert.equal(await page.locator('.strip details').evaluate(d => d.open), false, `${size}: the disclosure folds back on the next screen`);
+  await press('Find out why');
   await press('Skip to findings');
   await press('See the proposed fix');
   await press(REJECT);
@@ -98,8 +101,8 @@ async function journey(size, width, height, colorScheme) {
   seen = [];
   await press('See the second incident');
   await page.waitForURL(after);
-  await on('alert', 'down 34.21%');
-  await press('See what was checked');
+  await on('alert', 'down 34%');
+  await press('Find out why');
   for (let n = 1; n < 5; n++) { await on(`check-${n}`, `check ${n} of 5`); await press('Next check'); }
   await on('check-5', 'check 5 of 5');
   await press('See the findings');
@@ -116,7 +119,7 @@ async function journey(size, width, height, colorScheme) {
   // The way back leads to the first one's alert.
   await press('Go to the first incident');
   await page.waitForURL(new URL('/runs/merchant', address).href);
-  await on('alert', 'down 25.72%');
+  await on('alert', 'down 26%');
 
   // The visit read the two pages and sent nothing.
   assert.deepEqual(asked.filter(a => !a.endsWith('/favicon.ico')), [`GET ${address}`, `GET ${after}`, `GET ${address}`], size);

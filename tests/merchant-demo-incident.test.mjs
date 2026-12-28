@@ -139,7 +139,7 @@ test('an investigation resting on report figures alone is accepted', () => {
 
 test('the label follows the kind of data, and each kind carries exactly its own details', () => {
   const { disclosure } = read(simulated);
-  assert.equal(disclosure.investigation, 'AI investigation by example-model, recorded 2026-12-20. The short captions are ours, not the AI\'s.');
+  assert.equal(disclosure.investigation, 'AI investigation by example-model, recorded 2026-12-20.');
   assert.match(disclosure.consequences, /prepared in a simulator/);
   const investigation = (value, reason) => assert.throws(() => read(raw => { raw.source.investigation = value; }), reason);
   investigation({ ...RECORDED, kind: 'fictional' }, /unknown field model/);

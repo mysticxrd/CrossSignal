@@ -6,6 +6,8 @@
 
 **Status:** ready-for-agent
 
+Carried by `.scratch/simpler-merchant-demo/`, tickets 01 to 03, and closed by its ticket 03. Don't build it on its own.
+
 - [ ] No screen states the same fact twice.
 - [ ] No `|` or `·` joins words or facts, including separators added by CSS and in the page title; the layout separates them instead.
 - [ ] Grey text that adds nothing is gone.
