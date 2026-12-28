@@ -55,15 +55,20 @@ async function journey(size, width, height, colorScheme) {
   };
   const text = () => page.locator('[data-screen]:not([hidden])').innerText();
 
-  // Every check, a finding's evidence, the list of orders, then approval and 48 hours.
+  // Every fold of the answer is reached and opened in turn, then checked with all of them open.
+  const openAll = async () => {
+    for (const name of await page.locator('[data-screen=answer] summary').allTextContents()) await press(name);
+    assert.equal(await page.locator('[data-screen=answer] details:not([open])').count(), 0, size);
+    await on('answer', 'of the drop is explained');
+  };
+
+  // The whole answer, a finding's evidence, the list of orders, then approval and 48 hours.
   await on('alert', 'down 26%');
   await press('See the exact figures');
   await accessible('the exact figures');
   await press('Find out why');
-  for (let n = 1; n < 5; n++) { await on(`check-${n}`, `check ${n} of 5`); await press('Next check'); }
-  await on('check-5', 'check 5 of 5');
-  await press('See the findings');
-  await on('findings', 'What was found');
+  await on('answer', 'About 24% of the drop is explained');
+  await openAll();
   await press('See the evidence');
   assert.equal(await page.locator('.evidence-panel').isVisible(), true, size);
   await accessible('evidence');
@@ -82,12 +87,11 @@ async function journey(size, width, height, colorScheme) {
   assert.equal(await page.getByText('The AI chose what to look up').isVisible(), true, size);
   await accessible('the account');
 
-  // Again from the start, skipping the checks, to rejection.
+  // Again from the start, opening nothing, to rejection.
   await press('Start again');
   await on('alert', 'down 26%');
   assert.equal(await page.locator('.strip details').evaluate(d => d.open), false, `${size}: the disclosure folds back on the next screen`);
   await press('Find out why');
-  await press('Skip to findings');
   await press('See the proposed fix');
   await press(REJECT);
   await on('reject', 'Nothing was changed');
@@ -103,10 +107,8 @@ async function journey(size, width, height, colorScheme) {
   await page.waitForURL(after);
   await on('alert', 'down 34%');
   await press('Find out why');
-  for (let n = 1; n < 5; n++) { await on(`check-${n}`, `check ${n} of 5`); await press('Next check'); }
-  await on('check-5', 'check 5 of 5');
-  await press('See the findings');
-  await on('findings', 'What was found');
+  await on('answer', 'None of the drop is explained');
+  await openAll();
   await press('See the recommendation');
   await on('decision', 'Change nothing and keep watching');
   await press('Move the clock 48 hours forward');

@@ -20,50 +20,46 @@ const whole = example(), partly = example(raw => { raw.branches.approve.applied.
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 
 for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'], ['small phone', 320, 568, 'dark']]) {
-  const page = await browser.newPage({ viewport: { width, height }, colorScheme, reducedMotion: size === 'phone' ? 'reduce' : 'no-preference' }), asked = [], errors = [];
+  const page = await browser.newPage({ viewport: { width, height }, colorScheme }), asked = [], errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', route => { asked.push(route.request().url()); return route.fulfill({ contentType: 'text/html', body: html }); });
   await page.goto('http://fictional.test/runs/merchant');
   const look = () => page.evaluate(() => {
     const strip = document.querySelector('.strip').getBoundingClientRect();
     return { screens: [...document.querySelectorAll('[data-screen]')].filter(s => s.offsetHeight).map(s => s.dataset.screen),
-      disclosed: strip.top >= 0 && strip.bottom <= innerHeight, moving: getComputedStyle(document.querySelector('[data-screen]:not([hidden])')).animationName !== 'none', sideways: document.documentElement.scrollWidth > innerWidth, focus: document.activeElement.textContent.trim() };
+      disclosed: strip.top >= 0 && strip.bottom <= innerHeight, sideways: document.documentElement.scrollWidth > innerWidth, focus: document.activeElement.textContent.trim() };
   });
   const shot = async name => { if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-${name}.png`) }); };
   const alert = { screens: ['alert'], disclosed: true, sideways: false };
   assert.partialDeepStrictEqual(await look(), alert, size);
   await shot('alert');
   const go = (to, press) => { const button = page.locator(`[data-screen]:not([hidden]) [data-go=${to}]`); return press ? button.press('Enter') : button.click(); };
-  const check = (n, name) => ({ ...alert, screens: [`check-${n}`], focus: `Replay · check ${n} of 5 ${name}` });
-  const findings = { ...alert, screens: ['findings'], focus: 'What was found' };
+  const answer = { ...alert, screens: ['answer'], focus: 'About 24% of the drop is explained' }, card = { ...alert, screens: ['decision'], focus: 'Mark 7 orders as paid?' };
   const seen = async (want, where) => assert.partialDeepStrictEqual(await look(), want, `${size}: ${where}`);
-  // Forward by keyboard. It arrives with a short movement, unless the reader asked for less.
-  await go('check-1', true);
-  assert.equal((await look()).moving, size !== 'phone', size);
-  await seen(check(1, 'Store orders against Razorpay payments'), 'first check');
-  await page.waitForFunction(() => !document.getAnimations().length);
-  await shot('check');
-  await go('check-2', true);
-  await seen(check(2, 'Payments taken by Razorpay'), 'next');
-  await go('check-1');
-  await seen(check(1, 'Store orders against Razorpay payments'), 'previous');
-  await go('findings');
-  await seen(findings, 'skipped');
-  const amounts = await page.locator('[data-screen=findings] .figures b').evaluateAll(all => all.map(b => [b.textContent, getComputedStyle(b).fontSize, b.getBoundingClientRect().bottom <= innerHeight]));
-  assert.deepEqual(amounts, [['₹27,247.47', '26px', true], ['₹87,993.81', '26px', true]], `${size}: both parts of the gap, as large as each other and seen without scrolling`);
-  await shot('findings');
+  await go('answer', true);
+  await seen(answer, 'the answer');
+  await shot('answer');
+  // The bar is to scale, and both amounts and the way on are seen without scrolling or opening anything.
+  const wide = await page.locator('.bar i').evaluateAll(all => all.map(part => part.getBoundingClientRect().width));
+  assert.ok(Math.abs(wide[0] / (wide[0] + wide[1]) - 0.236) < 0.005, `${size}: ${wide}`);
+  const amounts = await page.locator('.parts b, [data-screen=answer] .go').evaluateAll(all => all.map(b => [b.textContent, b.getBoundingClientRect().bottom <= innerHeight]));
+  assert.deepEqual(amounts, [['₹27,247', true], ['₹87,994', true], ['See the proposed fix', true]], size);
   // Evidence opens over the reader's place and gives it back: the scroll, the open sections, the focus and the history.
   await go('decision');
   await page.locator('[data-screen=decision] summary').click();
-  await go('findings');
+  await go('answer');
+  const OPENED = ['Likely cause', 'See the 5 checks', 'Store orders against Razorpay payments', 'The unpaid orders themselves'];
+  for (const name of OPENED) await page.locator('[data-screen=answer] summary').getByText(name, { exact: true }).click();
+  assert.equal((await look()).sideways, false, size);
+  if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-answer-open.png`), fullPage: true });
   const panel = page.locator('.evidence-panel'), open = id => page.locator(`[data-screen]:not([hidden]) [data-open="${id}"]`).last();
-  const place = () => page.evaluate(() => ({ y: Math.round(scrollY), sections: [...document.querySelectorAll('[data-screen] details')].map(d => d.open), focus: document.activeElement.dataset.open,
+  const place = () => page.evaluate(() => ({ y: Math.round(scrollY), sections: [...document.querySelectorAll('[data-screen] details[open] > summary')].map(s => s.textContent), focus: document.activeElement.dataset.open,
     step: [history.length, history.state], hidden: document.querySelector('[data-when=""]').hidden, sideways: document.documentElement.scrollWidth > innerWidth }));
   for (const [id, words] of [['cause', 'delayed webhook deliveries'], ['record:order:10843', 'Order order:10843'], ['c4', 'came to 7']]) {
     await open(id).scrollIntoViewIfNeeded();
     await open(id).focus();
     const before = await place();
-    assert.deepEqual([before.sections, before.focus, before.sideways], [[false, true], id, false], `${size}: ${id}`);
+    assert.deepEqual([before.sections, before.focus, before.sideways], [[...OPENED, 'See the 7 orders'], id, false], `${size}: ${id}`);
     await page.keyboard.press('Enter');
     assert.ok((await panel.innerText()).includes(words), `${size}: ${id} opens its own claim`);
     assert.equal(await page.evaluate(() => document.querySelector('.evidence-panel').matches(':modal')), size !== 'laptop', size);
@@ -95,40 +91,37 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
     assert.deepEqual(await place(), reading, `${size}: browser Back closes the evidence`);
     await page.goBack();
   }
-  await seen({ ...alert, screens: ['decision'], focus: 'Mark 7 orders as paid?' }, 'browser Back with evidence open');
+  await seen(card, 'browser Back with evidence open');
   assert.equal(await panel.isVisible(), false, size);
   await page.locator('[data-screen=decision] summary').click();
-  await go('findings');
-  await page.evaluate(() => { history.go(-3); });
-  await page.waitForFunction(() => history.state === 'check-1');
-  await go('findings');
+  await page.goBack();
+  await seen(answer, 'browser Back to the answer');
   // The decision card: both choices are prepared.
   await go('decision', true);
-  await seen({ ...alert, screens: ['decision'], focus: 'Mark 7 orders as paid?' }, 'the decision card');
+  await seen(card, 'the decision card');
   await shot('decision');
   await page.locator('[data-screen=decision] summary').press('Enter');
   assert.equal(await page.locator('[data-screen=decision] details li').filter({ visible: true }).count(), 7, `${size}: the orders are listed`);
   assert.equal((await look()).sideways, false);
   assert.deepEqual(await page.locator('[data-decide]').evaluateAll(all => all.map(b => [b.textContent, b.disabled])), [['Approve', false], ['Reject', false]], size);
   if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-decision-full.png`), fullPage: true });
-  await go('findings');
-  await seen(findings, 'back from the decision card');
-  await page.goBack();
+  await go('answer');
+  await seen(answer, 'back from the decision card');
   await page.goBack();
   // The browser's own Back and Forward move between screens and never leave the demo.
   await page.goBack();
-  await seen(check(1, 'Store orders against Razorpay payments'), 'browser Back');
+  await seen(answer, 'browser Back');
   await page.goForward();
-  await seen(findings, 'browser Forward');
+  await seen(card, 'browser Forward');
   assert.equal(asked.length, 1, 'moving between screens asked the server for something');
-  // Refreshed from the end of the longer screen, where a browser would put the reader back.
+  // Refreshed from the end of a longer screen, where a browser would put the reader back.
   await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
   await page.reload();
   assert.partialDeepStrictEqual(await look(), alert, `${size}: a refresh starts again`);
   await page.goBack();
-  await seen(check(1, 'Store orders against Razorpay payments'), 'browser Back after a refresh');
-  // History outlives a new version of the page, so it can name a screen that is gone.
-  await page.evaluate(() => { history.replaceState('check-9', ''); history.pushState('findings', ''); });
+  await seen(answer, 'browser Back after a refresh');
+  // History outlives a new version of the page, so it can name a screen that is gone, as these two are.
+  await page.evaluate(() => { history.replaceState('check-1', ''); history.pushState('findings', ''); });
   await page.goBack();
   await seen({ ...alert, focus: 'Your store’s revenue is down 26%' }, 'a screen that is gone');
   // What follows each decision on the recorded incident, as the simulator found it.
@@ -136,7 +129,7 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
     await seen({ ...alert, screens: [screen], focus }, screen);
     if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-recorded-${screen}.png`), fullPage: true });
   };
-  const decide = async name => { for (const to of ['check-1', 'findings', 'decision']) await go(to); await page.locator(`[data-decide=${name}]`).press('Enter'); };
+  const decide = async name => { for (const to of ['answer', 'decision']) await go(to); await page.locator(`[data-decide=${name}]`).press('Enter'); };
   await decide('approve');
   await result('approve', '7 orders are now marked as paid');
   await go('later', true);
@@ -162,7 +155,7 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   }), { screens: [screen], focus, disclosed: true, sideways: false }, `${size}: ${where}`);
   const button = name => page.locator('[data-screen]:not([hidden])').getByRole('button', { name, exact: true });
   const shot = async name => { if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-${name}.png`), fullPage: true }); };
-  const toCard = async () => { for (const name of ['Find out why', 'Skip to findings', 'See the proposed fix']) await button(name).press('Enter'); };
+  const toCard = async () => { for (const name of ['Find out why', 'See the proposed fix']) await button(name).press('Enter'); };
   const steps = () => page.evaluate(() => history.length);
   const APPROVE = 'Approve', REJECT = 'Reject';
   const ALERT = 'Your store’s revenue is down 32%', CARD = 'Mark 6 orders as paid?', PAID = '6 orders are now marked as paid', NOTHING = 'Nothing was changed';
@@ -245,8 +238,8 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
     const strip = document.querySelector('.strip').getBoundingClientRect();
     return { heading: document.querySelector('[data-screen]:not([hidden]) h1').textContent.trim(), disclosed: strip.top >= 0 && strip.bottom <= innerHeight, sideways: document.documentElement.scrollWidth > innerWidth };
   }), { heading, disclosed: true, sideways: false }, `${size}: ${where ?? heading}`);
-  const shot = async name => { await page.waitForFunction(() => !document.getAnimations().length); if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-second-${name}.png`), fullPage: true }); };
-  for (const name of ['Find out why', 'Skip to findings', 'See the proposed fix']) await button(name).click();
+  const shot = async name => { if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-second-${name}.png`), fullPage: true }); };
+  for (const name of ['Find out why', 'See the proposed fix']) await button(name).click();
   assert.equal(await next.count(), 0, `${size}: no offer before the first incident is finished`);
   // The second half of a double-click on Reject falls on the link, put under the pointer on purpose, and does not follow it.
   const under = await page.addStyleTag({ content: '[data-next] a{position:fixed;inset:0;width:100%}' });
@@ -261,18 +254,18 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
   await on('Your store’s revenue is down 34%');
   await shot('alert');
   await button('Find out why').click();
-  for (let n = 1; n < 5; n++) { await shot(`check-${n}`); await button('Next check').click(); }
-  await shot('check-5');
-  await button('See the findings').click();
-  await on('What was found');
-  await shot('findings');
+  await on('None of the drop is explained');
+  await shot('answer');
+  for (const summary of await page.locator('[data-screen=answer] summary').all()) await summary.click();
+  await page.evaluate(() => scrollTo(0, 0));
+  await on('None of the drop is explained', 'with everything opened');
+  await shot('answer-open');
   await button('See the recommendation').click();
   await on('Change nothing and keep watching');
   await shot('recommendation');
   // Again, with a double-click on the way to the recommendation: it does not move the clock.
   await page.reload();
   await button('Find out why').click();
-  await button('Skip to findings').click();
   const clock = await page.addStyleTag({ content: '[data-screen=decision] [data-go=later]{position:fixed;inset:0;width:100%}' });
   await button('See the recommendation').dblclick();
   await on('Change nothing and keep watching', 'a double-click on the recommendation');

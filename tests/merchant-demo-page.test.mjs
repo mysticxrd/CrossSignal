@@ -16,8 +16,10 @@ const page = (edit = () => {}) => { const raw = JSON.parse(readFileSync(EXAMPLE,
 const screen = (html, name) => html.match(new RegExp(`<section data-screen="${name}".*?</section>`, 's'))[0];
 const goes = html => [...html.matchAll(/data-go="([\w-]+)"/g)].map(m => m[1]);
 const words = html => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-// What a screen shows before the reader opens anything: a folded part is its summary, and a hidden one is nothing.
-const atFirst = html => words(html.replace(/<div data-when="\w+" hidden>.*?<\/div>/gs, '').replace(/<details>(<summary>.*?<\/summary>).*?<\/details>/gs, '$1')).trim();
+// What a screen shows before the reader opens anything: a folded part is its summary, and a hidden one is nothing. Folds
+// inside a fold go first.
+const folded = html => { const less = html.replace(/<details>(<summary>.*?<\/summary>)(?:(?!<details>).)*?<\/details>/gs, '$1'); return less === html ? html : folded(less); };
+const atFirst = html => words(folded(html.replace(/<div data-when="\w+" hidden>.*?<\/div>/gs, ''))).trim();
 
 test('the alert leads with the size of the drop, and folds the exact figures in rupees and store time', () => {
   assert.equal(atFirst(screen(page(), 'alert')), 'Your store’s revenue is down 32% You run this store. It took ₹32,000 less than in the same 24 hours a week earlier. Find out why See the exact figures');
@@ -47,81 +49,93 @@ test('the disclosure comes first on the page, says in one line what is real, and
   assert.doesNotMatch(words(recorded), /No AI ran|by hand\. No real/);
 });
 
-test('it opens on the alert, whose one button leads to the first check and gives nothing away', () => {
+test('it opens on the alert, whose one button leads to the answer and gives nothing away', () => {
   const html = page(), alert = screen(html, 'alert');
   assert.deepEqual([...html.matchAll(/data-screen="([\w-]+)"( hidden)?/g)].map(m => [m[1], !!m[2]]), [['alert', false],
-    ...['check-1', 'check-2', 'check-3', 'check-4', 'findings', 'decision', 'approve', 'later', 'reject'].map(name => [name, true])]);
-  assert.deepEqual(goes(alert), ['check-1']);
+    ...['answer', 'decision', 'approve', 'later', 'reject'].map(name => [name, true])]);
+  assert.deepEqual(goes(alert), ['answer']);
   assert.doesNotMatch(alert + html.match(/<title>.*<\/title>/)[0], /six|unpaid|razorpay|webhook/i);
 });
 
-test('the checks replay in order, each with a way on, back and to the findings', () => {
-  const html = page(), { steps } = JSON.parse(readFileSync(EXAMPLE, 'utf8'));
-  assert.deepEqual(steps.map((_, i) => goes(screen(html, `check-${i + 1}`))),
-    [['check-2', 'findings', 'alert'], ['check-3', 'findings', 'check-1'], ['check-4', 'findings', 'check-2'], ['findings', 'check-3']]);
-  steps.forEach((step, i) => {
-    const text = words(screen(html, `check-${i + 1}`));
-    for (const part of [`Replay · check ${i + 1} of 4`, step.checked, step.why, step.learned]) assert.ok(text.includes(part), part);
-  });
-  // An investigation of one check has nothing to skip.
-  assert.deepEqual(goes(screen(page(raw => { raw.steps.length = 1; }), 'check-1')), ['findings', 'alert']);
-});
+// The folds of a screen that are not inside another, as [name, what opening it shows].
+const folds = html => { const inner = html.replace(/<ul class="checks".*?<\/ul>/gs, list => list.replace(/<(\/?)(details|summary)>/g, '<$1x-$2>'));
+  return [...inner.matchAll(/<details><summary>(.*?)<\/summary>(.*?)<\/details>/gs)].map(m => [m[1], m[2].replace(/<(\/?)x-/g, '<$1')]); };
+const fold = (html, name) => folds(screen(html, 'answer')).find(f => f[0] === name)?.[1];
+// The checks, each as [name, what opening it shows].
+const checks = (html, count) => folds(fold(html, `See the ${count} checks`).replace(' class="checks"', ''));
 
-test('the findings are grouped by how certain they are, and keep every check readable', () => {
-  const findings = words(screen(page(), 'findings')), { steps } = JSON.parse(readFileSync(EXAMPLE, 'utf8'));
-  let at = 0;
-  for (const text of ['Confirmed A record or report says this. It does not prove what caused the drop. Six orders', 'Together', 'Likely', 'The store probably',
-    'Unknown', 'Why the other', ...steps.flatMap(s => [s.checked, s.why, s.learned])]) {
-    at = findings.indexOf(text, at);
-    assert.notEqual(at, -1, `${text} is missing or out of order`);
+test('every check is one line in a list on the answer, and opens to why it was made and what it showed', () => {
+  for (const path of [EXAMPLE, INCIDENTS.first.file, NO_CHANGE, INCIDENTS.second.file]) {
+    const raw = JSON.parse(readFileSync(path, 'utf8')), html = demoHtml(readIncident(raw)), list = checks(html, raw.steps.length);
+    assert.deepEqual(list.map(f => f[0]), raw.steps.map(s => s.checked));
+    list.forEach(([, body], i) => { for (const part of [raw.steps[i].why, raw.steps[i].learned]) assert.ok(words(body).includes(part), part); });
+    // No check is told twice.
+    for (const { why, learned } of raw.steps) for (const part of [why, learned]) assert.equal(html.replace(/<(script|template).*?<\/\1>/gs, '').split(part).length, 2, part);
   }
+  assert.ok(fold(page(raw => { raw.steps.length = 1; }), 'See the one check'));
 });
 
-test('a finding moves group with the claim behind it, and an empty group is not shown', () => {
-  const headings = edit => [...screen(page(edit), 'findings').matchAll(/<h2>(.*?)<\/h2>/g)].map(m => m[1]);
-  assert.deepEqual(headings(), ['Confirmed', 'Likely', 'Unknown', 'Every check behind this']);
-  assert.deepEqual(headings(raw => { for (const f of raw.findings) f.claim = null; }), ['Unknown', 'Every check behind this']);
+const LABEL = { confirmed: 'Confirmed by a record or report', likely: 'Likely, but no record confirms it', unknown: 'Unknown: no evidence settles this' };
+const plain = html => words(html).replace(/ ([,:])/g, '$1').trim();
+
+test('every finding is folded by how certain it is, says so in its own label, and moves with the claim behind it', () => {
+  for (const which of ['first', 'second']) {
+    const { findings } = recorded(which), found = folds(screen(demoHtml(recorded(which)), 'answer')).filter(f => f[1].includes('class="found"'));
+    assert.deepEqual(found.map(f => f[0]), ['Confirmed findings', 'Likely cause', ...which === 'second' ? ['Other likely problems'] : [], 'Still unknown']);
+    const items = found.flatMap(f => f[1].match(/<li>.*?<\/li>/g)).map(plain);
+    assert.equal(items.length, findings.length);
+    findings.forEach((f, i) => assert.ok(items[i].startsWith(`${f.text} ${LABEL[f.standing]}`), items[i]));
+  }
+  // With no claim behind any of them, nothing is confirmed or likely, and an empty fold is not shown.
+  assert.deepEqual(folds(screen(page(raw => { for (const f of raw.findings) f.claim = null; }), 'answer')).map(f => f[0]), ['Still unknown', 'See the 4 checks', 'See the exact figures']);
 });
 
-test('each part of the gap is shown as what it is, and the unexplained part whenever there is one', () => {
+test('the answer says how much of the drop is explained, as a bar to scale and in words', () => {
   const incident = readIncident(JSON.parse(readFileSync(EXAMPLE, 'utf8')));
-  const parts = (explained_paise, untimed_paise, unexplained_paise) => [...screen(demoHtml({ ...incident, gap: { explained_paise, untimed_paise, unexplained_paise } }), 'findings')
-    .matchAll(/<dt>(.*?)<\/dt><dd><b>(.*?)<\/b>/g)].map(m => m.slice(1));
-  assert.deepEqual(parts(1200000, 0, 2000000), [['Explained', '₹12,000'], ['Unexplained', '₹20,000']]);
-  assert.deepEqual(parts(900000, 300000, 2000000), [['Explained', '₹9,000'], ['Cannot be placed', '₹3,000'], ['Unexplained', '₹20,000']]);
-  assert.deepEqual(parts(3200000, 0, 0), [['Explained', '₹32,000']]);
-  // With no fix proposed, all of it is unexplained.
-  const monitor = screen(page(raw => { raw.proposal = null; raw.branches = { monitor: null }; }), 'findings');
-  assert.match(words(monitor), /less than a week earlier\. This is how much of that is explained\. Unexplained ₹32,000 No record proves what caused this\. /);
+  const answer = (explained_paise, untimed_paise, unexplained_paise, gap_paise = 3200000) => {
+    const html = screen(demoHtml({ ...incident, alert: { ...incident.alert, gap_paise }, gap: { explained_paise, untimed_paise, unexplained_paise } }), 'answer');
+    return { says: html.match(/<h1.*?>(.*?)<\/h1>/)[1], bar: [...html.matchAll(/<i class="(\w+)" style="flex:(\d+)">/g)].map(m => [m[1], Number(m[2])]), label: html.match(/role="img" aria-label="(.*?)"/)[1],
+      parts: [...html.match(/<dl class="parts">.*?<\/dl>/s)[0].matchAll(/<div>(.*?)<\/div>/g)].map(m => plain(m[1])) };
+  };
+  const explained = `Paid during the drop, but your store missed it. ${LABEL.confirmed}`;
+  assert.deepEqual(answer(1200000, 0, 2000000), { says: 'About 38% of the drop is explained', bar: [['explained', 1200000], ['unexplained', 2000000]], label: 'Explained: about 38%. Unexplained: about 63%.',
+    parts: [`Explained ₹12,000 ${explained}`, `Unexplained ₹20,000 ${LABEL.unknown}`] });
+  // A part that cannot be placed is neither explained nor left out.
+  assert.deepEqual(answer(900000, 300000, 2000000), { says: 'About 28% of the drop is explained for certain', bar: [['explained', 900000], ['untimed', 300000], ['unexplained', 2000000]],
+    label: 'Explained: about 28%. Cannot be placed: about 9%. Unexplained: about 63%.',
+    parts: [`Explained ₹9,000 ${explained}`, `Cannot be placed ₹3,000 Also paid, but nothing shows whether it was during the drop. ${LABEL.unknown}`, `Unexplained ₹20,000 ${LABEL.unknown}`] });
+  assert.equal(answer(0, 300000, 2900000).says, 'None of the drop is explained for certain');
+  assert.deepEqual(answer(0, 0, 3200000), { says: 'None of the drop is explained', bar: [['unexplained', 3200000]], label: 'Unexplained: all.', parts: [`Unexplained ₹32,000 ${LABEL.unknown}`] });
+  assert.deepEqual([answer(3200000, 0, 0).says, answer(3200000, 0, 0).label], ['All of the drop is explained', 'Explained: all.']);
+  // Rounding never makes a part vanish, nor turns most of the drop into all of it.
+  assert.deepEqual([answer(1000, 0, 3199000).says, answer(3199000, 0, 1000).says], ['About 1% of the drop is explained', 'About 99% of the drop is explained']);
+});
+
+test('the exact amounts are one tap from the rounded ones', () => {
+  assert.equal(plain(fold(demoHtml(recorded('first')), 'See the exact figures')), 'Your store took ₹1,15,241.28 less than a week earlier. Explained ₹27,247.47 Unexplained ₹87,993.81');
+  assert.equal(plain(fold(demoHtml(recorded('second')), 'See the exact figures')), 'Your store took ₹1,34,598.35 less than a week earlier. Unexplained ₹1,34,598.35');
 });
 
 const opens = html => [...html.matchAll(/<button type="button" data-open="(.*?)".*?>(.*?)<\/button>/g)].map(m => m.slice(1));
 
-test('every finding with evidence opens its own claim, and one without says there is none', () => {
+test('every finding with evidence opens its own claim, and one without offers none', () => {
   for (const path of [EXAMPLE, INCIDENTS.first.file, NO_CHANGE]) {
-    const raw = JSON.parse(readFileSync(path, 'utf8')), html = demoHtml(readIncident(raw)), listed = screen(html, 'findings').split('Every check behind this')[0];
-    const items = listed.match(/<li>.*?<\/li>/g);
-    assert.equal(items.length, raw.findings.length);
-    for (const { text, claim } of raw.findings) {
-      const item = items.find(i => i.startsWith(`<li>${text}<br>`));
-      assert.deepEqual(opens(item), claim ? [[claim, 'See the evidence']] : [], text);
-      assert.equal(item.includes('No evidence to open.'), !claim, text);
-    }
+    const raw = JSON.parse(readFileSync(path, 'utf8')), html = demoHtml(readIncident(raw)), items = screen(html, 'answer').match(/<ul class="found".*?<\/ul>/gs).join('').match(/<li>.*?<\/li>/g);
+    for (const { text, claim } of raw.findings) assert.deepEqual(opens(items.find(i => i.startsWith(`<li>${text}<br>`))), claim ? [[claim, 'See the evidence']] : [], text);
     // Everything a button names has a view prepared in the page, so none falls back to "not part of this investigation".
     const prepared = new Set([...html.matchAll(/<template data-investigation="incident" data-claim="(.*?)"/g)].map(m => m[1]));
     assert.deepEqual(opens(html).filter(([id]) => !prepared.has(id)), []);
   }
 });
 
-test('each step opens the claims it rests on, named by what they are', () => {
-  const recorded = demoHtml(readIncident(JSON.parse(readFileSync(INCIDENTS.first.file, 'utf8')))), names = [1, 2, 3, 4, 5].map(n => opens(screen(recorded, `check-${n}`)));
-  assert.deepEqual(names.slice(0, 4), [[['c4', '7 orders'], ['c3', '₹27,247.47']], [['c7', '₹3,60,078.72'], ['c8', '₹4,48,072.53 a week earlier'], ['c1', '₹3,32,831.25']],
+test('each check opens the claims it rests on, named by what they are', () => {
+  const names = (html, count = 4) => checks(html, count).map(f => opens(f[1])), first = names(demoHtml(recorded('first')), 5);
+  assert.deepEqual(first.slice(0, 4), [[['c4', '7 orders'], ['c3', '₹27,247.47']], [['c7', '₹3,60,078.72'], ['c8', '₹4,48,072.53 a week earlier'], ['c1', '₹3,32,831.25']],
     [['c5', '13 undelivered messages'], ['c6', '0 undelivered messages a week earlier']], [['record:ga4:2026-11-17', 'Visits on 17 November'], ['record:ga4:2026-11-18', 'Visits on 18 November']]]);
-  assert.deepEqual(names[4][0], ['record:order:10836', 'Order 10836']);
-  assert.deepEqual(opens(screen(recorded, 'findings')).slice(-16), names.flat());
-  assert.deepEqual(opens(screen(page(raw => { raw.steps[0].claims = ['c5', 'record:pay_Example0000001']; }), 'check-1')), [['c5', '₹80,000, fell 20%'], ['record:pay_Example0000001', 'pay_Example0000001']]);
+  assert.deepEqual(first[4][0], ['record:order:10836', 'Order 10836']);
+  assert.deepEqual(names(page(raw => { raw.steps[0].claims = ['c5', 'record:pay_Example0000001']; }))[0], [['c5', '₹80,000, fell 20%'], ['record:pay_Example0000001', 'pay_Example0000001']]);
   // A claim with nothing to name it by still has a button.
-  assert.deepEqual(opens(screen(page(raw => { raw.steps[0].claims = ['c2', 'cause']; }), 'check-1')), [['c2', '6 orders'], ['cause', 'See the evidence']]);
+  assert.deepEqual(names(page(raw => { raw.steps[0].claims = ['c2', 'cause']; }))[0], [['c2', '6 orders'], ['cause', 'See the evidence']]);
 });
 
 test('the open panel still says that the store is simulated', () => {
@@ -139,8 +153,8 @@ test('the decision card works out every figure from the incident and lists the o
   const { proposal } = JSON.parse(readFileSync(EXAMPLE, 'utf8')), card = decision(), text = words(card);
   for (const part of ['Mark 6 orders as paid?', 'already paid ₹12,000 for them', 'Nobody is charged again.', 'does not prove the drop is solved ₹20,000 stays unexplained', 'Together, ₹12,000.']) assert.ok(text.includes(part), part);
   assert.deepEqual([...card.matchAll(/<li>Order (\d+): ₹([\d,.]+)<\/li>/g)].map(m => [Number(m[1]), Number(m[2].replace(/,/g, '')) * 100]), proposal.orders.map(o => [o.id, o.paise]));
-  assert.deepEqual(goes(card), ['approve', 'alert', 'reject', 'alert', 'findings']);
-  assert.deepEqual(goes(screen(page(), 'findings')), ['decision', 'check-1', 'alert']);
+  assert.deepEqual(goes(card), ['approve', 'alert', 'reject', 'alert', 'answer']);
+  assert.deepEqual(goes(screen(page(), 'answer')), ['decision', 'alert']);
   // Changed after reading, as only the display is under test: one order, and a drop it covers.
   const incident = readIncident(JSON.parse(readFileSync(EXAMPLE, 'utf8')));
   const one = atFirst(screen(demoHtml({ ...incident, gap: { explained_paise: 3200000, untimed_paise: 0, unexplained_paise: 0 },
@@ -164,7 +178,7 @@ test('the card shows both parts of a fix when there are two, and what one part l
 // Fewer words must not be won by dropping or folding a warning, so both are checked on the same screens.
 test('the public incidents ask for little reading, and still show everything that could change the decision', () => {
   const [first, next] = ['first', 'second'].map(which => demoHtml(recorded(which)));
-  for (const [html, name] of [[first, 'alert'], [first, 'decision'], [next, 'alert'], [next, 'decision']]) {
+  for (const [html, name] of [first, next].flatMap(html => ['alert', 'answer', 'decision'].map(name => [html, name]))) {
     const count = atFirst(screen(html, name)).split(' ').length;
     assert.ok(count <= 60, `${name}: ${count} words`);
   }
@@ -172,6 +186,7 @@ test('the public incidents ask for little reading, and still show everything tha
   for (const limit of ['Nobody is charged again.', 'More orders could get stuck The connection to Razorpay is not repaired.', 'It does not prove the drop is solved ₹87,994 stays unexplained.',
     'The proof is a report The payment records were not opened.']) assert.ok(card.includes(limit), limit);
   assert.ok(atFirst(screen(next, 'decision')).includes('₹1,34,598 of the drop stays unexplained'));
+  for (const [html, part] of [[first, 'Unexplained ₹87,994 Unknown'], [next, 'Unexplained ₹1,34,598 Unknown']]) assert.ok(atFirst(screen(html, 'answer')).includes(part), part);
 });
 
 test('the rounded parts of a public incident’s drop add up to its rounded size', () => {
@@ -328,27 +343,29 @@ test('each incident carries only its own disclosure', async () => {
 test('with no change recommended, nothing asks for a decision or hints that one is missing', () => {
   const html = second(), card = screen(html, 'decision');
   assert.match(words(card), /Change nothing and keep watching .*nothing to repair in your store\. .*₹1,26,000 of the drop stays unexplained/);
-  assert.deepEqual(goes(card), ['later', 'findings']);
-  assert.match(screen(html, 'findings'), /See the recommendation/);
+  assert.deepEqual(goes(card), ['later', 'answer']);
+  assert.match(screen(html, 'answer'), /See the recommendation/);
   assert.doesNotMatch(html, /<button[^>]*(?:data-decide| disabled)/);
   assert.doesNotMatch(shown(html), /approv|reject|decision|decide|\bfix\b|proposed|not available/i);
   // With no follow-up prepared the card says so, and offers no clock to move.
   const none = second(raw => { raw.branches.monitor = null; });
-  assert.deepEqual(goes(screen(none, 'decision')), ['findings']);
+  assert.deepEqual(goes(screen(none, 'decision')), ['answer']);
   assert.match(words(screen(none, 'decision')), /has not been prepared yet/);
   assert.match(shown(none), /What follows is not prepared yet/);
 });
 
 test('the recorded second incident ends 48 hours after its recommendation, and names each piece of evidence', async () => {
   const html = await GET_SECOND().text();
-  assert.deepEqual([...html.matchAll(/data-screen="([^"]+)"/g)].map(m => m[1]), ['alert', 'check-1', 'check-2', 'check-3', 'check-4', 'check-5', 'findings', 'decision', 'later']);
+  assert.deepEqual([...html.matchAll(/data-screen="([^"]+)"/g)].map(m => m[1]), ['alert', 'answer', 'decision', 'later']);
   assert.match(words(screen(html, 'decision')), /Change nothing and keep watching .*₹1,34,598 of the drop stays unexplained .*Move the clock 48 hours forward/);
   assert.match(words(screen(html, 'later')), /reads 2026-11-21 00:00 IST \. Nothing in your store was changed\. Did any orders get stuck\? No\. .*Yes\. Revenue is back .*Neither day was more than 10% below usual\. This does not show that the cause of the drop has gone\. .*First day ₹3,02,046\.87 33\.53% above .*Second day ₹4,57,174\.85 12\.1% above .*still unknown .*Why fewer people visited .*coupon codes were meant to work/);
-  assert.match(words(screen(html, 'check-3')), /Evidence: 39 delivered messages/);
-  assert.match(words(screen(html, 'check-4')), /Evidence: Change of 12 November/);
-  assert.match(words(screen(html, 'check-5')), /Evidence: Message of 15 November, 22:17 ?Message of 17 November, 17:35 ?Message of 17 November, 18:26 ?Message of 18 November, 16:49/);
+  const learned = checks(html, 5).map(f => words(f[1]));
+  assert.match(learned[2], /Evidence: 39 delivered messages/);
+  assert.match(learned[3], /Evidence: Change of 12 November/);
+  assert.match(learned[4], /Evidence: Message of 15 November, 22:17 ?Message of 17 November, 17:35 ?Message of 17 November, 18:26 ?Message of 18 November, 16:49/);
   // The one other problem the investigation raised is a finding, and stays only as certain as its evidence.
-  assert.match(words(screen(html, 'findings')), /Likely .*refusing coupon codes.*Unknown .*coupon codes were meant to work/);
+  assert.match(plain(fold(html, 'Other likely problems')), /refusing coupon codes.*Likely, but/);
+  assert.match(plain(fold(html, 'Still unknown')), /coupon codes were meant to work.*Unknown:/);
   // The account says that the AI decided what to recommend, which is no decision of the visitor's.
   assert.doesNotMatch(shown(html.replace(strip(html), '')), /approv|reject|decision|decide|\bfix\b|proposed|msg_/i);
 });
