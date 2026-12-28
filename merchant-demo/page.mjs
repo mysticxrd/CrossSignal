@@ -1,5 +1,7 @@
 // The merchant demo, one HTML page for each incident (/runs/merchant, then /runs/merchant/second). A page takes its
 // incident from readIncident and works out nothing itself: every figure, time and label on screen is that incident's.
+// A screen leads with its answer, in rounded figures, and folds what explains it. What would change a decision is never
+// folded: the disclosure's one line, the limits of a fix, and the part of the drop that stays unexplained.
 // The screens are all in the page and one shows at a time, so an incident asks the server for nothing more, and a
 // refresh starts it again at the alert. With a page to itself, one incident's disclosure and evidence can never stand
 // over the other's.
@@ -18,7 +20,8 @@ const STANDING = {
 };
 
 const PAGE_CSS = `
-.strip p{display:inline}.strip p+p::before{content:" | "}
+main{max-width:560px}section{padding:16px 20px}
+.strip{background:none;border:0;padding:0 20px;margin:0}.strip summary{font-weight:400}.strip span{text-decoration:underline;white-space:nowrap}.strip details,.strip dl{margin:0}.strip dt{font-weight:600}.strip dd{margin:0 0 10px}
 h1{font-size:28px;line-height:1.2;margin:4px 0 8px}h1:focus{outline:none}
 .figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
 .figures dt{font-weight:600}.figures dd{margin:0}.figures b{display:block;font-size:26px}.time{white-space:nowrap}
@@ -28,10 +31,10 @@ h1{font-size:28px;line-height:1.2;margin:4px 0 8px}h1:focus{outline:none}
 .steps li{margin:14px 0}.steps h3{font-size:15px;margin:0}
 .of{display:block;font-size:13px;font-weight:400;color:var(--muted)}[data-screen^=check] .learned{font-size:18px}
 @media(prefers-reduced-motion:no-preference){[data-screen^=check]{animation:arrive .25s ease-out}@keyframes arrive{from{opacity:0;transform:translateY(8px)}}}
-.account details{margin:0}.account dl{margin:0}.account dt{font-weight:600}.account dd{margin:0 0 10px}
-details{margin:12px 0}summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}.fix,.answer{font-size:18px}.answer{font-weight:600;margin:4px 0}[data-result] h2,[data-when] p{margin-top:20px}
-button{min-height:44px;cursor:pointer}button:disabled{color:var(--muted);border-style:dashed;cursor:not-allowed}.go{background:var(--ink);color:var(--card);font-weight:600}
-[data-open]{margin:0 16px 0 0;padding:0;border:0;background:none;text-align:left;text-decoration:underline}
+details{margin:12px 0 0}summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}details .figures b{font-size:18px}.answer{font-size:18px;font-weight:600;margin:4px 0}[data-result] h2,[data-when] p{margin-top:20px}
+button{min-height:44px;cursor:pointer}button:disabled{color:var(--muted);border-style:dashed;cursor:not-allowed}.go,[data-decide]{display:block;width:100%;margin-right:0}.go:not(:disabled){background:var(--ink);color:var(--card);font-weight:600}
+.limits{list-style:none;padding:0;margin:16px 0 0}.limits li{border-top:1px solid var(--line);margin:0;padding:10px 0}.limits b,.limits span{display:block}
+[data-open],[data-go]:not(.go){margin:0 16px 0 0;padding:0;border:0;background:none;text-align:left;text-decoration:underline}
 [data-next] h2{margin-top:24px}[data-next] a{display:inline-flex;align-items:center;min-height:44px;color:inherit}
 :focus-visible{outline:3px solid #bd5d12;outline-offset:2px}
 `;
@@ -40,6 +43,7 @@ button{min-height:44px;cursor:pointer}button:disabled{color:var(--muted);border-
 const INVESTIGATION = 'incident';
 
 // Changing screen moves to its top, where the disclosure is, and to its heading, so a keyboard or screen reader follows.
+// The disclosure folds back to its one line, so the next screen starts at its answer.
 // Each move is a step in the browser's history, so its own Back goes to the screen before. A refresh starts again: at the
 // alert, whatever that history holds, and at the top. A screen the page no longer has is the alert too.
 //
@@ -61,6 +65,7 @@ let decided = '';
 const closeEvidence = () => document.querySelector('.evidence-panel[open] [data-evidence=close]')?.click();
 const show = name => {
   closeEvidence();
+  document.querySelector('.strip details').open = false;
   let next = named(name) ?? screens[0];
   if ('result' in next.dataset && next.dataset.result !== decided) next = named('decision');
   for (const part of document.querySelectorAll('[data-when]')) part.hidden = part.dataset.when !== decided;
@@ -98,46 +103,48 @@ for (const button of document.querySelectorAll('[data-go], [data-decide]')) butt
 });
 }`;
 
-const disclosure = d => `<section class="strip" aria-label="What is real">
-${[d.store, d.investigation, d.consequences, d.visitor].map(text => `<p>${h(text)}</p>`).join('\n')}</section>`;
-
-const simulated = ({ approve, reject, monitor }) => monitor ? ' A simulator ran a copy of this store through the next 48 hours beforehand, with nothing changed.'
-  : approve && reject ? ' A simulator carried out each decision on its own copy of this store beforehand, and your choice shows you the matching result.' : '';
-const ACCOUNT = 'What is AI, code and simulation here?';
-// Who did what, below every screen for whoever wants it. Like the disclosure, it says only what the incident's source supports.
+const simulated = ({ approve, reject, monitor }) => monitor ? 'Beforehand, a simulator ran a copy of this store through the next 48 hours, with nothing changed.'
+  : approve && reject ? 'Beforehand, a simulator carried out each decision on its own copy of this store, and your choice shows you the matching result.' : '';
+// What is real, in one line above every screen, which opens to who did what. It says only what the incident's source supports.
 // The rule for every recording is three runs; their reports (reports/merchant-demo/) show that neither incident's runs agreed.
 // The last incident's account covers the one before it too, in words that are true only when both were made the same way.
 const replayed = ({ source, branches }) => source.investigation.kind === 'recorded' && source.consequences.kind === 'simulated' && simulated(branches);
-const account = (incident, before) => {
-  const { source: { investigation, consequences }, branches } = incident;
+const disclosure = (incident, before) => {
+  const { source: { investigation, consequences }, branches, disclosure: d } = incident, recorded = investigation.kind === 'recorded';
   if (before && !(replayed(before) && replayed(incident))) throw new Error('One account of two incidents needs both recorded, and what follows both simulated.');
-  return before ? `<section class="account"><details><summary>${ACCOUNT}</summary>
+  const [ai, code, simulation] = before ? [
+    `The first incident was recorded ${h(before.source.investigation.recorded_on)}. In both incidents, an AI chose what to look up, explained the likely cause and decided what to recommend. No AI runs while you are here. Each incident was recorded three times and you see one of the three. They did not all end the same way. People worded the checks and findings you read.`,
+    'In both incidents, ordinary code raises the alert, works out every figure, sorts the findings into Confirmed, Likely and Unknown, and judges whether revenue recovered.',
+    'Both stores, their customers, their orders and their payments are made up. Beforehand, a simulator carried out each decision in the first incident on its own copy of that store. It also ran a copy of this store through the next 48 hours, with nothing changed.',
+  ] : [
+    recorded ? 'The AI chose what to look up, explained the likely cause and decided what to recommend. No AI runs while you are here. This is one of three recorded runs, and they did not all end the same way. People worded the checks and findings you read.' : '',
+    `Ordinary code ${recorded ? 'raises the alert, works out every figure,' : 'checks that the figures agree with each other,'} sorts the findings into Confirmed, Likely and Unknown, and judges whether revenue recovered.`,
+    `The store, its customers, its orders and its payments are made up. ${consequences.kind === 'simulated' && simulated(branches) || `${h(d.consequences)}.`}`,
+  ];
+  return `<section class="strip" aria-label="What is real"><details><summary>${h(d.short)} <span>What is real?</span></summary>
 <dl>
-<dt>AI</dt><dd>In both incidents, an AI chose what to look up, explained the likely cause and decided what to recommend. That was recorded earlier, so no AI runs while you are here. Each incident was recorded three times and you see one of the three. They did not all end the same way. People worded the checks and findings you read.</dd>
-<dt>Code</dt><dd>In both incidents, ordinary code raises the alert, works out every figure, sorts the findings into Confirmed, Likely and Unknown, and judges whether revenue recovered.</dd>
-<dt>Simulation</dt><dd>Both stores, their customers, their orders and their payments are made up. Beforehand, a simulator carried out each decision in the first incident on its own copy of that store. It also ran a copy of this store through the next 48 hours, with nothing changed.</dd>
-</dl></details></section>` : `<section class="account"><details><summary>${ACCOUNT}</summary>
-<dl>
-<dt>AI</dt><dd>${investigation.kind === 'recorded' ? 'An AI chose what to look up, explained the likely cause and decided what to recommend. That was recorded earlier, so no AI runs while you are here. It is one of three recorded runs, and they did not all end the same way. People worded the checks and findings you read.' : 'None. This example was written by hand.'}</dd>
-<dt>Code</dt><dd>Ordinary code ${investigation.kind === 'recorded' ? 'raises the alert, works out every figure,' : 'checks that the figures agree with each other,'} sorts the findings into Confirmed, Likely and Unknown, and judges whether revenue recovered.</dd>
-<dt>Simulation</dt><dd>The store, its customers, its orders and its payments are made up.${consequences.kind === 'simulated' ? simulated(branches) : ''}</dd>
+<dt>AI</dt><dd>${h(d.investigation)} ${ai}</dd>
+<dt>Code</dt><dd>${code}</dd>
+<dt>Simulation</dt><dd>${simulation}</dd>
 </dl></details></section>`;
 };
 
 // `detail` is markup: a time never breaks across two lines.
 const figure = (name, amount, detail) => `<div><dt>${name}</dt><dd><b>${h(amount)}</b><span class="muted">${detail}</span></dd></div>`;
+// The figure a screen leads with, to the rupee. The exact one is folded on the same screen, or stands with the findings.
+const rupees = paise => inr(Math.round(paise / 100) * 100 || paise);
 const hours = ({ from, to }) => [from, to].map(at => `<span class="time">${h(ist(at))}</span>`).join(' to ');
 
 const alertScreen = a => `<section data-screen="alert">
-<p class="muted">Revenue alert · ${h(ist(a.now))}</p>
-<h1 tabindex="-1">Your store’s revenue is down ${h(a.gap_pct)}%</h1>
-<p>You run this store. Before you change anything, find out what happened.</p>
+<h1 tabindex="-1">Your store’s revenue is down ${Math.round(a.gap_pct)}%</h1>
+<p>You run this store. It took ${h(rupees(a.gap_paise))} less than in the same 24 hours a week earlier.</p>
+<button type="button" class="go" data-go="check-1">Find out why</button>
+<details><summary>See the exact figures</summary>
 <dl class="figures">
 ${figure('Last 24 hours', inr(a.dip_revenue_paise), hours(a.dip_window))}
 ${figure('Same hours a week earlier', inr(a.comparison_revenue_paise), hours(a.comparison_window))}
 ${figure('Difference', `${inr(a.gap_paise)} less`, `${h(a.gap_pct)}% down. The alert is raised at ${h(a.threshold_pct)}%.`)}
-</dl>
-<button type="button" class="go" data-go="check-1">See what was checked</button></section>`;
+</dl></details></section>`;
 
 const go = (to, text, main) => `<button type="button"${main ? ' class="go"' : ''} data-go="${to}">${text}</button>`;
 const evidence = (claim, text, about = '') => `<button type="button" data-open="${h(claim)}"${about && ` aria-label="${h(`${text}: ${about}`)}"`}>${h(text)}</button>`;
@@ -199,19 +206,19 @@ ${steps.map(s => `<li><h3>${h(s.checked)}</h3>${step(s, evidence)}</li>`).join('
 ${go('decision', proposal ? 'See the proposed fix' : 'See the recommendation', true)}${go('check-1', 'Replay the checks')}${go('alert', 'Back to the alert')}</section>`;
 
 const count = n => `${n} order${n === 1 ? '' : 's'}`;
-const ACTION = {
-  mark_orders_paid: ({ orders }) => `Mark ${count(orders.length)} as paid in your store.`,
-  repair_connection: () => 'Repair the connection that Razorpay’s messages use, so your store can be told about later payments.',
-};
+const ACTION = { mark_orders_paid: ({ orders }) => `mark ${count(orders.length)} as paid`, repair_connection: () => 'repair the connection to Razorpay' };
+const asked = proposal => proposal.actions.map(action => ACTION[action](proposal)).join(' and ').replace(/^./, first => first.toUpperCase());
 
-// What the fix rests on and leaves out, whenever that is less than a reader would assume, and what it never does.
+// What the fix leaves out, whenever that is less than a reader would assume. Each one could change the decision, so none is
+// ever folded away.
+const limitList = (limits, label = '') => `<ul class="limits" role="list"${label && ` aria-label="${label}"`}>${limits.filter(Boolean).map(([limit, detail]) => `<li><b>${h(limit)}</b>${detail ? `<span class="muted">${h(detail)}</span>` : ''}</li>`).join('\n')}</ul>`;
 const limits = ({ matched_by, leaves_connection, recoverable_paise }, { explained_paise, untimed_paise, unexplained_paise }) => [
-  'Nobody is charged again. Marking an order as paid takes no money.',
-  untimed_paise + unexplained_paise > 0 && 'It does not show that the revenue drop is solved.',
-  recoverable_paise > explained_paise && `${explained_paise ? `Only ${h(inr(explained_paise))}` : 'None'} of the ${h(inr(recoverable_paise))} is known to explain the drop.`,
-  leaves_connection && 'It does not repair the connection that Razorpay’s messages use, so new orders could still get stuck.',
-  matched_by === 'report' && 'The proof of payment is a report comparing the store with Razorpay. Its count and total match this fix exactly. The investigation did not open the payment records themselves, so it did not see what each payment was worth.',
-].filter(Boolean).map(text => `<li>${text}</li>`).join('\n');
+  leaves_connection && ['More orders could get stuck', 'The connection to Razorpay is not repaired.'],
+  untimed_paise + unexplained_paise > 0 && ['It does not prove the drop is solved', [unexplained_paise > 0 && `${rupees(unexplained_paise)} stays unexplained.`,
+    untimed_paise > 0 && `${rupees(untimed_paise)} cannot be placed: nothing shows whether it was paid during the drop.`].filter(Boolean).join(' ')],
+  recoverable_paise > explained_paise && [`${explained_paise ? `Only ${rupees(explained_paise)}` : 'None'} of the ${rupees(recoverable_paise)} is known to explain the drop`],
+  matched_by === 'report' && ['The proof is a report', 'The payment records were not opened.'],
+];
 
 const orderList = orders => `<ul>${orders.map(o => `<li>Order ${o.id}: ${h(inr(o.paise))}</li>`).join('\n')}</ul>`;
 const restart = '<button type="button" data-go="alert" data-restart>Start again</button>';
@@ -221,7 +228,7 @@ const CHOICES = [['approve', 'Approve'], ['reject', 'Reject']];
 const DECIDED = { approve: 'approved', reject: 'rejected' };
 const choices = branches => {
   const missing = CHOICES.filter(([name]) => !branches[name]).map(([, text]) => text);
-  return `<div data-when="">${CHOICES.map(([name, text]) => `<button type="button" data-decide="${name}"${branches[name] ? '' : ' disabled aria-describedby="unavailable"'}>${text} (simulated store)</button>`).join('')}
+  return `<div data-when="">${CHOICES.map(([name, text]) => `<button type="button" data-decide="${name}"${branches[name] ? '' : ' disabled aria-describedby="unavailable"'}${name === 'approve' ? ' class="go"' : ''}>${text}</button>`).join('')}
 ${missing.length ? `<p id="unavailable" class="muted">Not available yet: ${missing.join(' and ')}. What would follow has not been prepared.</p>` : ''}</div>
 ${CHOICES.filter(([name]) => branches[name]).map(([name]) => `<div data-when="${name}" hidden><p>You ${DECIDED[name]} this fix. To choose differently, start again.</p>
 ${go(name, 'See what happened', true)}${restart}</div>`).join('\n')}`;
@@ -229,21 +236,15 @@ ${go(name, 'See what happened', true)}${restart}</div>`).join('\n')}`;
 
 // With no change recommended, the visitor has nothing to decide: the one way on is to watch what happens.
 const decisionScreen = ({ proposal, gap, branches }) => `<section data-screen="decision" hidden>
-${proposal ? `<h1 tabindex="-1">The proposed fix</h1>
-<ul class="fix">${proposal.actions.map(action => `<li>${ACTION[action](proposal)}</li>`).join('\n')}</ul>
-<dl class="figures split">
-${figure('Worth', inr(proposal.recoverable_paise), `The total of the ${count(proposal.orders.length)} it marks as paid.`)}
-${gapParts({ ...gap, explained_paise: 0 }, proposal)}
-</dl>
-<details><summary>List the ${count(proposal.orders.length)}</summary>
-${orderList(proposal.orders)}</details>
-<h2>Before you decide</h2>
-<ul class="limits">${limits(proposal, gap)}</ul>
+${proposal ? `<h1 tabindex="-1">${asked(proposal)}?</h1>
+<p>Customers have already paid ${h(rupees(proposal.recoverable_paise))} for ${proposal.orders.length === 1 ? 'it' : 'them'}. Nobody is charged again.</p>
+${limitList(limits(proposal, gap), 'Before you decide')}
+<details><summary>See the ${count(proposal.orders.length)}</summary>
+${orderList(proposal.orders)}
+<p>Together, ${h(inr(proposal.recoverable_paise))}.${proposal.matched_by === 'report' ? ' The report’s count and total match these orders exactly. The investigation did not see what each payment was worth.' : ''}</p></details>
 ${choices(branches)}` : `<h1 tabindex="-1">Change nothing and keep watching</h1>
-<p>The investigation found no repair to make in your store. The next step is to check your orders and revenue over the next 48 hours.</p>
-<dl class="figures split">
-${gapParts(gap, proposal)}
-</dl>${branches.monitor ? '' : '\n<p>What happens in those 48 hours has not been prepared yet.</p>'}`}
+<p>The investigation found nothing to repair in your store. Check your orders and revenue over the next 48 hours.</p>
+${limitList([[`${rupees(gap.unexplained_paise)} of the drop stays unexplained`, 'No record proves what caused it.']])}${branches.monitor ? '' : '\n<p>What happens in those 48 hours has not been prepared yet.</p>'}`}
 <div>${branches.monitor ? go('later', 'Move the clock 48 hours forward', true) : ''}${go('findings', 'Back to the findings')}</div></section>`;
 
 // What became of a repair that was part of the fix, as the branch found it.
@@ -362,15 +363,14 @@ ${laterScreen({ proposal, findings }, branches.approve)}
 // `next` is the address of the incident offered after this one. `before` is the incident before the last one, and its address.
 export const demoHtml = (incident, { next, before } = {}) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Your store’s revenue is down ${incident.alert.gap_pct}% · CrossSignal demo</title><style>${CSS}${PAGE_CSS}${EXPLORER_CSS}</style></head>
+<title>CrossSignal demo: your store’s revenue is down ${Math.round(incident.alert.gap_pct)}%</title><style>${CSS}${PAGE_CSS}${EXPLORER_CSS}</style></head>
 <body><main>
-${disclosure(incident.disclosure)}
+${disclosure(incident, before?.incident)}
 ${alertScreen(incident.alert)}
 ${incident.steps.map((s, i, all) => checkScreen(s, i, all, incident.evidence)).join('\n')}
 ${findingsScreen(incident)}
 ${decisionScreen(incident)}
 ${resultScreens(incident, next, before)}
-${account(incident, before?.incident)}
 <noscript><p>This demonstration needs JavaScript to move past the alert.</p></noscript>
 </main>
 ${explorerHtml([{ investigationId: INVESTIGATION, evidence: incident.evidence }], incident.disclosure.store)}

@@ -54,7 +54,7 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await shot('findings');
   // Evidence opens over the reader's place and gives it back: the scroll, the open sections, the focus and the history.
   await go('decision');
-  await page.locator('[data-screen] summary').click();
+  await page.locator('[data-screen=decision] summary').click();
   await go('findings');
   const panel = page.locator('.evidence-panel'), open = id => page.locator(`[data-screen]:not([hidden]) [data-open="${id}"]`).last();
   const place = () => page.evaluate(() => ({ y: Math.round(scrollY), sections: [...document.querySelectorAll('[data-screen] details')].map(d => d.open), focus: document.activeElement.dataset.open,
@@ -63,7 +63,7 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
     await open(id).scrollIntoViewIfNeeded();
     await open(id).focus();
     const before = await place();
-    assert.deepEqual([before.sections, before.focus, before.sideways], [[true], id, false], `${size}: ${id}`);
+    assert.deepEqual([before.sections, before.focus, before.sideways], [[false, true], id, false], `${size}: ${id}`);
     await page.keyboard.press('Enter');
     assert.ok((await panel.innerText()).includes(words), `${size}: ${id} opens its own claim`);
     assert.equal(await page.evaluate(() => document.querySelector('.evidence-panel').matches(':modal')), size !== 'laptop', size);
@@ -95,21 +95,21 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
     assert.deepEqual(await place(), reading, `${size}: browser Back closes the evidence`);
     await page.goBack();
   }
-  await seen({ ...alert, screens: ['decision'], focus: 'The proposed fix' }, 'browser Back with evidence open');
+  await seen({ ...alert, screens: ['decision'], focus: 'Mark 7 orders as paid?' }, 'browser Back with evidence open');
   assert.equal(await panel.isVisible(), false, size);
-  await page.locator('[data-screen] summary').click();
+  await page.locator('[data-screen=decision] summary').click();
   await go('findings');
   await page.evaluate(() => { history.go(-3); });
   await page.waitForFunction(() => history.state === 'check-1');
   await go('findings');
   // The decision card: both choices are prepared.
   await go('decision', true);
-  await seen({ ...alert, screens: ['decision'], focus: 'The proposed fix' }, 'the decision card');
+  await seen({ ...alert, screens: ['decision'], focus: 'Mark 7 orders as paid?' }, 'the decision card');
   await shot('decision');
-  await page.locator('[data-screen] summary').press('Enter');
+  await page.locator('[data-screen=decision] summary').press('Enter');
   assert.equal(await page.locator('[data-screen=decision] details li').filter({ visible: true }).count(), 7, `${size}: the orders are listed`);
   assert.equal((await look()).sideways, false);
-  assert.deepEqual(await page.locator('[data-decide]').evaluateAll(all => all.map(b => [b.textContent, b.disabled])), [['Approve (simulated store)', false], ['Reject (simulated store)', false]], size);
+  assert.deepEqual(await page.locator('[data-decide]').evaluateAll(all => all.map(b => [b.textContent, b.disabled])), [['Approve', false], ['Reject', false]], size);
   if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-decision-full.png`), fullPage: true });
   await go('findings');
   await seen(findings, 'back from the decision card');
@@ -130,7 +130,7 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   // History outlives a new version of the page, so it can name a screen that is gone.
   await page.evaluate(() => { history.replaceState('check-9', ''); history.pushState('findings', ''); });
   await page.goBack();
-  await seen({ ...alert, focus: 'Your store’s revenue is down 25.72%' }, 'a screen that is gone');
+  await seen({ ...alert, focus: 'Your store’s revenue is down 26%' }, 'a screen that is gone');
   // What follows each decision on the recorded incident, as the simulator found it.
   const result = async (screen, focus) => {
     await seen({ ...alert, screens: [screen], focus }, screen);
@@ -162,10 +162,10 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   }), { screens: [screen], focus, disclosed: true, sideways: false }, `${size}: ${where}`);
   const button = name => page.locator('[data-screen]:not([hidden])').getByRole('button', { name, exact: true });
   const shot = async name => { if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-${name}.png`), fullPage: true }); };
-  const toCard = async () => { for (const name of ['See what was checked', 'Skip to findings', 'See the proposed fix']) await button(name).press('Enter'); };
+  const toCard = async () => { for (const name of ['Find out why', 'Skip to findings', 'See the proposed fix']) await button(name).press('Enter'); };
   const steps = () => page.evaluate(() => history.length);
-  const APPROVE = 'Approve (simulated store)', REJECT = 'Reject (simulated store)';
-  const ALERT = 'Your store’s revenue is down 32%', CARD = 'The proposed fix', PAID = '6 orders are now marked as paid', NOTHING = 'Nothing was changed';
+  const APPROVE = 'Approve', REJECT = 'Reject';
+  const ALERT = 'Your store’s revenue is down 32%', CARD = 'Mark 6 orders as paid?', PAID = '6 orders are now marked as paid', NOTHING = 'Nothing was changed';
 
   // Approved twice in one instant, then rejected before the screen could change: one execution, and the first word stands.
   await toCard();
@@ -246,11 +246,11 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
     return { heading: document.querySelector('[data-screen]:not([hidden]) h1').textContent.trim(), disclosed: strip.top >= 0 && strip.bottom <= innerHeight, sideways: document.documentElement.scrollWidth > innerWidth };
   }), { heading, disclosed: true, sideways: false }, `${size}: ${where ?? heading}`);
   const shot = async name => { await page.waitForFunction(() => !document.getAnimations().length); if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-second-${name}.png`), fullPage: true }); };
-  for (const name of ['See what was checked', 'Skip to findings', 'See the proposed fix']) await button(name).click();
+  for (const name of ['Find out why', 'Skip to findings', 'See the proposed fix']) await button(name).click();
   assert.equal(await next.count(), 0, `${size}: no offer before the first incident is finished`);
   // The second half of a double-click on Reject falls on the link, put under the pointer on purpose, and does not follow it.
   const under = await page.addStyleTag({ content: '[data-next] a{position:fixed;inset:0;width:100%}' });
-  await button('Reject (simulated store)').dblclick();
+  await button('Reject').dblclick();
   await on('Nothing was changed', 'a double-click');
   await under.evaluate(style => style.remove());
   assert.equal(new URL(page.url()).pathname, '/runs/merchant', size);
@@ -258,9 +258,9 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
   await shot('offer');
   await next.click();
   await page.waitForURL('**/second');
-  await on('Your store’s revenue is down 34.21%');
+  await on('Your store’s revenue is down 34%');
   await shot('alert');
-  await button('See what was checked').click();
+  await button('Find out why').click();
   for (let n = 1; n < 5; n++) { await shot(`check-${n}`); await button('Next check').click(); }
   await shot('check-5');
   await button('See the findings').click();
@@ -271,7 +271,7 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
   await shot('recommendation');
   // Again, with a double-click on the way to the recommendation: it does not move the clock.
   await page.reload();
-  await button('See what was checked').click();
+  await button('Find out why').click();
   await button('Skip to findings').click();
   const clock = await page.addStyleTag({ content: '[data-screen=decision] [data-go=later]{position:fixed;inset:0;width:100%}' });
   await button('See the recommendation').dblclick();
@@ -290,12 +290,12 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
   await page.goBack();
   await on('48 hours later', 'browser Back');
   await button('Start again').click();
-  await on('Your store’s revenue is down 34.21%', 'started again');
+  await on('Your store’s revenue is down 34%', 'started again');
   await page.goBack();
   await on('48 hours later', 'browser Back to the end');
   await back.click();
   await page.waitForURL('**/runs/merchant');
-  await on('Your store’s revenue is down 25.72%', 'the first incident again');
+  await on('Your store’s revenue is down 26%', 'the first incident again');
   assert.deepEqual(errors, []);
   await page.close();
   console.log(`${size}, second incident: ok`);

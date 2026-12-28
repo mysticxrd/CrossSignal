@@ -55,10 +55,10 @@ test('it reads as recorded, with the report as the proof of payment and the conn
   assert.deepEqual(gap, { explained_paise: 2724747, untimed_paise: 0, unexplained_paise: 8799381 });
   assert.deepEqual([proposal.actions, proposal.matched_by, proposal.leaves_connection], [['mark_orders_paid'], 'report', true]);
   assert.deepEqual(findings.map(f => f.standing), ['confirmed', 'confirmed', 'confirmed', 'likely', 'unknown', 'unknown']);
-  assert.match(disclosure.investigation, /DeepSeek-V4\.1-Flash.*recorded 2026-12-25\. The short captions are ours/);
+  assert.match(disclosure.investigation, /DeepSeek-V4\.1-Flash.*recorded 2026-12-25\.$/);
   assert.match(disclosure.consequences, /prepared in a simulator/);
   const html = demoHtml(read());
-  for (const text of ['did not open the payment records themselves', 'does not repair the connection', 'Mark 7 orders as paid']) assert.ok(html.includes(text), text);
+  for (const text of ['The payment records were not opened.', 'The connection to Razorpay is not repaired.', 'Mark 7 orders as paid?']) assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /Not available yet|turn(ed)? back on|merchant-demo-1/);
 });
 
