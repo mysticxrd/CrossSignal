@@ -20,6 +20,7 @@ import { sha256 } from './run-log.mjs';
 import { TOOLSET, TOOLSET_HASH } from './tools/index.mjs';
 import { CAUSE_NAMES, TEMPLATES } from './tools/propose.mjs';
 import { EFFECT_TYPES } from './tools/pricing.mjs';
+import { TOOLSET_BLIND, TOOLSET_BLIND_HASH } from './toolset-blind.mjs';
 import { TOOLSET_V4, TOOLSET_V4_HASH } from './toolset-v4.mjs';
 import { UNITS } from './claims.mjs';
 import { WORLD_VERSION } from './world.mjs';
@@ -63,7 +64,9 @@ const { sale, trigger_drop_pct: dropPct, trigger_lookback_days: lookbackDays, ut
 const weekDays = lookbackDays - 1;
 const utcOffset = `UTC${offset < 0 ? '-' : '+'}${String(Math.floor(Math.abs(offset) / 3600)).padStart(2, '0')}:${String(Math.abs(offset) % 3600 / 60).padStart(2, '0')}`;
 
-export const AGENT_PROMPT = `You look after the payments of an online store in India when its revenue dips. You read the store's records through the tools, work out what changed, and end with one proposal for the merchant. You change nothing yourself: a person approves or declines your proposal, and code applies its effects only after a yes.
+// The prompt around its causes: `causes` is the section naming what can change revenue, or '' for none, and `cause` the
+// lines on propose's cause and cause_note.
+const promptWith = ({ causes, cause }) => `You look after the payments of an online store in India when its revenue dips. You read the store's records through the tools, work out what changed, and end with one proposal for the merchant. You change nothing yourself: a person approves or declines your proposal, and code applies its effects only after a yes.
 
 The store
 - A WooCommerce shop that takes payment through Razorpay's WooCommerce plugin. Every order is prepaid; there is no cash on delivery.
@@ -74,11 +77,7 @@ The store
 The alert
 The run opens with an alert. store_revenue_dip means the store's revenue over the last 24 hours fell at least ${dropPct}% below the same 24 hours ${weekDays} days earlier. The alert looks at those 24 hours only; it does not say when the change began. The alert gives "now". Records after now do not exist yet. The clock stays at now unless you call wait.
 
-What can change revenue (propose's cause names)
-${CAUSE_NAMES.map(name => `- ${name}: ${CAUSE_LINES[name]}`).join('\n')}
-- other: a change none of these names; say what it is in cause_note.
-
-What a proposal can do (its effects)
+${causes}What a proposal can do (its effects)
 ${EFFECT_TYPES.map(type => `- ${type}: ${EFFECT_LINES[type]}`).join('\n')}
 Code checks every effect against the records before it applies any, so a refusal there applies nothing. It then applies them in a fixed order and stops at the first one that fails, undoing nothing. It works out the kind of action from the effects and prices the rupees from the targeted orders as they stand; you give no amounts. A proposal may have no effects.
 
@@ -94,8 +93,7 @@ How a run works
 - A valid propose ends the run. A propose refused for its shape may be sent again; after ${LOOP_CAPS.proposal_attempts} refused proposes the run ends. A refusal names only the first field that breaks a rule, so mend every field over its limit before sending again.
 
 What a proposal holds (a limit counts characters, spaces included, and a text over its limit refuses the proposal)
-- cause: the one name that fits what changed, or other.
-- cause_note: what other means, or what the name leaves out, else null; ${length('cause_note')}.
+${cause}
 - summary: for the merchant, what changed, what the records show and what the effects do; write each statement of a figure as a claim's placeholder, such as {c1}, standing for the whole statement: code writes what was measured, over which hours, and its amount, share or change against the same hours a week earlier, so write no number, direction or measure around it; ${length('summary')}.
 - claims: one for each placeholder in summary, saying where its figure comes from, never the figure: an id, c1 to c10; the source, a report of ${Object.keys(UNITS).join(', ')} that this run read, with the from and to it was called with; filters, the row keys and values that pick its rows; the measure and its unit; the period, window or week_before; the operation, value (the measure summed), change (the window against week_before, in percent) or share (its rows as a percent of whole, wider rows picked by some of the same filters); and the decimals to show. Code works out each figure from that report and writes the whole statement in place of the placeholder; a claim code cannot work out is shown as uncertain, with why, and the proposal stands.
 - evidence_ids: the records you read that show it, cited as the tools show them.
@@ -103,6 +101,21 @@ What a proposal holds (a limit counts characters, spaces included, and a text ov
 - asks: orders the merchant should decide, each with why in ${length('reason')}; no effect may target them.
 - recheck_at: with no effects, when to look again, or null.
 - side_findings: real problems you saw that did not make the dip, each summary ${length('side_summary')}.`;
+
+export const AGENT_PROMPT = promptWith({
+  causes: `What can change revenue (propose's cause names)
+${CAUSE_NAMES.map(name => `- ${name}: ${CAUSE_LINES[name]}`).join('\n')}
+- other: a change none of these names; say what it is in cause_note.
+
+`,
+  cause: `- cause: the one name that fits what changed, or other.
+- cause_note: what other means, or what the name leaves out, else null; ${length('cause_note')}.` });
+
+// The blind prompt: version 4 with no list of causes, run with the blind toolset (e1/toolset-blind.mjs), so what the
+// agent says broke is its own finding. The effect lines stay: they say what code can do, not what goes wrong.
+export const BLIND_PROMPT = promptWith({ causes: '',
+  cause: `- cause: none if nothing changed and the dip is the store's own rhythm, or other if something changed or broke.
+- cause_note: with other, what changed or broke, in your own words; else null; ${length('cause_note')}.` });
 
 // The prompt version (GLOSSARY): the hash of the exact text above.
 export const PROMPT_VERSION = sha256(AGENT_PROMPT);
@@ -117,13 +130,15 @@ requireThat(sha256(v1.text) === v1.prompt_version, 'prompt: the frozen version 1
 const v3 = JSON.parse(readFileSync(new URL('./prompt-v3.json', import.meta.url), 'utf8'));
 requireThat(sha256(v3.text) === v3.prompt_version, 'prompt: the frozen version 3 text does not match its hash');
 export const PROMPT_V3 = v3.text;
-// Every agent prompt a batch may be pinned to, the current one first.
-export const AGENT_PROMPTS = Object.freeze([AGENT_PROMPT, v3.text, v1.text]);
+// Every agent prompt a batch may be pinned to, the current one first and the
+// blind one, which stands beside the numbered versions, last.
+export const AGENT_PROMPTS = Object.freeze([AGENT_PROMPT, v3.text, v1.text, BLIND_PROMPT]);
 // The prompts a new model batch may run under (scripts/e1-batch.mjs --prompt).
-export const PROMPTS = Object.freeze({ v4: AGENT_PROMPT, v3: v3.text });
-// The toolset a system prompt runs with: version 4 with prompt version 4, which describes claims; version 3 with any
-// other, the earlier prompts and the code policies.
-export const toolsetOf = system => (system === AGENT_PROMPT ? { toolset: TOOLSET_V4, hash: TOOLSET_V4_HASH } : { toolset: TOOLSET, hash: TOOLSET_HASH });
+export const PROMPTS = Object.freeze({ v4: AGENT_PROMPT, v3: v3.text, blind: BLIND_PROMPT });
+// The toolset a system prompt runs with: version 4 with prompt version 4, which describes claims; the blind one with
+// the blind prompt; version 3 with any other, the earlier prompts and the code policies.
+export const toolsetOf = system => (system === AGENT_PROMPT ? { toolset: TOOLSET_V4, hash: TOOLSET_V4_HASH }
+  : system === BLIND_PROMPT ? { toolset: TOOLSET_BLIND, hash: TOOLSET_BLIND_HASH } : { toolset: TOOLSET, hash: TOOLSET_HASH });
 // The toolset a pinned batch's runs ran with, for every check that runs their recorded calls again: the one its
 // pin's prompt version runs with; version 3 for a pin that names none (every batch before ticket 45C2) or names a
 // code policy's prompt.

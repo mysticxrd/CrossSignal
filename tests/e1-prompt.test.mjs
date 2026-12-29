@@ -5,7 +5,7 @@ import test from 'node:test';
 import { harnessVersion } from '../e1/batch.mjs';
 import { LOOP_CAPS } from '../e1/loop.mjs';
 import { loadPriceCard, reserveMicros } from '../e1/price-card.mjs';
-import { AGENT_PROMPT, AGENT_PROMPTS, CAUSE_LINES, EFFECT_LINES, PROMPT_V3, PROMPT_VERSION, PROPOSE_LIMITS, WAIT_RESERVE, aimFor, toolsetOf } from '../e1/prompt.mjs';
+import { AGENT_PROMPT, AGENT_PROMPTS, BLIND_PROMPT, CAUSE_LINES, EFFECT_LINES, PROMPT_V3, PROMPT_VERSION, PROPOSE_LIMITS, WAIT_RESERVE, aimFor, toolsetOf } from '../e1/prompt.mjs';
 import { e1Request } from '../e1/request.mjs';
 import { sha256 } from '../e1/run-log.mjs';
 import { ist } from '../e1/tools/core.mjs';
@@ -116,7 +116,7 @@ test('the alert paragraph says the alert does not date the change', () => {
 
 test('a replay finds the prompt its batch pinned: the one whose harness matches, version 3 otherwise', () => {
   const v1 = JSON.parse(readFileSync(new URL('../e1/prompt-v1.json', import.meta.url), 'utf8'));
-  assert.deepEqual(AGENT_PROMPTS, [AGENT_PROMPT, PROMPT_V3, v1.text]);
+  assert.deepEqual(AGENT_PROMPTS, [AGENT_PROMPT, PROMPT_V3, v1.text, BLIND_PROMPT]);
   assert.notEqual(PROMPT_VERSION, v1.prompt_version);
   assert.equal(sha256(v1.text), v1.prompt_version);
   // The harness version dev-1's batch.json pins. Ticket 38's new kind of action moved the toolset, so version 1 no
