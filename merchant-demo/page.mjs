@@ -1,5 +1,5 @@
 // The merchant demo, one HTML page for each incident (/runs/merchant, then /runs/merchant/second). A page takes its
-// incident from readIncident and works out nothing itself: every figure, time and label on screen is that incident's.
+// incident from readIncident and works out nothing itself but its rounding: every figure, time and label is that incident's.
 // A screen leads with its answer, in rounded figures, and folds what explains it. What would change a decision is never
 // folded: the disclosure's one line, the limits of a fix, and the part of the drop that stays unexplained.
 // The screens are all in the page and one shows at a time, so an incident asks the server for nothing more, and a
@@ -11,12 +11,13 @@ import { inr, ist } from '../e1/notices.mjs';
 import { WATCH } from '../e1/watch.mjs';
 import explorerClient from './explorer-client.json' with { type: 'json' };
 
-// How certain a finding is: the word, and no more than its claim's label supports (e1/merchant-claims.mjs). Unknown also
-// holds what nobody checked, so it does not say that checking failed.
+// How certain a finding is, in a label that needs no key and says no more than its claim's label supports
+// (e1/merchant-claims.mjs). Confirmed is about the record or report, never the cause of the drop. Unknown also holds what
+// nobody checked, so it does not say that checking failed.
 const STANDING = {
-  confirmed: ['Confirmed', 'A record or report says this. It does not prove what caused the drop.'],
-  likely: ['Likely', 'The investigation’s own explanation. No record confirms it.'],
-  unknown: ['Unknown', 'There is no evidence here that settles this.'],
+  confirmed: '<strong>Confirmed</strong> by a record or report',
+  likely: '<strong>Likely</strong>, but no record confirms it',
+  unknown: '<strong>Unknown</strong>: no evidence settles this',
 };
 
 const PAGE_CSS = `
@@ -26,11 +27,11 @@ h1{font-size:28px;line-height:1.2;margin:4px 0 8px}h1:focus{outline:none}
 .figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
 .figures dt{font-weight:600}.figures dd{margin:0}.figures b{display:block;font-size:26px}.time{white-space:nowrap}
 .split{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
-.standing{border-left:4px solid var(--ink);padding-left:12px;margin:20px 0}.likely{border-left-style:dashed}.unknown{border-left-style:dotted}
-.standing h2{font-size:18px;margin:0}
-.steps li{margin:14px 0}.steps h3{font-size:15px;margin:0}
-.of{display:block;font-size:13px;font-weight:400;color:var(--muted)}[data-screen^=check] .learned{font-size:18px}
-@media(prefers-reduced-motion:no-preference){[data-screen^=check]{animation:arrive .25s ease-out}@keyframes arrive{from{opacity:0;transform:translateY(8px)}}}
+.standing{margin-right:12px;font-size:13px;color:var(--muted)}.found{list-style:none;padding:0}.found li{margin:0 0 12px}.found [data-open]{margin:0}
+.bar{display:flex;gap:2px;height:16px;margin:16px 0 4px}.bar i{min-width:4px}.key{display:inline-block;width:12px;height:12px;margin-right:8px}
+.bar i,.key{border:1px solid var(--ink);border-radius:4px}.explained{background:var(--ink)}.untimed{background:repeating-linear-gradient(45deg,var(--ink) 0 2px,transparent 2px 6px)}.bar .unexplained,.key.unexplained{border-style:dashed}
+.parts{margin:0}.parts div{display:grid;grid-template-columns:1fr auto;gap:0 12px;padding:10px 0}.parts div+div{border-top:1px solid var(--line)}.parts dt,.parts b{font-size:18px;font-weight:600}.parts dd{margin:0}.parts dd+dd{grid-column:1/-1}
+[data-screen=answer] details{margin:0;border-top:1px solid var(--line)}[data-screen=answer] .go{margin:8px 0 20px}[data-screen=answer] details :is(ul,dl){margin:0 0 12px}.checks{list-style:none;padding-left:16px}.checks summary{font-weight:400}
 details{margin:12px 0 0}summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}details .figures b{font-size:18px}.answer{font-size:18px;font-weight:600;margin:4px 0}[data-result] h2,[data-when] p{margin-top:20px}
 button{min-height:44px;cursor:pointer}button:disabled{color:var(--muted);border-style:dashed;cursor:not-allowed}.go,[data-decide]{display:block;width:100%;margin-right:0}.go:not(:disabled){background:var(--ink);color:var(--card);font-weight:600}
 .limits{list-style:none;padding:0;margin:16px 0 0}.limits li{border-top:1px solid var(--line);margin:0;padding:10px 0}.limits b,.limits span{display:block}
@@ -131,14 +132,14 @@ const disclosure = (incident, before) => {
 
 // `detail` is markup: a time never breaks across two lines.
 const figure = (name, amount, detail) => `<div><dt>${name}</dt><dd><b>${h(amount)}</b><span class="muted">${detail}</span></dd></div>`;
-// The figure a screen leads with, to the rupee. The exact one is folded on the same screen, or stands with the findings.
+// The figure a screen leads with, to the rupee. The exact one is folded on the same screen, or on the answer's.
 const rupees = paise => inr(Math.round(paise / 100) * 100 || paise);
 const hours = ({ from, to }) => [from, to].map(at => `<span class="time">${h(ist(at))}</span>`).join(' to ');
 
 const alertScreen = a => `<section data-screen="alert">
 <h1 tabindex="-1">Your store’s revenue is down ${Math.round(a.gap_pct)}%</h1>
 <p>You run this store. It took ${h(rupees(a.gap_paise))} less than in the same 24 hours a week earlier.</p>
-<button type="button" class="go" data-go="check-1">Find out why</button>
+<button type="button" class="go" data-go="answer">Find out why</button>
 <details><summary>See the exact figures</summary>
 <dl class="figures">
 ${figure('Last 24 hours', inr(a.dip_revenue_paise), hours(a.dip_window))}
@@ -165,45 +166,51 @@ const claimName = ({ ref, text, working }, records) => {
   const moved = working.operation === 'change' && /(?:fell|rose) (?:less than )?[\d.]+%|held level/.exec(text)?.[0];
   return `${amount}${moved ? `, ${moved}` : working.periods[0].name === 'week_before' ? ' a week earlier' : ''}`;
 };
-const step = (s, { claims, records }) => `<p class="muted">Why: ${h(s.why)}</p><p class="learned">${h(s.learned)}</p>
-<p>Evidence: ${s.claims.map(id => evidence(id, claimName(claims.find(c => c.id === id), records))).join('')}</p>`;
 
-// One check at a time, in the past tense: it already happened, and nothing here is running.
-const checkScreen = (s, i, { length }, evidence) => `<section data-screen="check-${i + 1}" hidden>
-<h1 tabindex="-1"><span class="of">Replay · check ${i + 1} of ${length}</span> ${h(s.checked)}</h1>
-${step(s, evidence)}
-${i + 1 < length ? go(`check-${i + 2}`, 'Next check', true) + go('findings', 'Skip to findings') : go('findings', 'See the findings', true)}
-${go(i ? `check-${i}` : 'alert', i ? 'Previous check' : 'Back to the alert')}</section>`;
+// The parts of the drop, in the bar's order, without one that is nothing. The orders can be worth more than the drop, and a
+// stuck order may have no fix proposed, so each part says only what it covers.
+const gapParts = ({ explained_paise, untimed_paise, unexplained_paise }) => [
+  { part: 'explained', name: 'Explained', paise: explained_paise, standing: 'confirmed', covers: 'Paid during the drop, but your store missed it.' },
+  { part: 'untimed', name: 'Cannot be placed', paise: untimed_paise, standing: 'unknown', covers: 'Also paid, but nothing shows whether it was during the drop.' },
+  { part: 'unexplained', name: 'Unexplained', paise: unexplained_paise, standing: 'unknown' },
+].filter(({ paise }) => paise > 0);
+// A part's share of the drop, to a whole percent. A part is never rounded away to nothing, nor up to all of it.
+const share = (paise, whole) => paise === whole ? 'All' : `About ${Math.min(99, Math.max(1, Math.round(paise * 100 / whole)))}%`;
+const certainty = standing => `<span class="standing">${STANDING[standing]}</span>`;
 
-// The parts of the gap, all in the same size. One that is nothing is left out. The orders can be worth more than the gap,
-// and a stuck order may have no fix proposed, so each part says only what it covers. With nothing proposed, the words do
-// not hint at a missing fix.
-const gapParts = ({ explained_paise, untimed_paise, unexplained_paise }, proposal) => [
-  ['Explained', explained_paise, 'Covered by orders that customers paid for during the drop and your store has not counted.'],
-  ['Cannot be placed', untimed_paise, 'Covered by paid orders too, but the evidence does not show whether they were paid during the drop or outside it.'],
-  ['Unexplained', unexplained_paise, proposal ? 'No proposed fix accounts for this.' : 'No record proves what caused this.'],
-].filter(([, paise]) => paise > 0).map(([name, paise, detail]) => figure(name, inr(paise), detail)).join('\n');
+// What was found, folded by how certain it is, so the closed folds already say that much. The likely cause stands apart from
+// any other problem the investigation raised. A finding never appears without its own label, or without the evidence behind
+// it when there is any.
+const FOLDS = [
+  ['Confirmed findings', f => f.standing === 'confirmed'],
+  ['Likely cause', f => f.standing === 'likely' && f.claim === 'cause'],
+  ['Other likely problems', f => f.standing === 'likely' && f.claim !== 'cause'],
+  ['Still unknown', f => f.standing === 'unknown'],
+];
+const fold = (name, body) => `<details><summary>${name}</summary>\n${body}</details>`;
+const foundFold = (name, own) => own.length ? fold(name, `<ul class="found" role="list">${own.map(f => `<li>${h(f.text)}<br>${certainty(f.standing)}${f.claim ? evidence(f.claim, 'See the evidence', f.text) : ''}</li>`).join('\n')}</ul>`) : '';
 
-// A finding never appears without how certain it is, or without the evidence behind it, or that there is none.
-const group = (standing, findings) => {
-  const [name, meaning] = STANDING[standing], own = findings.filter(f => f.standing === standing);
-  return own.length ? `<div class="standing ${standing}"><h2>${name}</h2><p class="muted">${meaning}</p>
-<ul>${own.map(f => `<li>${h(f.text)}<br>${f.claim ? evidence(f.claim, 'See the evidence', f.text) : 'No evidence to open.'}</li>`).join('\n')}</ul></div>` : '';
-};
+// Each check opens on its own, in the past tense: it already happened, and nothing here is running.
+const checkFold = (s, { claims, records }) => fold(h(s.checked), `<p class="muted">Why: ${h(s.why)}</p><p>${h(s.learned)}</p>
+<p>Evidence: ${s.claims.map(id => evidence(id, claimName(claims.find(c => c.id === id), records))).join('')}</p>`);
 
-// Every check is here too, for whoever skipped them.
-const findingsScreen = ({ alert, gap, findings, steps, proposal, evidence }) => `<section data-screen="findings" hidden>
-<h1 tabindex="-1">What was found</h1>
-<p>Your store took ${h(inr(alert.gap_paise))} less than a week earlier. This is how much of that is explained.</p>
-<dl class="figures split">
-${gapParts(gap, proposal)}
+// How much of the drop is explained, as a bar that the amounts under it say again in words. A part that cannot be placed
+// might explain more, so the headline then claims only what is certain.
+const answerScreen = ({ alert: { gap_paise }, gap, findings, steps, proposal, evidence }) => {
+  const parts = gapParts(gap), of = paise => share(paise, gap_paise);
+  return `<section data-screen="answer" hidden>
+<h1 tabindex="-1">${gap.explained_paise ? of(gap.explained_paise) : 'None'} of the drop is explained${gap.untimed_paise ? ' for certain' : ''}</h1>
+<div class="bar" role="img" aria-label="${parts.map(({ name, paise }) => `${name}: ${of(paise).toLowerCase()}`).join('. ')}.">${parts.map(({ part, paise }) => `<i class="${part}" style="flex:${paise}"></i>`).join('')}</div>
+<dl class="parts">
+${parts.map(({ part, name, paise, standing, covers }) => `<div><dt><i class="key ${part}"></i>${name}</dt><dd><b>${h(rupees(paise))}</b></dd>${covers ? `<dd>${covers}</dd>` : ''}<dd>${certainty(standing)}</dd></div>`).join('\n')}
 </dl>
-${Object.keys(STANDING).map(standing => group(standing, findings)).join('\n')}
-<h2>Every check behind this</h2>
-<ol class="steps">
-${steps.map(s => `<li><h3>${h(s.checked)}</h3>${step(s, evidence)}</li>`).join('\n')}
-</ol>
-${go('decision', proposal ? 'See the proposed fix' : 'See the recommendation', true)}${go('check-1', 'Replay the checks')}${go('alert', 'Back to the alert')}</section>`;
+${go('decision', proposal ? 'See the proposed fix' : 'See the recommendation', true)}
+${FOLDS.map(([name, belongs]) => foundFold(name, findings.filter(belongs))).filter(Boolean).join('\n')}
+${fold(`See the ${steps.length === 1 ? 'one check' : `${steps.length} checks`}`, `<ul class="checks" role="list">${steps.map(s => `<li>${checkFold(s, evidence)}</li>`).join('\n')}</ul>`)}
+${fold('See the exact figures', `<p>Your store took ${h(inr(gap_paise))} less than a week earlier.</p>
+<dl class="figures split">${parts.map(({ name, paise }) => figure(name, inr(paise), '')).join('\n')}</dl>`)}
+${go('alert', 'Back to the alert')}</section>`;
+};
 
 const count = n => `${n} order${n === 1 ? '' : 's'}`;
 const ACTION = { mark_orders_paid: ({ orders }) => `mark ${count(orders.length)} as paid`, repair_connection: () => 'repair the connection to Razorpay' };
@@ -245,7 +252,7 @@ ${orderList(proposal.orders)}
 ${choices(branches)}` : `<h1 tabindex="-1">Change nothing and keep watching</h1>
 <p>The investigation found nothing to repair in your store. Check your orders and revenue over the next 48 hours.</p>
 ${limitList([[`${rupees(gap.unexplained_paise)} of the drop stays unexplained`, 'No record proves what caused it.']])}${branches.monitor ? '' : '\n<p>What happens in those 48 hours has not been prepared yet.</p>'}`}
-<div>${branches.monitor ? go('later', 'Move the clock 48 hours forward', true) : ''}${go('findings', 'Back to the findings')}</div></section>`;
+<div>${branches.monitor ? go('later', 'Move the clock 48 hours forward', true) : ''}${go('answer', 'Back to the answer')}</div></section>`;
 
 // What became of a repair that was part of the fix, as the branch found it.
 const repair = ({ actions }, { connection_repaired }) => actions.includes('repair_connection')
@@ -367,8 +374,7 @@ export const demoHtml = (incident, { next, before } = {}) => `<!doctype html>
 <body><main>
 ${disclosure(incident, before?.incident)}
 ${alertScreen(incident.alert)}
-${incident.steps.map((s, i, all) => checkScreen(s, i, all, incident.evidence)).join('\n')}
-${findingsScreen(incident)}
+${answerScreen(incident)}
 ${decisionScreen(incident)}
 ${resultScreens(incident, next, before)}
 <noscript><p>This demonstration needs JavaScript to move past the alert.</p></noscript>

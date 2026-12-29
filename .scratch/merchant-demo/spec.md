@@ -7,7 +7,7 @@ This is a hiring demo, so it must be understood quickly and must never overstate
 ## Owner's decisions
 
 1. Guided simulation: the visitor plays the merchant.
-2. The investigation is replayed progressively, with "Skip to findings".
+2. The investigation is replayed progressively, with "Skip to findings". Replaced on 2026-12-29: one answer screen, with the checks in a list (`.scratch/simpler-merchant-demo/spec.md`).
 3. Two contrasting incidents: one justified fix, one no change. The second is offered after the first.
 4. What follows a decision is prepared in the simulator beforehand and chosen by the visitor's decision.
 5. The investigation is a genuine recorded AI investigation. Making the recordings (tickets 10 and 13) and the simulator branches (tickets 11 and 14) each needs the owner's separate word. Until then every screen uses fictional examples that say so.
@@ -22,7 +22,7 @@ The recording comes early because a real investigation may not fit screens built
 ## Journey
 
 1. **Alert.** ₹68,000 in the last 24 hours against ₹1,00,000 in the same hours a week earlier: 32% down, ₹32,000 less.
-2. **Investigation.** Short steps, each naming what was checked, why, and what it showed. "Skip to findings" is always there.
+2. **Answer.** How much of the drop is explained, as one bar and its amounts. The findings and the checks are folded under it, each check naming what was checked, why, and what it showed.
 3. **Findings.** Six orders worth ₹12,000 were paid in Razorpay but are still unpaid in WooCommerce. The other ₹20,000 is unexplained. Each finding reads Confirmed, Likely or Unknown.
 4. **Evidence.** A finding opens the records behind it, and closing returns to the same place.
 5. **Decision.** The action, the orders it touches, what it is worth, what stays unexplained, and that nobody is charged again. Approve or reject. An incident with no fix has no approval button.
