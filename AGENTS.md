@@ -140,6 +140,8 @@ first entry. Name a domain idea with the glossary's word.
   gitignored `.env`. Never print, log or commit them. Failures print the
   provider's full error with only the key hidden.
 - Retries cover 429/500/503/504/529 only, bounded and inside the request deadline.
+  E1 sends (`e1/provider.mjs`) also retry a timed-out attempt: each of the three
+  attempts has its own 180 s.
 - The v0.1 investigator (B01, A01, Case lab) still runs on Gemini
   (`gemini-3.5-flash-lite`) until a feature ports it to DeepSeek. Its runner
   starts requests at least 4.5 s apart within one process, so run one batch

@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { catalogMatchesCard, check, reserveMicros, settleMicros } from './price-card.mjs';
 
@@ -57,12 +58,29 @@ export function inspectE1Response(raw, card, outputCap) {
 // (the run log) and only then settled, so a crash in between over-counts spend instead of leaving the log short.
 // An attempt with no checkable answer keeps its full reservation until a logged correction settles it.
 // Every thrown error carries `attempts`, each with its HTTP status, the provider's text (key hidden) and backoff.
+// Each attempt has its own `timeoutMs`, so a slow reply is tried again as a 503 is; `deadlineMs`, when given, bounds
+// the whole send, backoff included. A timed-out attempt records `timedOutMs`, how long it was waited for by `ms`.
 export async function sendE1({ body, card, key, budget, runId, send, persist = async () => {},
-  fetchImpl = globalThis.fetch, wait = sleep, timeoutMs = 180000, utc = () => new Date().toISOString() }) {
+  fetchImpl = globalThis.fetch, wait = sleep, timeoutMs = 180000, deadlineMs = null,
+  ms = () => performance.now(), utc = () => new Date().toISOString() }) {
   check(validKey(key), 'provider_key_unavailable');
   check(body.model === card.model, 'price_card_model_mismatch');
   const payload = JSON.stringify(body), outputCap = body.max_completion_tokens;
-  const signal = AbortSignal.timeout(timeoutMs), attempts = [];
+  // The deadline runs on the real clock, as AbortSignal's timers do; `ms` only measures.
+  const attempts = [], until = deadlineMs === null ? Infinity : performance.now() + deadlineMs;
+  const left = () => Math.max(1, Math.floor(until - performance.now()));
+  const aborted = (error, signal) => signal.aborted && ['AbortError', 'TimeoutError'].includes(error?.name);
+  // Backoff is recorded per attempt so the agent's time cap can leave it out (spec Fix F6). Retry-After counts
+  // only as whole seconds; anything else falls back to 1 s, then 2 s.
+  const backOff = async record => {
+    const after = /^\d+$/.test(record.retryAfter ?? '') ? Number(record.retryAfter) * 1000 : 1000 * 2 ** (record.attempt - 1);
+    record.backoffMs = Math.min(after, 30000);
+    const signal = until === Infinity ? undefined : AbortSignal.timeout(left());
+    try { await wait(record.backoffMs, undefined, { signal }); } catch (error) {
+      throw signal && aborted(error, signal) ? new Error('request_timeout') : error;
+    }
+    if (performance.now() >= until) throw new Error('request_timeout');
+  };
   try {
     for (let attempt = 1; ; attempt++) {
       const ledgerKey = ledgerAttempt(send, attempt);
@@ -70,10 +88,23 @@ export async function sendE1({ body, card, key, budget, runId, send, persist = a
         startedAt: utc() };
       budget.reserve(runId, ledgerKey, record.reservedMicros);
       attempts.push(record);
-      const response = await fetchImpl(`${nebius}/chat/completions`, { method: 'POST', redirect: 'error', signal,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: payload });
-      record.httpStatus = response.status;
-      const text = await readCapped(response);
+      const signal = AbortSignal.timeout(Math.min(timeoutMs, left())), began = ms();
+      let response, text;
+      try {
+        response = await fetchImpl(`${nebius}/chat/completions`, { method: 'POST', redirect: 'error', signal,
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: payload });
+        record.httpStatus = response.status;
+        text = await readCapped(response);
+      } catch (error) {
+        if (!aborted(error, signal)) throw error;
+        record.error = 'request_timeout';
+        record.timedOutMs = ms() - began;
+        // A refusal no retry helps is still one when its body stalls.
+        if (response && !response.ok && !retryable.includes(response.status)) throw new Error('provider_http_failure');
+        if (attempt === 3 || performance.now() >= until) throw new Error('request_timeout');
+        await backOff(record);
+        continue;
+      }
       if (response.ok) {
         // Checked on the decoded body, before anything from it reaches the caller or the run log.
         check(hidden(text, key) === text, 'provider_secret_echo');
@@ -98,15 +129,10 @@ export async function sendE1({ body, card, key, budget, runId, send, persist = a
       record.retryAfter = response.headers.get('retry-after');
       // The retry loop ends here: any status outside 429/500/503/504/529, or the third attempt.
       if (!retryable.includes(response.status) || attempt === 3) throw new Error('provider_http_failure');
-      // Backoff is recorded per attempt so the agent's time cap can leave it out (spec Fix F6). Retry-After counts
-      // only as whole seconds; anything else falls back to 1 s, then 2 s.
-      const after = /^\d+$/.test(record.retryAfter ?? '') ? Number(record.retryAfter) * 1000 : 1000 * 2 ** (attempt - 1);
-      record.backoffMs = Math.min(after, 30000);
-      await wait(record.backoffMs, undefined, { signal });
+      await backOff(record);
     }
   } catch (error) {
-    const timedOut = signal.aborted && ['AbortError', 'TimeoutError'].includes(error?.name);
-    throw Object.assign(timedOut ? new Error('request_timeout') : error, { attempts });
+    throw Object.assign(error, { attempts });
   }
 }
 

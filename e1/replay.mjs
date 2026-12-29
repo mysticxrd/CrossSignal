@@ -39,7 +39,8 @@ export async function replayRecording({ events, bytes }, { world, key, rebuild, 
   const changed = harnessVersion({ system }) !== header.harness_version;
   const unsupported = events.find(e => e.type === 'resume' || e.type === 'stop' ||
     (e.type === 'decision' && /^(switch|stop)_/.test(e.reason)) ||
-    (e.type === 'send_attempt' && e.http_status !== 200));
+    // An attempt whose body timed out has a 200 and an error.
+    (e.type === 'send_attempt' && (e.http_status !== 200 || e.error !== undefined)));
   if (unsupported || VOID_STATUSES.has(last.status) || ['run_timeout', 'crashed'].includes(last.status))
     return { status: 'unreproducible', detail: `${header.run_id} seq ${(unsupported ?? last).seq}: missing external timing, transport or control input` };
 
