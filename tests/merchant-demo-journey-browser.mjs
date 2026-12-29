@@ -55,11 +55,11 @@ async function journey(size, width, height, colorScheme) {
   };
   const text = () => page.locator('[data-screen]:not([hidden])').innerText();
 
-  // Every fold of the answer is reached and opened in turn, then checked with all of them open.
-  const openAll = async () => {
-    for (const name of await page.locator('[data-screen=answer] summary').allTextContents()) await press(name);
-    assert.equal(await page.locator('[data-screen=answer] details:not([open])').count(), 0, size);
-    await on('answer', 'of the drop is explained');
+  // Every fold of a screen is reached and opened in turn, then checked with all of them open.
+  const openAll = async (screen = 'answer', heading = 'of the drop is explained') => {
+    for (const name of await page.locator(`[data-screen=${screen}] summary`).allTextContents()) await press(name);
+    assert.equal(await page.locator(`[data-screen=${screen}] details:not([open])`).count(), 0, size);
+    await on(screen, heading);
   };
 
   // The whole answer, a finding's evidence, the list of orders, then approval and 48 hours.
@@ -80,9 +80,12 @@ async function journey(size, width, height, colorScheme) {
   await accessible('the orders');
   await press(APPROVE);
   await on('approve', '7 orders are now marked as paid');
+  await openAll('approve', '7 orders are now marked as paid');
   await press('Move the clock 48 hours forward');
-  await on('later', '48 hours later');
-  assert.match(await text(), /59 orders worth ₹6,46,276\.87 got stuck[\s\S]*Revenue is back/, size);
+  await on('later', 'revenue is back, but 59 more orders got stuck');
+  assert.match(await text(), /Customers paid ₹6,46,277 for them[\s\S]*connection to Razorpay is still not repaired/, size);
+  await openAll('later', 'revenue is back, but 59 more orders got stuck');
+  assert.match(await text(), /₹6,46,276\.87 for the 59 orders that got stuck/, size);
   await press(ACCOUNT);
   assert.equal(await page.getByText('The AI chose what to look up').isVisible(), true, size);
   await accessible('the account');
@@ -94,8 +97,9 @@ async function journey(size, width, height, colorScheme) {
   await press('Find out why');
   await press('See the proposed fix');
   await press(REJECT);
-  await on('reject', 'Nothing was changed');
-  assert.match(await text(), /this incident is closed/, size);
+  await on('reject', 'You rejected the fix, so nothing was changed');
+  assert.match(await text(), /This incident is closed/, size);
+  await openAll('reject', 'nothing was changed');
 
   // Every screen the page has was reached.
   const everyScreen = async () => assert.deepEqual([...new Set(seen)].sort(), (await page.locator('[data-screen]').evaluateAll(all => all.map(s => s.dataset.screen))).sort(), size);
@@ -112,8 +116,10 @@ async function journey(size, width, height, colorScheme) {
   await press('See the recommendation');
   await on('decision', 'Change nothing and keep watching');
   await press('Move the clock 48 hours forward');
-  await on('later', '48 hours later');
-  assert.match(await text(), /Nothing in your store was changed[\s\S]*Revenue is back[\s\S]*Why fewer people visited[\s\S]*What the two incidents show[\s\S]*does not prove that a revenue drop is solved/, size);
+  await on('later', 'revenue is back, and no orders got stuck');
+  assert.match(await text(), /Nothing in your store was changed[\s\S]*Built by mysticxrd/, size);
+  await openAll('later', 'revenue is back, and no orders got stuck');
+  assert.match(await text(), /Why fewer people visited[\s\S]*What the two incidents show[\s\S]*does not prove that a revenue drop is solved/, size);
   await press(ACCOUNT);
   assert.equal(await page.getByText('In both incidents, an AI chose what to look up').isVisible(), true, size);
   await accessible('the second account');

@@ -16,7 +16,7 @@ test('an explanation stays inferred with every citation found, with none found a
     assert.deepEqual(labels(evidence, 'explanation'), { cause: 'inferred', summary: 'inferred', cause_note: 'inferred', 'side_finding:1': 'inferred' });
     for (const id of ['cause', 'summary', 'cause_note', 'side_finding:1']) {
       const html = claimHtml(evidence, id);
-      assert.match(html, /<strong>Inferred<\/strong> · .*No code verified it, whatever records it cites/);
+      assert.match(html, /<strong>Inferred<\/strong>: .*No code verified it, whatever records it cites/);
       assert.doesNotMatch(html, /<strong>(Recorded|Calculated)/);
     }
   }
@@ -37,8 +37,8 @@ test('a figure is calculated only when code can work it out, and one the investi
   assert.deepEqual([fell.report, fell.within], ['payment_outcomes', ['summary', 'side_finding:1']]);
   assert.deepEqual(['typed:1', 'typed:2'].map(id => [pick(evidence, id).text, pick(evidence, id).within]), [['45%', ['summary']], ['12', ['side_finding:1']]]);
   assert.match(claimHtml(evidence, 'c1'), /<strong>Calculated<\/strong>[\s\S]*Read from the payment outcomes report/);
-  assert.match(claimHtml(evidence, 'c2'), /could not confirm[\s\S]*<strong>Unknown<\/strong> · Code could not work this figure out\. No row in the report matches/);
-  assert.match(claimHtml(evidence, 'typed:1'), /<strong>Unchecked<\/strong> · .*No code backs it/);
+  assert.match(claimHtml(evidence, 'c2'), /could not confirm[\s\S]*<strong>Unknown<\/strong>: Code could not work this figure out\. No row in the report matches/);
+  assert.match(claimHtml(evidence, 'typed:1'), /<strong>Unchecked<\/strong>: .*No code backs it/);
   // A version 3 proposal carries no claims, so every figure in it was typed, even one that matches a report's row.
   const old = merchantEvidence(investigation(t, { calls, summary: 'Captures fell to 60.' }));
   assert.deepEqual(labels(old, 'figure'), { 'typed:1': 'unchecked' });
@@ -62,14 +62,14 @@ test('citations stay context for the investigation or its side finding, and miss
   const figure = claimHtml(evidence, 'c1'), main = claimHtml(evidence, 'summary'), side = claimHtml(evidence, 'side_finding:1');
   for (const html of [figure, main]) {
     assert.match(html, /Investigation context[\s\S]*without saying which statement each one supports/);
-    assert.match(html, new RegExp(`${PAY} · Record located · cited for the whole investigation`));
+    assert.match(html, new RegExp(`${PAY}<br>Record located\\. Cited for the whole investigation`));
     assert.match(html, new RegExp(`Missing evidence: 1 of 2 citations have no record to show \\(${PAY2}\\)`));
   }
   // The records open under an explanation. Under a figure they stay a list, so none looks like its source.
   assert.match(main, new RegExp(`<h3>Payment ${PAY}</h3>`));
   assert.doesNotMatch(figure, /class="evidence-record"/);
-  assert.match(side, /order:41 · Record located · cited for side finding 1/);
-  assert.ok(!side.includes(`${PAY} · Record located`) && !side.includes('Missing evidence'));
+  assert.match(side, /order:41<br>Record located\. Cited for side finding 1/);
+  assert.ok(!side.includes(`${PAY}<br>Record located`) && !side.includes('Missing evidence'));
   assert.match(claimHtml(merchantEvidence(investigation(t, { cite: [] })), 'summary'), /Missing evidence: no record was cited/);
 });
 

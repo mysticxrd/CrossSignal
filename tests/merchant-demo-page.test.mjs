@@ -177,9 +177,9 @@ test('the card shows both parts of a fix when there are two, and what one part l
 
 // Fewer words must not be won by dropping or folding a warning, so both are checked on the same screens.
 test('the public incidents ask for little reading, and still show everything that could change the decision', () => {
-  const [first, next] = ['first', 'second'].map(which => demoHtml(recorded(which)));
-  for (const [html, name] of [first, next].flatMap(html => ['alert', 'answer', 'decision'].map(name => [html, name]))) {
-    const count = atFirst(screen(html, name)).split(' ').length;
+  const first = demoHtml(recorded('first'), { next: '/runs/merchant/second' }), next = both();
+  for (const html of [first, next]) for (const [, name] of html.matchAll(/data-screen="(\w+)"/g)) {
+    const count = atFirst(screen(html, name).replace(html === first ? /<div data-next>.*?<\/div>/s : '', '')).split(' ').length;
     assert.ok(count <= 60, `${name}: ${count} words`);
   }
   const card = atFirst(screen(first, 'decision'));
@@ -187,6 +187,11 @@ test('the public incidents ask for little reading, and still show everything tha
     'The proof is a report The payment records were not opened.']) assert.ok(card.includes(limit), limit);
   assert.ok(atFirst(screen(next, 'decision')).includes('₹1,34,598 of the drop stays unexplained'));
   for (const [html, part] of [[first, 'Unexplained ₹87,994 Unknown'], [next, 'Unexplained ₹1,34,598 Unknown']]) assert.ok(atFirst(screen(html, 'answer')).includes(part), part);
+});
+
+// Scripts are left out: `|` is an operator there.
+test('no words anywhere in the demo are joined by a dot or a bar', async () => {
+  for (const html of [await GET().text(), await GET_SECOND().text(), page(), second()]) assert.doesNotMatch(html.replace(/<script.*?<\/script>/gs, ''), /[|·•]/);
 });
 
 test('the rounded parts of a public incident’s drop add up to its rounded size', () => {
@@ -206,37 +211,39 @@ test('approving is the main button, and a choice is unavailable when nothing was
 });
 
 const result = (name, edit) => words(screen(page(edit), name));
+// The same screen before the reader opens anything.
+const end = (name, edit) => atFirst(screen(page(edit), name));
 
 test('approving shows the orders that changed and what they were worth, not that revenue recovered', () => {
-  const all = result('approve');
-  assert.match(all, /6 orders are now marked as paid .*carried out once in the simulated store\. Recovered ₹12,000 .*Marked as paid Order 1041: ₹1,500 .*Order 1046: ₹3,000 .*Whether your store’s revenue is back to normal/);
-  assert.doesNotMatch(all, /Not recovered|Not changed|connection/);
+  assert.equal(end('approve'), '6 orders are now marked as paid Your store now counts ₹12,000 that customers had already paid. '
+    + 'The connection to Razorpay is still not repaired This fix left it out. This does not mean that your store’s revenue is back See the 6 orders Move the clock 48 hours forward Review the decision Start again');
+  assert.match(result('approve'), /See the 6 orders Order 1041: ₹1,500 .*Order 1046: ₹3,000 Together, ₹12,000\./);
 });
 
-test('a fix that was only partly applied says so and counts only the orders that changed', () => {
-  const some = result('approve', raw => { raw.branches.approve.applied = [1041, 1042]; });
-  assert.match(some, /Only 2 of 6 orders were marked as paid .*Recovered ₹4,000 .*Not recovered ₹8,000 4 orders did not change and are still unpaid .*Not changed Order 1043: .*Order 1046: .*Marked as paid Order 1041: ₹1,500 Order 1042: ₹2,500 What/);
-  const none = result('approve', raw => { raw.branches.approve.applied = []; });
-  assert.match(none, /did not change any order .*Recovered ₹0 .*Not recovered ₹12,000 6 orders/);
-  assert.doesNotMatch(none, /Marked as paid Order|now counts/);
+test('a fix that was only partly applied says so before anything is opened, and counts only the orders that changed', () => {
+  const applied = (...ids) => raw => { raw.branches.approve.applied = ids; };
+  assert.match(end('approve', applied(1041, 1042)), /^Only 2 of 6 orders were marked as paid Your store now counts ₹4,000 .*4 orders worth ₹8,000 are still marked as unpaid in your store Customers have already paid for them\./);
+  assert.match(result('approve', applied(1041, 1042)), /See the 2 orders marked as paid Order 1041: ₹1,500 Order 1042: ₹2,500 Together, ₹4,000\. See the 4 orders still marked as unpaid Order 1043: .*Order 1046: ₹3,000 Together, ₹8,000\./);
+  assert.match(end('approve', applied(1042, 1043, 1044, 1045, 1046)), /1 order worth ₹1,500 is still marked as unpaid in your store Customers have already paid for it\./);
+  assert.match(end('approve', applied()), /^The fix did not change any order 6 orders worth ₹12,000 are still marked as unpaid/);
+  assert.doesNotMatch(result('approve', applied()), /now counts|revenue is back/);
 });
 
-test('the connection is said to be repaired only when the branch says so, and an approved repair that failed is not a whole fix', () => {
-  const fix = (repaired, applied) => raw => { raw.proposal.actions = ['repair_connection', 'mark_orders_paid']; Object.assign(raw.branches.approve, { connection_repaired: repaired, ...applied && { applied } }); };
-  for (const [repaired, said, answer] of [[true, /messages use was repaired\./, /applied\? Yes\. All 6/], [false, /messages use was not repaired\./, /applied\? Only in part\. All 6/]]) {
-    for (const name of ['approve', 'later']) assert.match(result(name, fix(repaired)), said);
-    assert.match(result('later', fix(repaired)), answer);
+test('the connection is said to be repaired only when the branch says so, and a repair that failed is not folded', () => {
+  const fix = connection_repaired => raw => { raw.proposal.actions = ['repair_connection', 'mark_orders_paid']; Object.assign(raw.branches.approve, { connection_repaired }); };
+  for (const name of ['approve', 'later']) {
+    assert.match(result(name, fix(true)), /The connection to Razorpay was repaired\./, name);
+    assert.doesNotMatch(result(name, fix(true)), /not repaired/, name);
+    assert.match(end(name, fix(false)), /The connection to Razorpay was not repaired That part of the fix failed\./, name);
+    // The fix that leaves the connection out worked as approved, and the page still says what it left.
+    assert.match(end(name), /The connection to Razorpay is still not repaired This fix left it out\./, name);
   }
-  assert.match(result('later', fix(true, [])), /applied\? Only in part\. No order was/);
-  assert.match(result('later', fix(false, [])), /applied\? No\. No order was/);
-  // The fix that leaves the connection out worked as approved, and the follow-up still says what it left.
-  assert.match(result('later'), /Yes\. All 6 .*was not part of this fix\. It is still not repaired\./);
 });
 
 test('rejecting shows no change, no recovered money and a closed incident', () => {
-  const text = result('reject');
-  assert.match(text, /Nothing was changed .*this incident is closed\. Recovered ₹0 .*Not recovered ₹12,000 6 orders are still unpaid/);
-  assert.doesNotMatch(text, /Order \d|approved/);
+  assert.equal(end('reject'), 'You rejected the fix, so nothing was changed This incident is closed. 6 orders worth ₹12,000 are still marked as unpaid in your store '
+    + 'Customers have already paid for them. See the 6 orders Review the decision Start again');
+  assert.doesNotMatch(result('reject'), /now counts|marked as paid|approved/);
 });
 
 test('only a decision with a prepared branch has a result screen, and each leads back or starts again', () => {
@@ -250,23 +257,30 @@ test('only a decision with a prepared branch has a result screen, and each leads
   assert.deepEqual(['approve', 'later', 'reject'].map(name => goes(screen(page(), name))), [['later', 'decision', 'alert'], ['approve', 'alert'], ['decision', 'alert']]);
 });
 
-test('48 hours later, the fix and the revenue are two answers, and either can change without the other', () => {
-  const later = edit => result('later', edit), earn = paise => raw => { raw.branches.approve.windows.forEach(w => { w.revenue_paise = paise; }); };
-  assert.match(later(), /reads 2026-12-06 14:00 IST.*Was the fix applied\? Yes\. All 6 orders were marked as paid\. .*revenue recover\? It cannot be told yet\. .*Neither is true here/);
-  assert.match(later(), /First day ₹94,000 6% below the usual ₹1,00,000, which is the average of 3 earlier weeks\. 2026-12-04 14:00 IST to 2026-12-05 14:00 IST \. Second day ₹82,000 18% below the usual/);
-  assert.match(later(), /first day includes ₹12,000 from the corrected orders\. That money is not new sales/);
-  assert.match(later(earn(9800000)), /Yes\. All 6 .*Yes\. Revenue is back .*does not show that the fix was the reason/);
-  assert.match(later(earn(7000000)), /Yes\. All 6 .*No\. Revenue is still down\. The second day was at least 25% below usual/);
-  assert.match(later(raw => { earn(9800000)(raw); raw.branches.approve.applied = []; }), /No\. No order was marked as paid\. .*Yes\. Revenue is back/);
+// What the follow-up found: what each day earned, how many more orders got stuck, and any other change to the branch.
+const later = (paise, stuck, edit = () => {}) => raw => { const { approve } = raw.branches; approve.newly_stuck = { orders: stuck, paise: stuck * 200000 };
+  approve.windows.forEach(w => { w.revenue_paise = paise; }); edit(approve); };
+
+test('48 hours later, one headline says whether revenue is back and whether more orders got stuck, for every verdict', () => {
+  const sale = b => { b.windows[0].sale_week = true; }, few = b => { b.windows[1].weeks.length = 1; };
+  for (const [edit, revenue, some, none] of [[later(9800000, 4), 'revenue is back', 'but', 'and'], [later(7000000, 4), 'revenue is still down', 'and', 'but'],
+    ...[later(8200000, 4), later(9800000, 4, sale), later(9800000, 4, few)].map(edit => [edit, 'it is unclear if revenue is back', 'and', 'but'])]) {
+    const says = (stuck, joined) => assert.ok(end('later', raw => { edit(raw); raw.branches.approve.newly_stuck = { orders: stuck, paise: stuck * 200000 }; })
+      .startsWith(`After 48 hours, ${revenue}, ${joined} ${stuck || 'no'} more order${stuck === 1 ? '' : 's'} got stuck `), `${revenue}, ${stuck}`);
+    says(4, some); says(1, some); says(0, none);
+  }
+  assert.match(end('later', later(9800000, 4)), /got stuck Customers paid ₹8,000 for them, which your store does not count\. .*Nothing shows that the fix is why revenue is back/);
+  assert.doesNotMatch(end('later', later(7000000, 0)), /Customers paid|is why/);
 });
 
-test('orders that got stuck after the fix are counted beside the revenue, whatever the revenue did', () => {
-  const later = (newly_stuck, paise) => result('later', raw => { Object.assign(raw.branches.approve, { newly_stuck }); raw.branches.approve.windows.forEach(w => { w.revenue_paise = paise; }); });
-  assert.match(later({ orders: 4, paise: 800000 }, 9800000), /more orders get stuck\? Yes\. 4 orders worth ₹8,000 got stuck in these 48 hours\. .*not in the revenue below\. .*Yes\. Revenue is back/);
-  assert.match(later({ orders: 1, paise: 200000 }, 7000000), /Yes\. 1 order worth ₹2,000 got stuck/);
-  const none = later({ orders: 0, paise: 0 }, 9800000);
-  assert.match(none, /more orders get stuck\? No\. No paid order was left pending/);
-  assert.doesNotMatch(none, /revenue below/);
+test('the reason for the verdict, each day and the exact figures are one tap from the headline', () => {
+  const why = (...of) => folds(screen(page(later(...of)), 'later')).find(f => f[0] === 'See how this was worked out')[1];
+  assert.match(words(folds(screen(page(), 'later')).at(-1)[1]), /Neither is true here\. First day ₹94,000 6% below the usual ₹1,00,000, which is the average of 3 earlier weeks\. 2026-12-04 14:00 IST to 2026-12-05 14:00 IST \. Second day ₹82,000 18% below the usual .*first day includes ₹12,000 from the 6 orders marked as paid\. Customers had paid that before the fix\. Not in either day: ₹8,000 for the 4 orders that got stuck\./);
+  for (const [of, said] of [[[9800000, 0], /back when neither day is more than 10% below usual\. .*No paid order was left pending/], [[7000000, 0], /still down when the second day is at least 25% below usual\./],
+    [[9800000, 0, b => { b.windows[0].sale_week = true; }], /A sale was running/], [[9800000, 0, b => { b.windows[1].weeks.length = 1; }], /fewer than 2 ordinary earlier weeks/],
+    [[8200000, 0, b => { b.windows[1].weeks = []; }], /Second day ₹82,000 There is no ordinary earlier week to compare with/], [[10500000, 0], /5% above the usual/]]) assert.match(words(why(...of)), said);
+  // What went wrong is never only in there.
+  assert.doesNotMatch(words(why(9800000, 4)), /unpaid|not repaired|did not/);
 });
 
 test('the account of what is AI, code and simulation says only what the incident’s source supports', () => {
@@ -292,7 +306,7 @@ test('the second incident is offered only once the first is finished, and withou
   const html = await GET().text(), offers = name => screen(html, name).match(/<div data-next>.*?<\/div>/s)?.[0];
   assert.equal(html.match(/data-next>/g).length, 2);
   for (const name of ['later', 'reject']) {
-    assert.match(offers(name), /<a href="\/runs\/merchant\/second">See the second incident<\/a>/, name);
+    assert.match(offers(name), /<a class="go" href="\/runs\/merchant\/second">See the second incident<\/a>/, name);
     assert.doesNotMatch(offers(name), /traffic|visit|no[- ]change|nothing/i);
     // The first store can be left with a broken connection, so the second incident is not that store's.
     assert.match(offers(name), /at a different store/);
@@ -306,18 +320,18 @@ test('the second incident is offered only once the first is finished, and withou
 
 const recorded = which => readIncident(JSON.parse(readFileSync(INCIDENTS[which].file, 'utf8')));
 const both = (edit = () => {}) => { const incident = structuredClone(recorded('first')); edit(incident); return demoHtml(recorded('second'), { before: { incident, href: '/runs/merchant' } }); };
-const CLOSING = /<div data-next>.*?<\/div>/s;
 
-test('the last incident closes with what the two show, true whatever the visitor chose', async () => {
-  const html = await GET_SECOND().text(), closing = html.match(CLOSING)[0];
-  assert.equal(html.match(/data-next>/g).length, 1);
-  assert.ok(screen(html, 'later').includes(closing), 'only once the last incident is finished');
-  assert.match(words(closing), /What the two incidents show .*at a different store, .*7 orders worth ₹27,247\.47, .*would still leave ₹87,993\.81 of the drop unexplained\. .*nothing to repair.*does not prove that a revenue drop is solved/);
-  assert.match(closing, /<a href="\/runs\/merchant">Go to the first incident<\/a>/);
+test('the last incident closes with what the two show, true whatever the visitor chose, and says who built the demo', async () => {
+  const html = await GET_SECOND().text(), closing = html => folds(screen(html, 'later')).find(f => f[0] === 'What the two incidents show')[1];
+  assert.match(words(closing(html)), /at a different store, .*7 orders worth ₹27,247\.47, .*would still leave ₹87,993\.81 of the drop unexplained\. .*nothing to repair.*does not prove that a revenue drop is solved/);
   // This page cannot know what was chosen in the first incident, or whether it was opened. Nor did either problem end.
-  assert.doesNotMatch(words(closing), /\byou\b|approv|reject|recover|is back|\bended\b|was fixed/i);
+  assert.doesNotMatch(words(closing(html)), /\byou\b|approv|reject|recover|is back|\bended\b|was fixed/i);
   // The figures are the first incident's own.
-  assert.match(words(both(i => { i.proposal.orders.length = 1; i.proposal.recoverable_paise = 100000; i.gap.unexplained_paise = 200000; }).match(CLOSING)[0]), /1 order worth ₹1,000, .*leave ₹2,000 of/);
+  assert.match(words(closing(both(i => { i.proposal.orders.length = 1; i.proposal.recoverable_paise = 100000; i.gap.unexplained_paise = 200000; }))), /1 order worth ₹1,000, .*leave ₹2,000 of/);
+  // The last thing on the last screen, and nowhere before it.
+  assert.match(screen(html, 'later'), /<div data-next><a href="\/runs\/merchant">Go to the first incident<\/a>\s*<p>Built by mysticxrd\. <a href="https:\/\/github\.com\/mysticxrd\/CrossSignal">See the code<\/a><\/p><\/div><\/section>$/);
+  assert.equal(html.match(/data-next>/g).length, 1);
+  for (const other of [await GET().text(), page(), second()]) assert.doesNotMatch(other, /Built by/);
 });
 
 test('the last account covers both incidents, and is refused when they were not made alike', async () => {
@@ -358,7 +372,8 @@ test('the recorded second incident ends 48 hours after its recommendation, and n
   const html = await GET_SECOND().text();
   assert.deepEqual([...html.matchAll(/data-screen="([^"]+)"/g)].map(m => m[1]), ['alert', 'answer', 'decision', 'later']);
   assert.match(words(screen(html, 'decision')), /Change nothing and keep watching .*₹1,34,598 of the drop stays unexplained .*Move the clock 48 hours forward/);
-  assert.match(words(screen(html, 'later')), /reads 2026-11-21 00:00 IST \. Nothing in your store was changed\. Did any orders get stuck\? No\. .*Yes\. Revenue is back .*Neither day was more than 10% below usual\. This does not show that the cause of the drop has gone\. .*First day ₹3,02,046\.87 33\.53% above .*Second day ₹4,57,174\.85 12\.1% above .*still unknown .*Why fewer people visited .*coupon codes were meant to work/);
+  assert.match(atFirst(screen(html, 'later')), /^After 48 hours, revenue is back, and no orders got stuck Nothing shows that the cause of the drop has gone Nothing in your store was changed\. See how/);
+  assert.match(words(screen(html, 'later')), /First day ₹3,02,046\.87 33\.53% above .*Second day ₹4,57,174\.85 12\.1% above .*2026-11-21 00:00 IST .*Still unknown .*Why fewer people visited .*coupon codes were meant to work/);
   const learned = checks(html, 5).map(f => words(f[1]));
   assert.match(learned[2], /Evidence: 39 delivered messages/);
   assert.match(learned[3], /Evidence: Change of 12 November/);
@@ -371,26 +386,19 @@ test('the recorded second incident ends 48 hours after its recommendation, and n
 });
 
 test('48 hours after changing nothing, revenue is back and why visits fell is still unknown', () => {
-  const later = words(screen(second(), 'later'));
-  assert.match(later, /reads 2026-12-12 00:00 IST \. Nothing in your store was changed\. Did any orders get stuck\? No\. .*Yes\. Revenue is back .*First day ₹4,18,500 7% below the usual ₹4,50,000.*Second day ₹4,41,000 2% below/);
-  assert.match(later, /What is still unknown .*They do not answer: Why fewer people visited your store on 9 December\./);
+  const monitor = (edit = () => {}) => screen(second(edit), 'later'), earn = paise => raw => { raw.branches.monitor.windows.forEach(w => { w.revenue_paise = paise; }); };
+  assert.match(words(monitor()), /^ ?After 48 hours, revenue is back, and no orders got stuck .*First day ₹4,18,500 7% below the usual ₹4,50,000.*Second day ₹4,41,000 2% below .*Still unknown .*They do not answer: Why fewer people visited your store on 9 December\./);
   // Whatever the revenue did, and only what the findings left unknown.
-  assert.match(words(screen(second(raw => { raw.branches.monitor.windows.forEach(w => { w.revenue_paise = 30000000; }); }), 'later')), /No\. Revenue is still down\. The second day was at least 25% below usual\. First day .*What is still unknown/);
-  assert.doesNotMatch(words(screen(second(raw => { raw.findings.pop(); }), 'later')), /still unknown/);
+  assert.match(atFirst(monitor(earn(30000000))), /^After 48 hours, revenue is still down, but no orders got stuck Nothing in your store was changed See how this was worked out Still unknown/);
+  assert.match(atFirst(monitor(raw => { raw.branches.monitor.newly_stuck = { orders: 2, paise: 100000 }; })), /is back, but 2 orders got stuck Customers paid ₹1,000 for them/);
+  assert.doesNotMatch(words(monitor(raw => { raw.findings.pop(); })), /still unknown/i);
 });
 
-test('a partly applied fix names the orders left out 48 hours later, and counts only the others', () => {
-  const some = result('later', raw => { raw.branches.approve.applied = [1041, 1042, 1043, 1044]; });
-  assert.match(some, /Only in part\. 4 of 6 orders were marked as paid\. Still unpaid in your store: Order 1045: ₹1,000 Order 1046: ₹3,000 .*Did .*includes ₹8,000 from/);
-  assert.doesNotMatch(some, /Order 104[1-4]/);
-});
-
-test('every way of not knowing says why in plain words', () => {
-  const why = edit => result('later', raw => edit(raw.branches.approve.windows)).match(/recover\? (.*?) First day/)[1];
-  assert.match(why(w => { w[0].sale_week = true; }), /It cannot be told\. A sale was running/);
-  assert.match(why(w => { w[1].weeks.length = 1; }), /It cannot be told\. There are fewer than 2 ordinary earlier weeks/);
-  assert.match(result('later', raw => { raw.branches.approve.windows[1].weeks = []; }), /Second day ₹82,000 .*There is no ordinary earlier week to compare with/);
-  assert.match(result('later', raw => { raw.branches.approve.windows[0].revenue_paise = 10500000; }), /5% above the usual/);
+test('a partly applied fix still says 48 hours later which orders it left out, and counts only the others', () => {
+  const some = raw => { raw.branches.approve.applied = [1041, 1042, 1043, 1044]; };
+  assert.match(end('later', some), /2 orders worth ₹4,000 are still marked as unpaid in your store The fix did not change them\. .*See the 2 orders still marked as unpaid/);
+  assert.match(result('later', some), /Order 1045: ₹1,000 Order 1046: ₹3,000 Together, ₹4,000\. .*includes ₹8,000 from the 4 orders marked as paid/);
+  assert.doesNotMatch(result('later', some), /Order 104[1-4]/);
 });
 
 // The deployed Worker has no disk, so a file read as a module loads would break the page there and nowhere else.
