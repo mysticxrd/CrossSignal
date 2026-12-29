@@ -1,7 +1,8 @@
 // The merchant demo, one HTML page for each incident (/runs/merchant, then /runs/merchant/second). A page takes its
 // incident from readIncident and works out nothing itself but its rounding: every figure, time and label is that incident's.
 // A screen leads with its answer, in rounded figures, and folds what explains it. What would change a decision is never
-// folded: the disclosure's one line, the limits of a fix, and the part of the drop that stays unexplained.
+// folded: the disclosure's one line, the limits of a fix, and the part of the drop that stays unexplained. An ending folds
+// what went as it should and never what did not.
 // The screens are all in the page and one shows at a time, so an incident asks the server for nothing more, and a
 // refresh starts it again at the alert. With a page to itself, one incident's disclosure and evidence can never stand
 // over the other's.
@@ -32,11 +33,11 @@ h1{font-size:28px;line-height:1.2;margin:4px 0 8px}h1:focus{outline:none}
 .bar i,.key{border:1px solid var(--ink);border-radius:4px}.explained{background:var(--ink)}.untimed{background:repeating-linear-gradient(45deg,var(--ink) 0 2px,transparent 2px 6px)}.bar .unexplained,.key.unexplained{border-style:dashed}
 .parts{margin:0}.parts div{display:grid;grid-template-columns:1fr auto;gap:0 12px;padding:10px 0}.parts div+div{border-top:1px solid var(--line)}.parts dt,.parts b{font-size:18px;font-weight:600}.parts dd{margin:0}.parts dd+dd{grid-column:1/-1}
 [data-screen=answer] details{margin:0;border-top:1px solid var(--line)}[data-screen=answer] .go{margin:8px 0 20px}[data-screen=answer] details :is(ul,dl){margin:0 0 12px}.checks{list-style:none;padding-left:16px}.checks summary{font-weight:400}
-details{margin:12px 0 0}summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}details .figures b{font-size:18px}.answer{font-size:18px;font-weight:600;margin:4px 0}[data-result] h2,[data-when] p{margin-top:20px}
+details{margin:12px 0 0}summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}details .figures b{font-size:18px}[data-when] p{margin-top:20px}
 button{min-height:44px;cursor:pointer}button:disabled{color:var(--muted);border-style:dashed;cursor:not-allowed}.go,[data-decide]{display:block;width:100%;margin-right:0}.go:not(:disabled){background:var(--ink);color:var(--card);font-weight:600}
 .limits{list-style:none;padding:0;margin:16px 0 0}.limits li{border-top:1px solid var(--line);margin:0;padding:10px 0}.limits b,.limits span{display:block}
 [data-open],[data-go]:not(.go){margin:0 16px 0 0;padding:0;border:0;background:none;text-align:left;text-decoration:underline}
-[data-next] h2{margin-top:24px}[data-next] a{display:inline-flex;align-items:center;min-height:44px;color:inherit}
+[data-next]{margin-top:24px}[data-next] a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:6px;color:inherit}[data-next] .go{color:var(--card);text-decoration:none}
 :focus-visible{outline:3px solid #bd5d12;outline-offset:2px}
 `;
 
@@ -227,7 +228,11 @@ const limits = ({ matched_by, leaves_connection, recoverable_paise }, { explaine
   matched_by === 'report' && ['The proof is a report', 'The payment records were not opened.'],
 ];
 
-const orderList = orders => `<ul>${orders.map(o => `<li>Order ${o.id}: ${h(inr(o.paise))}</li>`).join('\n')}</ul>`;
+const worth = orders => orders.reduce((sum, o) => sum + o.paise, 0);
+const them = orders => orders.length === 1 ? 'it' : 'them';
+// The orders one by one with their exact worth. `state` tells them from other orders on the same screen.
+const orderFold = (orders, state = '', more = '') => orders.length ? fold(`See the ${count(orders.length)}${state}`, `<ul>${orders.map(o => `<li>Order ${o.id}: ${h(inr(o.paise))}</li>`).join('\n')}</ul>
+<p>Together, ${h(inr(worth(orders)))}.${more}</p>`) : '';
 const restart = '<button type="button" data-go="alert" data-restart>Start again</button>';
 
 // A choice can be made only when what follows it was prepared. Once made, the card says which it was instead.
@@ -244,123 +249,98 @@ ${go(name, 'See what happened', true)}${restart}</div>`).join('\n')}`;
 // With no change recommended, the visitor has nothing to decide: the one way on is to watch what happens.
 const decisionScreen = ({ proposal, gap, branches }) => `<section data-screen="decision" hidden>
 ${proposal ? `<h1 tabindex="-1">${asked(proposal)}?</h1>
-<p>Customers have already paid ${h(rupees(proposal.recoverable_paise))} for ${proposal.orders.length === 1 ? 'it' : 'them'}. Nobody is charged again.</p>
+<p>Customers have already paid ${h(rupees(proposal.recoverable_paise))} for ${them(proposal.orders)}. Nobody is charged again.</p>
 ${limitList(limits(proposal, gap), 'Before you decide')}
-<details><summary>See the ${count(proposal.orders.length)}</summary>
-${orderList(proposal.orders)}
-<p>Together, ${h(inr(proposal.recoverable_paise))}.${proposal.matched_by === 'report' ? ' The report’s count and total match these orders exactly. The investigation did not see what each payment was worth.' : ''}</p></details>
+${orderFold(proposal.orders, '', proposal.matched_by === 'report' ? ' The report’s count and total match these orders exactly. The investigation did not see what each payment was worth.' : '')}
 ${choices(branches)}` : `<h1 tabindex="-1">Change nothing and keep watching</h1>
-<p>The investigation found nothing to repair in your store. Check your orders and revenue over the next 48 hours.</p>
-${limitList([[`${rupees(gap.unexplained_paise)} of the drop stays unexplained`, 'No record proves what caused it.']])}${branches.monitor ? '' : '\n<p>What happens in those 48 hours has not been prepared yet.</p>'}`}
+<p>The investigation found nothing to repair in your store.</p>
+${limitList([[`${rupees(gap.unexplained_paise)} of the drop stays unexplained`, 'No record proves what caused it.']])}${branches.monitor ? '' : '\n<p>What happens next has not been prepared yet.</p>'}`}
 <div>${branches.monitor ? go('later', 'Move the clock 48 hours forward', true) : ''}${go('answer', 'Back to the answer')}</div></section>`;
 
-// What became of a repair that was part of the fix, as the branch found it.
-const repair = ({ actions }, { connection_repaired }) => actions.includes('repair_connection')
-  ? `<p>The connection that Razorpay’s messages use was ${connection_repaired ? '' : 'not '}repaired.</p>` : '';
+// What a fix left undone. Whatever failed is said at once, and what worked is only in the headline or a fold.
+const stillUnpaid = (orders, detail) => orders.length > 0 && [`${count(orders.length)} worth ${rupees(worth(orders))} ${orders.length === 1 ? 'is' : 'are'} still marked as unpaid in your store`, detail];
+const unrepaired = ({ actions, leaves_connection }, { connection_repaired }) => leaves_connection ? ['The connection to Razorpay is still not repaired', 'This fix left it out.']
+  : actions.includes('repair_connection') && !connection_repaired && ['The connection to Razorpay was not repaired', 'That part of the fix failed.'];
+const REPAIRED = 'The connection to Razorpay was repaired.';
+const split = ({ orders }, { applied }) => [true, false].map(changed => orders.filter(o => applied.includes(o.id) === changed));
 
-// What the fix changed, order by order, from the orders the branch says really changed. It never says the revenue came back:
-// that is the follow-up's question (laterScreen).
+// What the fix changed, from the orders the branch says really changed. It never says the revenue came back: that is the
+// follow-up's question (laterScreen).
 const approvedScreen = (proposal, branch) => {
-  const { orders } = proposal, { applied, changed, recovered_paise } = branch;
-  const paid = orders.filter(o => applied.includes(o.id)), unpaid = orders.filter(o => !applied.includes(o.id));
-  const total = orders.reduce((sum, o) => sum + o.paise, 0);
-  return `<h1 tabindex="-1">${{ all: `${count(paid.length)} ${paid.length === 1 ? 'is' : 'are'} now marked as paid`, some: `Only ${paid.length} of ${count(orders.length)} ${paid.length === 1 ? 'was' : 'were'} marked as paid`, none: 'The fix did not change any order' }[changed]}</h1>
-<p>You approved the fix, and it was carried out once in the simulated store.</p>
-<dl class="figures split">
-${figure('Recovered', inr(recovered_paise), paid.length ? 'Customers had already paid this. Your store now counts it.' : 'No order was marked as paid.')}
-${unpaid.length ? figure('Not recovered', inr(total - recovered_paise), `${count(unpaid.length)} did not change and ${unpaid.length === 1 ? 'is' : 'are'} still unpaid in your store.`) : ''}
-</dl>
-${repair(proposal, branch)}
-${unpaid.length ? `<h2>Not changed</h2>\n${orderList(unpaid)}` : ''}
-${paid.length ? `<h2>Marked as paid</h2>\n${orderList(paid)}` : ''}
-<h2>What this does not tell you</h2>
-<ul><li>Whether your store’s revenue is back to normal. Correcting these orders is a separate matter.</li></ul>`;
+  const { orders } = proposal, [paid, unpaid] = split(proposal, branch);
+  return `<h1 tabindex="-1">${{ all: `${count(paid.length)} ${paid.length === 1 ? 'is' : 'are'} now marked as paid`, some: `Only ${paid.length} of ${count(orders.length)} ${paid.length === 1 ? 'was' : 'were'} marked as paid`, none: 'The fix did not change any order' }[branch.changed]}</h1>
+${paid.length ? `<p>Your store now counts ${h(rupees(worth(paid)))} that customers had already paid.</p>` : ''}
+${branch.connection_repaired ? `<p>${REPAIRED}</p>` : ''}
+${limitList([stillUnpaid(unpaid, `Customers have already paid for ${them(unpaid)}.`), unrepaired(proposal, branch), paid.length > 0 && ['This does not mean that your store’s revenue is back']])}
+${orderFold(paid, unpaid.length ? ' marked as paid' : '')}
+${orderFold(unpaid, paid.length ? ' still marked as unpaid' : '')}`;
 };
-const rejectedScreen = ({ orders, recoverable_paise }) => `<h1 tabindex="-1">Nothing was changed</h1>
-<p>You rejected the fix, so this incident is closed.</p>
-<dl class="figures split">
-${figure('Recovered', inr(0), 'No order was marked as paid.')}
-${figure('Not recovered', inr(recoverable_paise), `${count(orders.length)} ${orders.length === 1 ? 'is' : 'are'} still unpaid in your store, though the customers have paid.`)}
-</dl>`;
+const rejectedScreen = ({ orders }) => `<h1 tabindex="-1">You rejected the fix, so nothing was changed</h1>
+<p>This incident is closed.</p>
+${limitList([stillUnpaid(orders, `Customers have already paid for ${them(orders)}.`)])}
+${orderFold(orders)}`;
 
-// The follow-up asks three questions and answers each on its own: what the fix changed, whether more orders got stuck, and
-// whether revenue recovered. With no fix there is no first question, and what was unknown is still said to be: the watch
-// reads only orders and revenue. Revenue can be back while orders keep getting stuck, so neither answer hides the other. The
-// last answer is the watch's verdict (e1/watch.mjs), put in words with the reason for it.
-const APPLIED = {
-  all: (paid, orders) => `${orders === 1 ? 'The order was' : `All ${orders} orders were`} marked as paid.`,
-  some: (paid, orders) => `${paid} of ${orders} orders ${paid === 1 ? 'was' : 'were'} marked as paid.`,
-  none: () => 'No order was marked as paid.',
-};
-// The fix is every part of it: the orders, and the repair when one was approved.
-const fixed = ({ actions }, { changed, connection_repaired }) => {
-  const parts = [changed, ...actions.includes('repair_connection') ? [connection_repaired ? 'all' : 'none'] : []];
-  return parts.every(p => p === 'all') ? 'Yes.' : parts.every(p => p === 'none') ? 'No.' : 'Only in part.';
-};
+// 48 hours later, one headline answers both questions: whether revenue recovered, which is the watch's verdict
+// (e1/watch.mjs) in words, and whether orders got stuck. Revenue can be back while orders keep getting stuck, so neither
+// answer hides the other. They are joined by "but" when only one is good news, and the comma keeps a doubt about revenue off
+// the orders. The rule behind the verdict, each day and the exact figures are folded.
+const UNCLEAR = 'it is unclear if revenue is back';
 const RECOVERED = {
-  resolved: ['Yes. Revenue is back to about its usual level.', `Neither day was more than ${WATCH.resolved_below_pct}% below usual.`],
-  reopened: ['No. Revenue is still down.', `The second day was at least ${WATCH.reopened_below_pct}% below usual.`],
-  between_thresholds: ['It cannot be told yet.', `To count as recovered, neither day may be more than ${WATCH.resolved_below_pct}% below usual. To count as still down, the second day must be at least ${WATCH.reopened_below_pct}% below. Neither is true here.`],
-  sale_week: ['It cannot be told.', 'A sale was running, so these days cannot be compared with ordinary ones. A sale can hide a problem that is still there.'],
-  no_clean_baseline: ['It cannot be told.', `There are fewer than ${WATCH.min_weeks} ordinary earlier weeks to compare with, so nobody can say what is usual.`],
+  resolved: ['revenue is back', `Revenue counts as back when neither day is more than ${WATCH.resolved_below_pct}% below usual.`],
+  reopened: ['revenue is still down', `Revenue counts as still down when the second day is at least ${WATCH.reopened_below_pct}% below usual.`],
+  between_thresholds: [UNCLEAR, `Revenue counts as back when neither day is more than ${WATCH.resolved_below_pct}% below usual, and as still down when the second day is at least ${WATCH.reopened_below_pct}% below. Neither is true here.`],
+  sale_week: [UNCLEAR, 'A sale was running, so these days cannot be compared with ordinary ones. A sale can hide a problem that is still there.'],
+  no_clean_baseline: [UNCLEAR, `There are fewer than ${WATCH.min_weeks} ordinary earlier weeks to compare with, so nobody can say what is usual.`],
 };
 const beside = ({ usual_paise, below_pct, weeks }) => usual_paise === null ? 'There is no ordinary earlier week to compare with.'
   : `${below_pct ? `${Math.abs(below_pct)}% ${below_pct > 0 ? 'below' : 'above'}` : below_pct === 0 ? 'The same as' : 'Against'} the usual ${h(inr(usual_paise))}, which is ${weeks.length === 1 ? 'one earlier week' : `the average of ${weeks.length} earlier weeks`}.`;
-const newStuck = ({ orders, paise }) => orders ? `Yes. ${count(orders)} worth ${h(inr(paise))} got stuck in these 48 hours.` : 'No. No paid order was left pending in these 48 hours.';
-const fixAnswer = (proposal, branch) => {
-  const { orders, leaves_connection } = proposal, { applied, changed } = branch, unpaid = orders.filter(o => !applied.includes(o.id));
-  return `<h2>Was the fix applied?</h2>
-<p class="answer">${fixed(proposal, branch)} ${APPLIED[changed](applied.length, orders.length)}</p>
-${unpaid.length && applied.length ? `<p>Still unpaid in your store:</p>\n${orderList(unpaid)}` : ''}
-${leaves_connection ? '<p>The connection that Razorpay’s messages use was not part of this fix. It is still not repaired.</p>' : repair(proposal, branch)}`;
-};
-const stillUnknown = findings => findings.length ? `<h2>What is still unknown</h2>
-<p>These 48 hours covered only orders and revenue. They do not answer:</p>
-<ul>${findings.map(f => `<li>${h(f.text)}</li>`).join('\n')}</ul>` : '';
 const laterScreen = ({ proposal, findings }, branch) => {
-  const { recovered_paise, newly_stuck, windows, revenue } = branch, [answer, why] = RECOVERED[revenue.reason ?? revenue.fixed];
-  return `<h1 tabindex="-1">48 hours later</h1>
-<p>The simulated clock now reads <span class="time">${h(ist(windows.at(-1).to))}</span>.${proposal ? '' : ' Nothing in your store was changed.'}</p>
-${proposal ? fixAnswer(proposal, branch) : ''}
-<h2>Did ${proposal ? 'more' : 'any'} orders get stuck?</h2>
-<p class="answer">${newStuck(newly_stuck)}</p>
-${newly_stuck.orders ? '<p>Customers have paid for them, but your store does not count that money, so it is not in the revenue below.</p>' : ''}
-<h2>Did your store’s revenue recover?</h2>
-<p class="answer">${answer}</p>
-<p>${why}${revenue.fixed === 'resolved' ? ` This does not show that ${proposal ? 'the fix was the reason' : 'the cause of the drop has gone'}.` : ''}</p>
+  const { applied, recovered_paise, connection_repaired, newly_stuck: { orders, paise }, windows, revenue: { fixed, reason } } = branch;
+  const [answer, rule] = RECOVERED[reason ?? fixed], back = fixed === 'resolved', unpaid = proposal ? split(proposal, branch)[1] : [];
+  const unknown = findings.filter(f => !proposal && f.standing === 'unknown');
+  return `<h1 tabindex="-1">After 48 hours, ${answer}, ${back === !orders ? 'and' : 'but'} ${orders || 'no'}${proposal ? ' more' : ''} order${orders === 1 ? '' : 's'} got stuck</h1>
+${orders ? `<p>Customers paid ${h(rupees(paise))} for ${orders === 1 ? 'it' : 'them'}, which your store does not count.</p>` : ''}
+${limitList(proposal ? [stillUnpaid(unpaid, `The fix did not change ${them(unpaid)}.`), unrepaired(proposal, branch), back && ['Nothing shows that the fix is why revenue is back']]
+    : back ? [['Nothing shows that the cause of the drop has gone', 'Nothing in your store was changed.']] : [['Nothing in your store was changed']])}
+${orderFold(unpaid, ' still marked as unpaid')}
+${fold('See how this was worked out', `<p>${rule}</p>
 <dl class="figures">
 ${windows.map((w, i) => figure(i ? 'Second day' : 'First day', inr(w.revenue_paise), `${beside(w)} ${hours(w)}.`)).join('\n')}
 </dl>
-${recovered_paise ? `<p>The first day includes ${h(inr(recovered_paise))} from the corrected orders. That money is not new sales.</p>` : ''}
-${proposal ? '' : stillUnknown(findings.filter(f => f.standing === 'unknown'))}`;
+${recovered_paise ? `<p>The first day includes ${h(inr(recovered_paise))} from the ${count(applied.length)} marked as paid. Customers had paid that before the fix.</p>` : ''}
+${connection_repaired ? `<p>${REPAIRED}</p>` : ''}
+<p>${orders ? `Not in either day: ${h(inr(paise))} for the ${count(orders)} that got stuck.` : 'No paid order was left pending in these 48 hours.'}</p>`)}
+${unknown.length ? fold('Still unknown', `<p>These 48 hours covered only orders and revenue. They do not answer:</p>
+<ul>${unknown.map(f => `<li>${h(f.text)}</li>`).join('\n')}</ul>`) : ''}`;
 };
 
 // Once an incident is finished, and not before, the page offers the next one, when it has one. That is another store's,
 // because the first can end with its connection broken and orders stuck.
 const offer = next => next ? `
-<div data-next><h2>There is a second incident</h2>
-<p>Revenue has dropped at a different store. Find out what happened there.</p>
-<a href="${h(next)}">See the second incident</a></div>` : '';
+<div data-next><h2>Revenue has dropped at a different store</h2>
+<a class="go" href="${h(next)}">See the second incident</a></div>` : '';
 
 // The last incident ends with what the two show together. A visitor may have rejected the first one's fix, or never opened
 // it, and this page cannot know, so it tells what was found there and not what the visitor did. The figures are that incident's.
 const closing = before => {
   if (!before) return '';
   const { proposal: { orders, recoverable_paise }, gap: { unexplained_paise } } = before.incident;
-  return `
-<div data-next><h2>What the two incidents show</h2>
-<ul><li>In the first incident, at a different store, there was something to correct: ${count(orders.length)} worth ${h(inr(recoverable_paise))}, paid by customers but not counted by the store. Correcting them would still leave ${h(inr(unexplained_paise))} of the drop unexplained.</li>
+  return fold('What the two incidents show', `<ul><li>In the first incident, at a different store, there was something to correct: ${count(orders.length)} worth ${h(inr(recoverable_paise))}, paid by customers but not counted by the store. Correcting them would still leave ${h(inr(unexplained_paise))} of the drop unexplained.</li>
 <li>In this one, the investigation found nothing to repair, so it recommended changing nothing.</li></ul>
-<p>Correcting orders does not prove that a revenue drop is solved. A drop does not prove that something in the store is broken.</p>
-<a href="${h(before.href)}">Go to the first incident</a></div>`;
+<p>Correcting orders does not prove that a revenue drop is solved. A drop does not prove that something in the store is broken.</p>`);
 };
+// The end of the whole demo: the way back to the first incident, who built this, and the code.
+const REPO = 'https://github.com/mysticxrd/CrossSignal';
+const credit = before => before ? `
+<div data-next><a href="${h(before.href)}">Go to the first incident</a>
+<p>Built by mysticxrd. <a href="${REPO}">See the code</a></p></div>` : '';
 
 // A decision leads to its own prepared branch. One with no branch has no screen to reach. With nothing to decide, the
 // follow-up stands for no decision, and an empty data-result keeps the guard against a double-click.
 const RESULT = { approve: approvedScreen, reject: rejectedScreen };
 const resultScreens = ({ proposal, findings, branches }, next, before) => branches.monitor ? `<section data-screen="later" hidden data-result="">
 ${laterScreen({ proposal, findings }, branches.monitor)}${closing(before)}
-<div>${go('decision', 'Back to the recommendation')}${restart}</div>${offer(next)}</section>` : CHOICES.filter(([name]) => branches[name]).map(([name]) => `<section data-screen="${name}" hidden data-result="${name}">
+<div>${go('decision', 'Back to the recommendation')}${restart}</div>${offer(next)}${credit(before)}</section>` : CHOICES.filter(([name]) => branches[name]).map(([name]) => `<section data-screen="${name}" hidden data-result="${name}">
 ${RESULT[name](proposal, branches[name])}
 <div>${name === 'approve' ? go('later', 'Move the clock 48 hours forward', true) : ''}${go('decision', 'Review the decision')}${restart}</div>${name === 'reject' ? offer(next) : ''}</section>${name === 'approve' ? `
 <section data-screen="later" hidden data-result="approve">

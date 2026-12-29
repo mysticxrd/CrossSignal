@@ -128,15 +128,19 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   const result = async (screen, focus) => {
     await seen({ ...alert, screens: [screen], focus }, screen);
     if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-recorded-${screen}.png`), fullPage: true });
+    for (const summary of await page.locator(`[data-screen=${screen}] summary`).all()) await summary.click();
+    await page.evaluate(() => scrollTo(0, 0));
+    assert.equal((await look()).sideways, false, `${size}: ${screen}, with everything opened`);
+    if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-recorded-${screen}-open.png`), fullPage: true });
   };
   const decide = async name => { for (const to of ['answer', 'decision']) await go(to); await page.locator(`[data-decide=${name}]`).press('Enter'); };
   await decide('approve');
   await result('approve', '7 orders are now marked as paid');
   await go('later', true);
-  await result('later', '48 hours later');
+  await result('later', 'After 48 hours, revenue is back, but 59 more orders got stuck');
   await go('alert');
   await decide('reject');
-  await result('reject', 'Nothing was changed');
+  await result('reject', 'You rejected the fix, so nothing was changed');
   assert.deepEqual(errors, []);
   await page.close();
   console.log(`${size}: ok`);
@@ -158,7 +162,8 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   const toCard = async () => { for (const name of ['Find out why', 'See the proposed fix']) await button(name).press('Enter'); };
   const steps = () => page.evaluate(() => history.length);
   const APPROVE = 'Approve', REJECT = 'Reject';
-  const ALERT = 'Your store’s revenue is down 32%', CARD = 'Mark 6 orders as paid?', PAID = '6 orders are now marked as paid', NOTHING = 'Nothing was changed';
+  const ALERT = 'Your store’s revenue is down 32%', CARD = 'Mark 6 orders as paid?', PAID = '6 orders are now marked as paid', NOTHING = 'You rejected the fix, so nothing was changed',
+    LATER = 'After 48 hours, it is unclear if revenue is back, and 4 more orders got stuck';
 
   // Approved twice in one instant, then rejected before the screen could change: one execution, and the first word stands.
   await toCard();
@@ -177,12 +182,12 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await on('approve', PAID, 'back to the result');
   // Moving the clock is the visitor's own step.
   await button('Move the clock 48 hours forward').press('Enter');
-  await on('later', '48 hours later', '48 hours later');
+  await on('later', LATER, '48 hours later');
   await shot('later');
   await button('Back to what was changed').click();
   await on('approve', PAID, 'back from the follow-up');
   await page.goBack();
-  await on('later', '48 hours later', 'browser Back to the follow-up');
+  await on('later', LATER, 'browser Back to the follow-up');
 
   // Started again: Back finds the old result's place in history, and shows a card that is still to be decided.
   await button('Start again').press('Enter');
@@ -239,12 +244,13 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
     return { heading: document.querySelector('[data-screen]:not([hidden]) h1').textContent.trim(), disclosed: strip.top >= 0 && strip.bottom <= innerHeight, sideways: document.documentElement.scrollWidth > innerWidth };
   }), { heading, disclosed: true, sideways: false }, `${size}: ${where ?? heading}`);
   const shot = async name => { if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-second-${name}.png`), fullPage: true }); };
+  const END = 'After 48 hours, revenue is back, and no orders got stuck';
   for (const name of ['Find out why', 'See the proposed fix']) await button(name).click();
   assert.equal(await next.count(), 0, `${size}: no offer before the first incident is finished`);
   // The second half of a double-click on Reject falls on the link, put under the pointer on purpose, and does not follow it.
   const under = await page.addStyleTag({ content: '[data-next] a{position:fixed;inset:0;width:100%}' });
   await button('Reject').dblclick();
-  await on('Nothing was changed', 'a double-click');
+  await on('You rejected the fix, so nothing was changed', 'a double-click');
   await under.evaluate(style => style.remove());
   assert.equal(new URL(page.url()).pathname, '/runs/merchant', size);
   assert.ok((await next.boundingBox()).height >= 44, `${size}: the link is large enough to touch`);
@@ -273,19 +279,23 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
   // Its second half falls on the new screen, here on a button put under the pointer on purpose.
   const restart = await page.addStyleTag({ content: '[data-screen=later] [data-restart]{position:fixed;inset:0;width:100%}' });
   await button('Move the clock 48 hours forward').dblclick();
-  await on('48 hours later', 'a double-click on the clock');
+  await on(END, 'a double-click on the clock');
   await restart.evaluate(style => style.remove());
   const back = page.getByRole('link', { name: 'Go to the first incident' });
   assert.ok((await back.boundingBox()).height >= 44, `${size}: the link back is large enough to touch`);
   await shot('later');
+  for (const summary of await page.locator('[data-screen=later] summary').all()) await summary.click();
+  await page.evaluate(() => scrollTo(0, 0));
+  await on(END, 'with everything opened');
+  await shot('later-open');
   await button('Back to the recommendation').click();
   await on('Change nothing and keep watching', 'back from the follow-up');
   await page.goBack();
-  await on('48 hours later', 'browser Back');
+  await on(END, 'browser Back');
   await button('Start again').click();
   await on('Your store’s revenue is down 34%', 'started again');
   await page.goBack();
-  await on('48 hours later', 'browser Back to the end');
+  await on(END, 'browser Back to the end');
   await back.click();
   await page.waitForURL('**/runs/merchant');
   await on('Your store’s revenue is down 26%', 'the first incident again');

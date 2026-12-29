@@ -37,11 +37,12 @@ export const recordHtml = (record, link = still) => `<article class="evidence-re
 ${record.uncertain ? '<p>Relationship uncertain: its identifiers point to more than one record.</p>' : ''}
 ${record.observations.map(observation).join('')}
 ${record.related.length ? `<p>Related records</p><ul>${record.related.map(r =>
-    `<li>${link(`record:${r.id}`, r.id)}${r.uncertain ? ' · Relationship uncertain' : ''}</li>`).join('')}</ul>` : ''}</article>`;
+    `<li>${link(`record:${r.id}`, r.id)}${r.uncertain ? ', relationship uncertain' : ''}</li>`).join('')}</ul>` : ''}</article>`;
 
 const STATE = { found: 'Record located', no_payments: 'Looked up: this order has no payments', missing: 'Record could not be located',
   unavailable: 'Record unavailable: a lookup that could have held it gave no usable answer' };
-const located = (c, link = still) => `${h(STATE[c.state])}${c.named_by.length ? ` · named by ${c.named_by.map(id => link(`record:${id}`, id)).join(', ')}` : ''}`;
+const located = (c, link = still) => `${h(STATE[c.state])}${c.named_by.length ? `, named by ${c.named_by.map(id => link(`record:${id}`, id)).join(', ')}` : ''}`;
+const citedFor = ({ side_finding }) => side_finding === null ? 'the whole investigation' : `side finding ${side_finding + 1}`;
 
 export function evidenceHtml(evidence) {
   if (evidence.status === 'no_proposal') return '<p>This investigation ended without a proposal.</p>';
@@ -51,8 +52,7 @@ export function evidenceHtml(evidence) {
   const isCited = r => cited.has(r.id) || r.related.some(({ id }) => cited.has(id)), others = evidence.records.filter(r => !isCited(r));
   return `<section aria-label="Cited evidence"><h2>Cited records</h2>
 <p class="muted">The investigation named these records. That does not verify its explanation.</p>
-${evidence.citations.length ? `<ul>${evidence.citations.map(c => `<li>${h(c.ref)} · ${located(c)} · ${
-    c.side_finding === null ? 'whole investigation' : `side finding ${c.side_finding + 1}`}</li>`).join('')}</ul>` : '<p>No records were cited.</p>'}
+${evidence.citations.length ? `<ul>${evidence.citations.map(c => `<li>${h(c.ref)}<br>${located(c)}. Cited for ${citedFor(c)}.</li>`).join('')}</ul>` : '<p>No records were cited.</p>'}
 ${evidence.records.filter(isCited).map(r => recordHtml(r)).join('\n')}</section>${
     others.length ? `\n<section aria-label="Uncited records"><h2>Named in the text, not cited</h2>${others.map(r => recordHtml(r)).join('\n')}</section>` : ''}`;
 }
@@ -118,7 +118,7 @@ function contextHtml(evidence, { kind, label: made, context }, link) {
   const shownRecords = kind === 'explanation' ? evidence.records.filter(r => cited.some(c => [...c.records, ...c.named_by].includes(r.id))) : [];
   return `<h3>Investigation context</h3>
 ${cited.length ? `<p class="muted">The investigation cited these records without saying which statement each one supports.</p>
-<ul>${cited.map(c => `<li>${link(`record:${c.ref}`, c.ref)} · ${located(c, link)} · cited for ${c.side_finding === null ? 'the whole investigation' : `side finding ${c.side_finding + 1}`}</li>`).join('')}</ul>`
+<ul>${cited.map(c => `<li>${link(`record:${c.ref}`, c.ref)}<br>${located(c, link)}. Cited for ${citedFor(c)}.</li>`).join('')}</ul>`
     : `<p>${made === 'calculated' ? 'No individual record was cited beside this figure.' : 'Missing evidence: no record was cited.'}</p>`}
 ${gone.length ? `<p>Missing evidence: ${gone.length} of ${cited.length} citations have no record to show (${h(gone.map(c => c.ref).join(', '))}).</p>` : ''}
 ${shownRecords.map(r => recordHtml(r, link)).join('\n')}`;
@@ -137,7 +137,7 @@ export function claimHtml(evidence, id, link = still) {
   const meaning = claim.why ? `Code could not work this figure out. ${WHY[claim.why]}` : MEANING[made];
   const records = isRecord ? evidence.records.filter(r => [...claim.records, ...claim.named_by].includes(r.id)) : [];
   return `<section aria-label="Evidence for the selected claim"><h2>${h(title(claim))}</h2>
-<p><strong>${h(made[0].toUpperCase() + made.slice(1))}</strong> · ${h(meaning)}</p>
+<p><strong>${h(made[0].toUpperCase() + made.slice(1))}</strong>: ${h(meaning)}</p>
 ${kind === 'explanation' || !within.length ? '' : `<p class="muted">Appears in: ${h(within.map(place).join(', '))}</p>`}
 ${claim.report ? `<p>Read from the ${h(REPORT[claim.report])} report.</p>` : ''}
 ${claim.working ? workingHtml(claim) : ''}

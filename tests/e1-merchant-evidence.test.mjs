@@ -72,7 +72,7 @@ test('conflicting identifiers never choose an order or join two payments', t => 
   const paid = byId(evidence, PAY), back = byId(evidence, REFUND);
   assert.deepEqual([paid.order, paid.uncertain, back.order, back.uncertain], [null, true, null, true]);
   assert.deepEqual(paid.related, [REFUND, 'order:41', 'order:42'].map(id => ({ id, uncertain: true })));
-  assert.match(evidenceHtml(evidence), /order:42 · Relationship uncertain/);
+  assert.match(evidenceHtml(evidence), /order:42, relationship uncertain/);
   // Unlinked is not uncertain: nothing conflicts here.
   const alone = byId(merchantEvidence(investigation(t, { cite: [PAY], calls: CALLS.slice(0, 2) })), PAY);
   assert.deepEqual([alone.order, alone.uncertain, alone.related], [null, false, []]);
@@ -85,7 +85,7 @@ test('an order looked up without payments is an answer, and an unreturned ID sti
   const evidence = merchantEvidence(investigation(t, { calls: [CALLS[2]], cite: [RAZORPAY_ORDER] }));
   assert.deepEqual([evidence.citations[0].state, evidence.citations[0].named_by], ['missing', ['order:41']]);
   assert.deepEqual(evidence.records.map(r => r.id), ['order:41']);
-  assert.match(evidenceHtml(evidence), /could not be located · named by order:41/);
+  assert.match(evidenceHtml(evidence), /could not be located, named by order:41/);
 });
 
 test('a value that cannot be read says so and never becomes zero, and a Razorpay order leads to its payments', t => {
