@@ -7,7 +7,7 @@ import test from 'node:test';
 import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { buildCase } from '../e1/case.mjs';
 import { openCaseClock } from '../e1/clock.mjs';
-import { LOOP_CAPS, LOOP_NOTES, countCalls, runLoop, voidStatus } from '../e1/loop.mjs';
+import { LOOP_CAPS, LOOP_NOTES, countCalls, runLoop, sendErrorStatus } from '../e1/loop.mjs';
 import { loadPriceCard, reserveMicros } from '../e1/price-card.mjs';
 import { extendsPrefix } from '../e1/request.mjs';
 import { cardinality, closeCrashed, createRunLog, verifyChain } from '../e1/run-log.mjs';
@@ -300,14 +300,42 @@ test('three 529s void the run as provider_unavailable, as three 503s do, each re
   assert.equal(r.budget.usedMicros(), events.at(-1).spent_micros, 'unanswered attempts keep their reservations');
 });
 
-test('a status no retry helps voids at once; so does a broken connection', async t => {
-  const http = await run(t, [{ http: 400 }]);
-  assert.equal(voided(http, 'provider_unavailable').at(-1).attempts, 1);
-  assert.equal(voidStatus(new TypeError('fetch failed')), 'provider_unavailable');
+test('a request refused with 400, 413 or 422 fails the run as harness_error after one attempt, its log still valid', async t => {
+  for (const status of [400, 413, 422]) {
+    const r = await run(t, [{ http: status }]);
+    const events = r.events(), send = of(events, 'send_intent').at(-1);
+    assert.equal(r.result.status, 'harness_error', `HTTP ${status}`);
+    assert.deepEqual(of(events, 'send_attempt').map(a => [a.attempt, a.http_status]), [[1, status]]);
+    assert.deepEqual([events.at(-1).error, events.at(-1).send], ['provider_http_failure', send.seq]);
+    assert.deepEqual(cardinality(events), [], 'the grader scores the run, rather than calling its log broken');
+  }
+  const late = await run(t, [{ http: 503 }, { http: 400 }]);
+  assert.equal(late.result.status, 'harness_error', 'the last attempt decides');
+  assert.deepEqual(cardinality(late.events()), []);
+});
+
+test('only the refused send may stay unanswered under harness_error', async t => {
+  const events = (await run(t, [{ calls: [['read_a', { x: 1 }]] }, { http: 400 }])).events();
+  assert.deepEqual(cardinality(events), []);
+  const dangling = changed => cardinality(changed).filter(text => text.startsWith('dangling'));
+  // The same log, its last send stopped by a 401: not a refusal, so not a harness_error's to leave open.
+  assert.equal(dangling(events.map(e => (e.http_status === 400 ? { ...e, http_status: 401 } : e))).length, 1);
+  // A read left unanswered beside the refused send, and an earlier send that was refused but not the last.
+  const read = of(events, 'call_outcome')[0], first = of(events, 'send_outcome')[0];
+  assert.equal(dangling(events.map(e => (e === read ? { ...e, type: 'nudge' } : e))).length, 1);
+  assert.equal(dangling(events.map(e => (e === first ? { ...e, type: 'nudge' } : e.http_status === 200 ? { ...e, http_status: 400 } : e))).length, 1);
+});
+
+test('a rejected key, no credit or a missing model voids at once; so does a broken connection', async t => {
+  for (const status of [401, 402, 403, 404]) {
+    const http = await run(t, [{ http: status }]);
+    assert.equal(voided(http, 'provider_unavailable').at(-1).attempts, 1, `HTTP ${status}`);
+  }
+  assert.equal(sendErrorStatus(new TypeError('fetch failed')), 'provider_unavailable');
   const cut = new TypeError('terminated', { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) });
-  assert.equal(voidStatus(cut), 'provider_unavailable', 'a body cut off mid-read is the provider\'s too');
-  assert.equal(voidStatus(new TypeError('x is not a function')), null, 'a TypeError from the harness is not');
-  assert.equal(voidStatus(new Error('provider_key_unavailable')), null, 'a harness error is not the provider\'s');
+  assert.equal(sendErrorStatus(cut), 'provider_unavailable', 'a body cut off mid-read is the provider\'s too');
+  assert.equal(sendErrorStatus(new TypeError('x is not a function')), null, 'a TypeError from the harness is not');
+  assert.equal(sendErrorStatus(new Error('provider_key_unavailable')), null, 'a harness error is not the provider\'s');
 });
 
 test('the ceiling voids the run as spend_ceiling_reached, and nothing is sent', async t => {
@@ -358,8 +386,8 @@ test('a settle that fails after the answer is logged voids as ledger_unavailable
 
 test('a ledger error that is a harness bug crashes instead of voiding', () => {
   const constraint = Object.assign(new Error('FOREIGN KEY constraint failed'), { code: 'ERR_SQLITE_ERROR', errcode: 787 });
-  assert.equal(voidStatus(constraint), null);
-  assert.equal(voidStatus(Object.assign(new Error('database is locked'), { code: 'ERR_SQLITE_ERROR', errcode: 5 })), 'ledger_unavailable');
+  assert.equal(sendErrorStatus(constraint), null);
+  assert.equal(sendErrorStatus(Object.assign(new Error('database is locked'), { code: 'ERR_SQLITE_ERROR', errcode: 5 })), 'ledger_unavailable');
 });
 
 // A fake monotonic clock: each request takes `modelMs` of model time, and each backoff takes `waitMs` of waiting.

@@ -153,6 +153,20 @@ const danglingIntents = events => {
   return events.filter(e => typeof e.type === 'string' && e.type.endsWith('_intent') && !answered.has(e.seq)).map(e => e.seq);
 };
 
+// HTTP statuses that say the request itself is wrong, so the harness built it badly: the run fails as harness_error.
+// Any other failure (a key, credit, a missing model, a 5xx) is outside the harness and voids the run.
+export const REFUSED_STATUSES = new Set([400, 413, 422]);
+// The intents a refused request leaves open: the last send, when its last attempt was refused, and the `propose`
+// call it was shortening a summary for. Empty when the last send was not refused.
+function refusedIntents(events) {
+  const send = events.findLast(e => e.type === 'send_intent');
+  const attempt = events.findLast(e => e.type === 'send_attempt' && e.intent === send?.seq);
+  if (!REFUSED_STATUSES.has(attempt?.http_status)) return [];
+  const call = send.purpose === 'shorten_summary'
+    ? events.findLast(e => e.type === 'call_intent' && e.seq < send.seq && e.turn === send.turn && e.tool === 'propose') : null;
+  return call ? [call.seq, send.seq] : [send.seq];
+}
+
 // Closes a log whose writer died (section 7 decision 2): cuts a torn line, then a stamp with every tier not run
 // and `closed` naming the dangling intents and the torn bytes. The stamp names the status its `closed` carries, so
 // when a stamp is already on disk (the writer, or an earlier closer, died between the two lines) the closer only
@@ -201,7 +215,8 @@ export function cardinality(events) {
       outcomes.set(e.intent, e.seq);
     }
   }
-  const dangling = danglingIntents(events);
+  const refused = status === 'harness_error' ? refusedIntents(events) : [];
+  const dangling = danglingIntents(events).filter(seq => !refused.includes(seq));
   rule(dangling.length === 0 || status === 'crashed' || VOID_STATUSES.has(status), `dangling intents (${dangling.join(', ')}) only under crashed or void`);
 
   // Ticket 19d: the world snapshot's anchor (e1/verifier.mjs keepSnapshot) sits after the approval and before its

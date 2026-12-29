@@ -74,7 +74,7 @@ test('a refused case writes no run log and sends nothing', async t => {
 });
 
 test('a void run restarts once from scratch, its header holding restart_of', async t => {
-  const r = await runOne(t, [{ http: 400 }, propose]);
+  const r = await runOne(t, [{ http: 401 }, propose]);
   assert.equal(r.out.outcome, 'scored');
   assert.deepEqual(r.out.runs.map(run => [run.run_id, run.status]), [['e1-run-test', 'provider_unavailable'], [restartId('e1-run-test'), 'proposed']]);
   assert.deepEqual(r.opened, [1, 2], 'the restart builds its world again');
@@ -94,11 +94,17 @@ test('a void run restarts once from scratch, its header holding restart_of', asy
 });
 
 test('a second void makes the case not scored, both logs kept and no third run', async t => {
-  const r = await runOne(t, [{ http: 400 }, { http: 400 }]);
+  const r = await runOne(t, [{ http: 401 }, { http: 401 }]);
   assert.equal(r.out.outcome, 'not_scored');
   assert.deepEqual(r.out.runs.map(run => run.status), ['provider_unavailable', 'provider_unavailable']);
   assert.deepEqual(r.out.runs.map(run => r.events(run.path).at(-1).status), ['provider_unavailable', 'provider_unavailable']);
   assert.equal(r.stub.requests.length, 2);
+});
+
+test('a refused request is scored as a fail and never restarted: the same bytes would be refused again', async t => {
+  const r = await runOne(t, [{ http: 400 }, propose]);
+  assert.deepEqual([r.out.outcome, r.out.result.status, r.out.runs.length], ['scored', 'harness_error', 1]);
+  assert.equal(r.stub.requests.length, 1);
 });
 
 test('a failed run is scored as it is, never restarted', async t => {
@@ -111,7 +117,7 @@ test('a failed run is scored as it is, never restarted', async t => {
 test('a restart is admitted under the same rule, and refused once the void run\'s spend leaves too little', async t => {
   // The ceiling covers exactly one run cap; the void attempt's reservation stays in the ledger.
   const at = ledger(t, CAP);
-  const r = await runOne(t, [{ http: 400 }, propose], { at });
+  const r = await runOne(t, [{ http: 401 }, propose], { at });
   assert.ok(r.budget.usedMicros() > 0);
   assert.ok(r.budget.ceilingMicros - r.budget.usedMicros() < CAP);
   assert.deepEqual([r.out.outcome, r.out.refused], ['not_admitted', restartId('e1-run-test')]);
