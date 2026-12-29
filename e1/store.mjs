@@ -29,7 +29,8 @@ function stateAt(order, now) {
 }
 
 // The plugin a cause or decoy installs a version of, by its kind; #670's installs Razorpay 4.8.8 when it starts.
-const INSTALLS = { plugin_670: 'woo-razorpay/woo-razorpay.php' };
+const RAZORPAY = 'woo-razorpay/woo-razorpay.php';
+const INSTALLS = { plugin_670: RAZORPAY, new_plugin_release: RAZORPAY, safe_plugin_update: RAZORPAY };
 function injectedUpdates(injection, plugin) {
   return [injection?.cause, injection?.decoy].filter(i => i?.plugin_version !== undefined).filter(i => {
     if (!Object.hasOwn(INSTALLS, i.kind)) throw new Error(`store: ${i.kind} installs a plugin version but names no plugin`);

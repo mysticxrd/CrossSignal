@@ -3,6 +3,7 @@
 // counterfactual check proves the case before any run: remove the cause and the dip goes; remove the decoy and the
 // dip stays. Decision code: no wall clock, no Math.random.
 import { requireThat } from '../db/benchmark/contracts.mjs';
+import { NEW_BUG_FIXES, NEW_BUG_INJECTORS, SAFE_CHANGE_INJECTORS, SAFE_FOR } from './new-bugs.mjs';
 import { freezeNow, measure } from './trigger.mjs';
 import { firstLanded, paymentEvents } from './webhook.mjs';
 import { WORLD_VERSION, backgroundMessages, buildWorld, failPayment, orderNotes, possibleNows, razorpayId, seededRandom, sortMessages, worldHash, writeMessage } from './world.mjs';
@@ -23,6 +24,13 @@ function failedButHeld(world, order, outcome, at) {
   p.refunds = [{ id: razorpayId(v.id, world.seed, order.index, 'rfnd'), amount_paise: p.amount_paise, status: 'processed',
     speed_requested: v.capture.refund_speed, speed_processed: v.capture.refund_speed,
     created_at: p.created_at + v.capture.manual_capture_timeout_minutes * 60 }];
+}
+
+// An order whose payment step never opened: only its Razorpay order, made when it was placed, remains.
+function neverPaid(order) {
+  const { id, order_id, method, amount_paise } = order.payment;
+  delete order.paid_at; delete order.failed_at;
+  Object.assign(order, { status: 'pending', notes: [], payment: { id, order_id, method, amount_paise } });
 }
 
 // Each injector changes the built world's records from the cause's start to the world's end (the hidden future days
@@ -110,9 +118,7 @@ const CAUSES = {
     const affected = [];
     for (const order of world.orders) {
       if (order.payment.created_at < starts_at || order.payment.status === 'failed' || !inSegment(order)) continue;
-      const { id, order_id, method, amount_paise } = order.payment;
-      delete order.paid_at; delete order.failed_at;
-      Object.assign(order, { status: 'pending', notes: [], payment: { id, order_id, method, amount_paise } });
+      neverPaid(order);
       affected.push(order.woo_id);
     }
     return { deploy, segment, affected_orders: affected };
@@ -207,7 +213,8 @@ const NOTICED = { plugin_670: order => order.failed_at, late_authorization: orde
   webhook_disabled: order => order.payment.created_at, webhook_delayed: order => order.payment.created_at,
   // A traffic drop's lost visitors never placed an order, so none has anything to write about.
   bad_deploy: order => order.created_at,
-  traffic_drop: null };
+  traffic_drop: null,
+  new_plugin_release: order => order.failed_at, wrong_amount: order => order.failed_at, big_carts_blocked: order => order.created_at };
 // When an affected customer's trouble ends by itself, by kind: a delayed order turns paid and its confirmation goes
 // out, so its customer writes nothing from then on.
 const SETTLED = { webhook_delayed: order => order.paid_at };
@@ -261,7 +268,7 @@ export const FIXES = Object.freeze({ plugin_670: Object.freeze(['update_plugin',
 function applyFix(world, cause, fix, rows) {
   const { effect, at } = fix;
   requireThat(cause !== null, `case: ${effect} has no cause to stop`);
-  requireThat(Object.hasOwn(FIXES, cause.kind) && FIXES[cause.kind].includes(effect), `case: ${effect} does not stop ${cause.kind}`);
+  requireThat({ ...FIXES, ...NEW_BUG_FIXES }[cause.kind]?.includes(effect), `case: ${effect} does not stop ${cause.kind}`);
   requireThat(Number.isInteger(at) && at >= cause.starts_at, `case: a fix lands at a whole second, from the cause's start`);
   requireThat(effect !== 'update_plugin' || (typeof fix.version === 'string' && fix.version !== cause.plugin_version),
     'case: update_plugin names a version other than the one the cause installed');
@@ -279,17 +286,18 @@ function applyFix(world, cause, fix, rows) {
 //   fix: { effect, at } | null }. A fix is the executor's (ticket 18): a case with none is unchanged, hash and all.
 export function buildCase({ seed, cause = null, decoy = null, fix = null, version = WORLD_VERSION, rows } = {}) {
   const world = buildWorld({ seed, version, rows });
-  const injected = { cause: inject(world, CAUSES, cause, 'cause', { rows }) };
+  const injected = { cause: inject(world, { ...CAUSES, ...NEW_BUG_INJECTORS }, cause, 'cause', { rows, failedButHeld, neverPaid }) };
   if (decoy !== null) {
     const host = cause?.kind ?? 'none';
-    requireThat(Object.hasOwn(DECOYS_FOR[host] ?? {}, decoy?.kind), `case: ${decoy?.kind} is not on ${host}'s list of decoys`);
-    const range = DECOYS_FOR[host][decoy.kind], offset = decoy.starts_at - cause?.starts_at;
+    const listed = { ...DECOYS_FOR[host], ...SAFE_FOR[host] };
+    requireThat(Object.hasOwn(listed, decoy?.kind), `case: ${decoy?.kind} is not on ${host}'s list of decoys`);
+    const range = listed[decoy.kind], offset = decoy.starts_at - cause?.starts_at;
     // A start that is not whole seconds is inject's to refuse, with its own message.
     requireThat(range === null || !Number.isInteger(decoy.starts_at) || (offset >= range[0] && offset <= range[1]),
       `case: ${decoy.kind} on ${host} starts ${range?.[0] / HOUR} h to ${range?.[1] / HOUR} h from the cause`);
   }
   // After the cause, so a decoy only takes orders the cause left alone.
-  injected.decoy = inject(world, DECOYS, decoy, 'decoy');
+  injected.decoy = inject(world, { ...DECOYS, ...SAFE_CHANGE_INJECTORS }, decoy, 'decoy');
   // The plugin records a refund on a paid order (the order turns Refunded), which the store does not model yet; every
   // refund a case makes must reach an order that still needs payment.
   requireThat(world.orders.every(o => o.paid_at === undefined || (o.payment.refunds ?? []).every(r => r.created_at < o.paid_at)),
