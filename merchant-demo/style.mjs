@@ -32,6 +32,10 @@ main{--side:20px}
 .bar{display:flex;flex-direction:column;gap:4px}.bar i{min-height:4px}.bar i,.key{outline:2px solid var(--ink);outline-offset:-2px}.key{display:inline-block;width:16px;height:16px;margin-right:8px;vertical-align:-2px}
 .explained{background:var(--slip)}.untimed{background:repeating-linear-gradient(45deg,var(--slip) 0 5px,transparent 5px 10px)}.unexplained.unexplained{outline-style:dashed}
 .parts{display:flex;flex-direction:column;gap:4px}.parts dt{font-weight:600}.parts dd{line-height:1.3}.parts b{font-size:30px;line-height:1.1;white-space:nowrap}.parts .standing{color:var(--ink)}.found .standing{margin-right:16px}
+.receipts{display:block;width:100%;height:230px;margin-top:-20px;overflow:visible}
+.receipts path{fill:var(--slip);stroke:var(--ink);stroke-width:2;stroke-linejoin:round}.receipts .lines{fill:none;stroke:var(--on-slip);opacity:.6}.now path{fill:var(--ink)}.now .lines{fill:none;stroke:var(--on-ink)}.receipts .tick{fill:none;stroke:var(--on-ink);stroke-width:6;stroke-linecap:round}.receipts .under{stroke:var(--ink)}
+.days{display:grid;grid:minmax(0,1fr) auto/auto-flow minmax(0,1fr);gap:10px 16px;height:270px;padding-top:20px}.days p{line-height:1.2}.days b{display:block;font-size:20px;white-space:nowrap}
+.day{position:relative}.day>i{position:absolute;left:0;right:0;bottom:0}.stuck{background:var(--slip);border:2px solid var(--ink)}.before{display:block;border-bottom:3px solid var(--field)}.day .usual{border-top:3px dashed var(--ink);translate:0 -3px}.day .within{border-color:var(--on-ink);translate:none}.day span{position:absolute;left:0;margin-bottom:3px;padding:0 0 5px;font-size:16px;line-height:1}.day .in{color:var(--on-ink);background:var(--ink);margin-bottom:4px;padding:2px 8px}.day .below{translate:0 100%;margin-bottom:-5px}
 
 /* What a person can press. */
 button,.go{font:inherit;color:inherit;cursor:pointer}
@@ -63,13 +67,17 @@ summary::after{content:"";flex:none;width:9px;height:9px;margin:-5px 6px 0 0;bor
 [data-screen]{--side:clamp(32px,5cqi,80px);grid-template:auto 1fr/minmax(0,9fr) minmax(0,11fr);background:linear-gradient(var(--field),var(--field)) 0/45% 100% no-repeat}
 .stage{grid-area:1/1/3/2;position:sticky;top:0;align-self:start;height:calc(100dvh - 48px);min-height:400px;max-height:760px;display:flex;flex-direction:column;background:none;padding-block:clamp(32px,9vh,88px) 40px}
 .say{grid-area:1/2;padding-top:clamp(32px,9vh,88px)}.do{grid-area:2/2}.say p{font-size:20px}
-.columns,.gap{flex:1;height:auto;min-height:0}.columns{gap:24px}.columns b{font-size:clamp(24px,3.1cqi,32px)}.parts b{font-size:clamp(28px,3.6cqi,40px)}
+.columns,.gap,.days,.receipts{flex:1;height:auto;min-height:0}.columns{gap:24px}.columns b{font-size:clamp(24px,3.1cqi,32px)}.parts b{font-size:clamp(28px,3.6cqi,40px)}.days b{font-size:clamp(18px,2.15cqi,28px)}
+.receipts{margin-top:calc(-1*clamp(32px,9vh,88px))}
 .go{width:auto;min-width:260px}[data-when=""]{max-width:460px}[data-when=""] .go{min-width:0}
 }
 @media (max-height:448px){.stage{position:static}}
-@container (max-width:350px){.columns{height:190px}.say{padding-block:16px 14px}.stage,.do{padding-top:14px}.parts b{font-size:26px}}
-@container (min-width:600px) and (max-width:839px){.columns{height:340px}.gap{height:300px}}
-@media (forced-colors:active){.counted{background:CanvasText}.explained,.untimed{forced-color-adjust:none}}
+@container (max-width:350px){.columns{height:190px}.say{padding-block:16px 14px}.stage,.do{padding-top:14px}.parts b{font-size:26px}.days b{font-size:17px}}
+@container (min-width:600px) and (max-width:839px){.columns,.days{height:340px}.gap{height:300px}.receipts{height:320px}}
+/* The one thing that moves by itself: each order is ticked as the store starts to count it. */
+@media (prefers-reduced-motion:no-preference){[data-screen=approve] .tick{animation:tick .28s cubic-bezier(.2,.9,.3,1) both;animation-delay:calc(.25s + var(--n)*.09s);transform-box:fill-box;transform-origin:center}[data-screen=approve] .now path:first-child{animation:count .2s both;animation-delay:calc(.25s + var(--n)*.09s)}
+@keyframes tick{from{opacity:0;scale:2.4}}@keyframes count{from{fill:var(--slip)}}}
+@media (forced-colors:active){.counted{background:CanvasText}.explained,.untimed,.stuck{forced-color-adjust:none}.day .within,.before{border-color:Canvas}.day .in{forced-color-adjust:none;color:Canvas;background:CanvasText}}
 
 /* The evidence panel, which every page that shows it styles for itself through these names. */
 .evidence-panel{font:17px/1.45 Anek,system-ui,sans-serif}.evidence-bar button{border-width:2px;font-weight:600}.evidence-note{color:var(--ink)}
