@@ -84,7 +84,7 @@ export function sendErrorStatus(error) {
 // with this run already claimed; `ms` is a monotonic clock in milliseconds, for the two time caps and the log's
 // wall-time fields, never for anything the model sees.
 export async function runLoop({ log, runId, card, key, budget, system, trigger, toolset, backend, clock, stateHash = null,
-  fetchImpl, providerWait = sleep, ms = () => performance.now(), utc, caps = LOOP_CAPS }) {
+  fetchImpl, providerWait = sleep, ms = () => performance.now(), utc, caps = LOOP_CAPS, effort = 'low' }) {
   const start = ms(), at = () => Math.round(ms() - start);
   // Agent time (F6): each send's latency less the backoff it waited, plus each call's tool time.
   let agentMs = 0, spent = 0, forcedBy = null;
@@ -114,7 +114,7 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
     turn += 1;
     const overdue = late();
     if (overdue) return end(overdue);
-    const request = () => e1Request({ card, system, trigger, history, outputCap: caps.output_tokens, tools: forced ? proposeOnly : allTools,
+    const request = () => e1Request({ card, effort, system, trigger, history, outputCap: caps.output_tokens, tools: forced ? proposeOnly : allTools,
       toolChoice: forced ? { type: 'function', function: { name: 'propose' } } : 'required' });
     let body = request(), payload = JSON.stringify(body);
     // Section 7 decision 12: the proposal is forced unless the money left covers this send and one forced proposal

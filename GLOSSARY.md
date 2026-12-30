@@ -302,7 +302,7 @@ One append-only, hash-chained file per run holding everything it sent, read, cal
 _Avoid_: trace, transcript
 
 **Batch**:
-A named set of runs, each case run a fixed number of times, pinned at its first start to one harness version, world version and price card; each run's id is fixed by the batch, case, repeat and harness version, so a second start skips every run already closed.
+A named set of runs, each case run a fixed number of times, pinned at its first start to one harness version, world version, price card and reasoning effort; each run's id is fixed by the batch, case, repeat and harness version, so a second start skips every run already closed.
 _Avoid_: job, sweep
 
 **Batch lock**:

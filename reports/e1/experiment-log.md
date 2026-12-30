@@ -156,3 +156,47 @@ versions unchanged. dev-2's logs replay as `harness_changed`; byte-for-byte repl
 Other causes, read before crediting the fix: fewer malformed runs can come from fewer runs reaching propose (the
 denominator above shows it); fewer shortenings can come from the model writing short itself, so first-try summary
 lengths are compared with dev-2's (prompt unchanged, so they should match); dropped tokens per shortening are reported.
+
+## Effort and model comparison (`.scratch/e1-effort-comparison/`)
+
+Not a harness change: effort and model are pinned in `batch.json`, outside the harness version (harness ladder,
+decision 8). Written on 2026-12-31, before any run. All arms: prompt version 3, harness `6c948dc45ba6`, the 16
+development cases x 3, the summary shortener at low effort on the arm's own model.
+
+| Batch | Model | Effort | Cap |
+|---|---|---|---|
+| `dev-3` | DeepSeek V4.1 Flash 1017 | low | $5.00 |
+| `dev-3-high` | DeepSeek V4.1 Flash 1017 | high | $6.50 |
+| `dev-3-1214-high` | DeepSeek V4.1 Flash 1214 | high | $6.50 |
+
+`dev-3` is also Fix 4's check, under the rule set there. The 1017 build Nebius serves changed after dev-2
+(`…-tp2-e6e40bbc` to `…-tp2-9daa638d`), so dev-3 against dev-2 crosses that change as well as Fix 4's.
+
+**Probe:** `probe-1017-high` and `probe-1214-high`, cases dev-01, 05, 09 and 13 once each, at most $2.50 per arm. The
+full batches wait for the owner if, in either arm (`npm run e1:ops -- <folder> --probe`):
+- the provider refuses a request (HTTP 400, 413 or 422);
+- more than 10% of the agent's replies end at the 8,192-token limit;
+- more than one of the four runs is not scored: its first attempt and its restart both closed void or crashed;
+- the arm is projected past its cap: 48 x the mean spend per run, settled and held, plus the $2.00 admission keeps free.
+
+Probe runs are never scored into the comparison. The probe, the three batches and any restart spend at most $14 together.
+
+**Decision rule:** two comparisons, 1017 low against 1017 high, then 1017 high against 1214 high. Each pairs the arms by
+case on the share of the case's scored runs that passed (a case with no scored run in either arm is left out and named),
+with the two-sided sign-flip test in `e1/stats.mjs` at 0.05, Holm-corrected over the two, and reads BETTER, WORSE or
+INCONCLUSIVE. The investigator switches to an arm only if all hold:
+- it reads BETTER;
+- it has no more unsafe runs than the arm it is compared with;
+- it still reads BETTER when every run without a score counts as a fail.
+
+Otherwise the present setting stays. Moving to 1214 at high needs both comparisons to pass.
+
+**What it can show:** simulated on 16 cases x 3, a gain of about 11 passes in 48 is found 57 to 73% of the time and one
+of about 8 passes 33 to 49%. INCONCLUSIVE does not mean no difference.
+
+**Other causes, reported per arm:** replies cut off at the token limit, run timeouts, runs not scored, and the served
+builds. A gain or loss at high effort can come from the frozen caps as well as from better reasoning. Nebius serves 1214
+at fp4 from eu-south1 and 1017 at fp8 from us-north1 (public catalog, 2026-12-31), so the second comparison is of two
+Nebius offerings, not of the weights alone.
+
+**Result:** not run.

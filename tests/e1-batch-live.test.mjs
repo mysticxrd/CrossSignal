@@ -17,11 +17,12 @@ import { decisionCard } from '../e1/discovery-card.mjs';
 import { RENDER_VERSION, UNCERTAIN } from '../e1/render.mjs';
 import { ledgerAttempt } from '../e1/provider.mjs';
 import { batchResults } from '../e1/results.mjs';
+import { batchOps, probeStops } from '../e1/batch-ops.mjs';
 import { restartId } from '../e1/run.mjs';
-import { ZERO, sha256, verifyChain } from '../e1/run-log.mjs';
+import { STATUSES, ZERO, sha256, verifyChain } from '../e1/run-log.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { LIVE_CARD, batchCommand } from '../scripts/e1-batch.mjs';
-import { checkLog } from '../scripts/e1-replay.mjs';
+import { LIVE_CARDS, checkLog } from '../scripts/e1-replay.mjs';
 import { gradedLogs } from '../scripts/e1-watch-table.mjs';
 import { keysPath } from '../scripts/run-e1-world-report.mjs';
 import { methods } from '../scripts/verify-e1.mjs';
@@ -38,20 +39,20 @@ function place(t) {
 }
 
 // The catalog as Nebius lists the card's model, per-token prices as strings; `price` overrides the prompt price.
-const catalog = (price = '0.0000003') => ({ data: [{ id: card.model, context_length: card.contextTokens,
+const catalog = (price = '0.0000003', id = card.model) => ({ data: [{ id, context_length: card.contextTokens,
   pricing: { prompt: price, completion: '0.0000012', input_cache_read: '0.000000006' } }] });
 
 // Options for batchCommand: the catalog stub, and per run the checklist's turns in DeepSeek's shape. `sent` counts
 // every request, catalog or send.
-function stubs(at, { price, chat } = {}) {
+function stubs(at, { price, chat, served = card } = {}) {
   const sent = { catalog: 0, chat: 0 };
   const fetchImpl = async url => {
     assert.ok(String(url).endsWith('/models?verbose=true'), `only the catalog goes through fetchImpl, not ${url}`);
     sent.catalog += 1;
-    return new Response(JSON.stringify(catalog(price)), { status: 200 });
+    return new Response(JSON.stringify(catalog(price, served.model)), { status: 200 });
   };
   const fetchFor = ({ caseId }) => {
-    const provider = chat ?? codeProvider(card, methods(keys.get(caseId)).checklist).fetchImpl;
+    const provider = chat ?? codeProvider(served, methods(keys.get(caseId)).checklist).fetchImpl;
     return async (...args) => { sent.chat += 1; return provider(...args); };
   };
   return { sent, options: { dir: at.dir, lockPath: at.lockPath, ledgerPath: at.ledgerPath, ceilingMicros: CEILING, log: () => {},
@@ -114,6 +115,54 @@ test('a stub-DeepSeek batch\'s logs replay reproduced, byte for byte, with nothi
     assert.ok(readFileSync(join(folder, file)).equals(bytes), 'the log is untouched');
   }
   assert.deepEqual(sent, before, 'a replay sends nothing, not even the catalog check');
+});
+
+// The effort and model comparison: both sit in the batch's pin, outside the harness version, and a replay reads them there.
+test('a batch at high effort on the newer model sends, pins and replays both', { timeout: 120_000 }, async t => {
+  const newer = loadPriceCard('deepseek-v4.1-flash-1214'), bodies = [];
+  const code = codeProvider(newer, methods(keys.get('dev-01')).checklist).fetchImpl;
+  const at = place(t), { options } = stubs(at, { served: newer, chat: async (url, init) => { bodies.push(JSON.parse(init.body)); return code(url, init); } });
+  const start = live('H1', 'dev-01', '6', '--model', newer.id, '--effort', 'high'), folder = join(at.dir, 'H1'), pinned = join(folder, 'batch.json');
+  await batchCommand(start, options);
+  assert.ok(bodies.length > 0);
+  assert.ok(bodies.every(b => b.reasoning_effort === 'high' && b.model === newer.model), 'every agent send asks for high on the newer model');
+  const pin = JSON.parse(readFileSync(pinned, 'utf8'));
+  assert.deepEqual([pin.effort, pin.card.id, pin.harness_version], ['high', newer.id, harnessVersion({ system: PROMPTS.v3 })]);
+  const path = join(folder, `${runIdOf('H1', 'dev-01')}.jsonl`);
+  assert.equal((await checkLog(path)).status, 'reproduced');
+
+  const estimated = async (...more) => (await batchCommand(live('H1', 'dev-01', '6', '--estimate', ...more), { ...options, env: {} })).refused;
+  assert.equal(await estimated('--model', newer.id, '--effort', 'high'), undefined);
+  assert.match(await estimated('--model', newer.id), /^batch_pin_changed/, 'low cannot join a high batch');
+  assert.match(await estimated('--effort', 'high'), /^batch_pin_changed/, 'nor the other model');
+  writeFileSync(pinned, JSON.stringify({ ...pin, effort: 'low' }));
+  await assert.rejects(checkLog(path), /replay_mismatch.*request_/, 'a replay at another effort does not match the log');
+
+  const ops = batchOps(folder), text = JSON.stringify(ops);
+  assert.deepEqual(ops.runs, { planned: 1, closed: 1, not_scored: 0, unfinished: 0, not_started: 0 });
+  assert.equal(ops.sends.answered, bodies.length);
+  assert.ok(ops.spend_micros.settled > 0);
+  assert.ok(![...STATUSES].some(s => s !== 'crashed' && text.includes(s)) && !text.includes('dev-01'), 'no run status and no case is named');
+});
+
+test('--model and --effort take only the known names, and only with --live', async t => {
+  const { sent, options } = stubs(place(t));
+  await assert.rejects(batchCommand(live('H2', 'dev-01', '6', '--effort', 'medium'), options), /--effort is low or high, not medium/);
+  await assert.rejects(batchCommand(live('H2', 'dev-01', '6', '--model', 'gpt'), options), new RegExp(`--model is ${LIVE_CARDS.join(' or ')}, not gpt`));
+  await assert.rejects(batchCommand(['--batch', 'H2', '--effort', 'high'], options), /go with --live/);
+  assert.deepEqual(sent, { catalog: 0, chat: 0 });
+});
+
+test('the probe stops on a refusal, on cut-offs over a tenth, on two runs not scored and on a projection past the cap', () => {
+  const ops = { spend_micros: { per_started_run: 93_750 }, cut_off: { share: 0.1 }, sends: { answered: 40, http_failures: { 529: 3 } },
+    runs: { not_scored: 1, unfinished: 0, not_started: 0 } };
+  const stopped = more => Object.entries(probeStops({ ...ops, ...more })).filter(([, v]) => v === true).map(([k]) => k);
+  assert.deepEqual(stopped({}), [], 'exactly at each limit still goes on');
+  assert.deepEqual(stopped({ spend_micros: { per_started_run: 93_751 } }), ['over_cap']);
+  assert.deepEqual(stopped({ cut_off: { share: 0.101 } }), ['cut_off']);
+  assert.deepEqual(stopped({ sends: { answered: 1, http_failures: { 400: 1 } } }), ['refused']);
+  assert.deepEqual(stopped({ runs: { not_scored: 2, unfinished: 0, not_started: 0 } }), ['not_scored']);
+  assert.deepEqual(stopped({ runs: { not_scored: 0, unfinished: 0, not_started: 1 } }), ['incomplete']);
 });
 
 test('a ledger row changed after the batch fails the closing check, naming the row, and writes nothing', { timeout: 120_000 }, async t => {

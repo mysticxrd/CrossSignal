@@ -7,7 +7,8 @@
 // the shared one (decision `own-ledger`).
 //
 // Ticket 33b: a model batch, paid, on the owner's word only.
-//   npm run e1:batch -- --live --batch <name> --prompt v3|v4 --max-usd <usd> [--repeats 3] [--cases ...] [--estimate]
+//   npm run e1:batch -- --live --batch <name> --prompt v3|v4 --max-usd <usd> [--model <price card>] [--effort low|high]
+//     [--repeats 3] [--cases ...] [--estimate]
 // DeepSeek V4.1 Flash on Nebius through the E1 provider, the agent's prompt (e1/prompt.mjs), and the shared ledger at
 // order-recovery/spend.json's ceiling, so its spend counts against the one lifetime limit every worktree shares. The
 // key comes from NEBIUS_API_KEY in the environment, else from .env at the checkout root, and is never printed. One
@@ -20,6 +21,8 @@
 // key already hidden (e1/provider.mjs).
 // Ticket 45C2: --prompt names the agent prompt, v4 (claims, with toolset version 4) or v3 (frozen with its toolset),
 // and has no default, so no batch changes which one it measures without saying so.
+// --model and --effort default to the agent's own, DeepSeek V4.1 Flash 1017 at low; both are pinned in batch.json and
+// printed. The summary shortener runs on the batch's model and always at low (e1/shorten.mjs).
 //
 // Ticket 33c: the closing check. Each planned run prints its status and what it spent in the ledger, settled and still
 // held. Every log is replayed from its recorded answers with nothing sent (e1:replay --check does one), and every
@@ -41,12 +44,13 @@ import { loadPriceCard } from '../e1/price-card.mjs';
 import { reconcile } from '../e1/reconcile.mjs';
 import { PROMPTS } from '../e1/prompt.mjs';
 import { checkCatalog, validKey } from '../e1/provider.mjs';
+import { EFFORTS } from '../e1/request.mjs';
 import { restartId } from '../e1/run.mjs';
 import { VOID_STATUSES, sha256 } from '../e1/run-log.mjs';
 import { OrderBudget, spendCeilingMicros } from '../order-recovery/budget.mjs';
 import { keysPath } from './run-e1-world-report.mjs';
 import { methods } from './verify-e1.mjs';
-import { LIVE_CARD, batchSystem, checkLog, logFiles } from './e1-replay.mjs';
+import { LIVE_CARD, LIVE_CARDS, batchSystem, checkLog, logFiles } from './e1-replay.mjs';
 
 export { LIVE_CARD };
 
@@ -76,16 +80,21 @@ export async function batchCommand(args, { dir = resolve(root, 'outputs/e1-runlo
   ceilingMicros, env = process.env, envFile = resolve(root, '.env'), fetchImpl = globalThis.fetch, fetchFor = () => fetchImpl } = {}) {
   const { values } = parseArgs({ args, options: { batch: { type: 'string' }, method: { type: 'string' },
     repeats: { type: 'string', default: String(PREREGISTERED.batch.runs_per_case) }, cases: { type: 'string' }, live: { type: 'boolean' },
-    'max-usd': { type: 'string' }, estimate: { type: 'boolean' }, prompt: { type: 'string' } } });
+    'max-usd': { type: 'string' }, estimate: { type: 'boolean' }, prompt: { type: 'string' },
+    model: { type: 'string' }, effort: { type: 'string' } } });
   requireThat(typeof values.batch === 'string' && NAME.test(values.batch), `give --batch <name>, letters, digits, _ and - only, not ${values.batch}`);
   const live = values.live === true;
   requireThat(!live || values.method === undefined, '--method is a code policy; a --live batch runs the model');
-  requireThat(live || (values['max-usd'] === undefined && !values.estimate && values.prompt === undefined), '--max-usd, --estimate and --prompt go with --live');
+  requireThat(live || !['max-usd', 'estimate', 'prompt', 'model', 'effort'].some(name => values[name] !== undefined),
+    '--max-usd, --estimate, --prompt, --model and --effort go with --live');
   const method = values.method ?? 'checklist';
   requireThat(live || METHODS.includes(method), `--method is one of ${METHODS.join(', ')}, not ${method}`);
   const capUsd = values['max-usd'];
   requireThat(!live || (/^\d+(\.\d{1,6})?$/.test(capUsd ?? '') && Number(capUsd) > 0), `a --live batch needs --max-usd <usd>, above 0, not ${capUsd}`);
   requireThat(!live || Object.hasOwn(PROMPTS, values.prompt ?? ''), `a --live batch needs --prompt ${Object.keys(PROMPTS).join(' or ')}, not ${values.prompt}`);
+  const { model = LIVE_CARD, effort = 'low' } = values;
+  requireThat(LIVE_CARDS.includes(model), `--model is ${LIVE_CARDS.join(' or ')}, not ${model}`);
+  requireThat(EFFORTS.includes(effort), `--effort is ${EFFORTS.join(' or ')}, not ${effort}`);
   const keyed = JSON.parse(readFileSync(keysPath, 'utf8')).cases, wanted = values.cases?.split(',') ?? keyed.map(c => c.id);
   for (const id of wanted) requireThat(keyed.some(c => c.id === id), `no development case ${id}`);
   const rows = loadDaily(), cases = keyed.filter(c => wanted.includes(c.id)).map(c => {
@@ -96,16 +105,17 @@ export async function batchCommand(args, { dir = resolve(root, 'outputs/e1-runlo
   const repeats = Number(values.repeats);
   if (!live) return codeBatch({ values, method, cases, repeats, dir, lockPath, log });
 
-  const card = loadPriceCard(LIVE_CARD), capMicros = Math.round(Number(capUsd) * 1e6);
+  const card = loadPriceCard(model), capMicros = Math.round(Number(capUsd) * 1e6);
   const key = values.estimate ? null : nebiusKey(env, envFile);
   const path = ledgerPath ?? sharedLedgerPath(), ceiling = ceilingMicros ?? spendCeilingMicros();
   // --estimate never writes the ledger: read-only, or an empty one in memory when none exists yet.
   const budget = !values.estimate ? new OrderBudget(path, ceiling)
     : existsSync(path) ? new OrderBudget(path, ceiling, { readOnly: true }) : new OrderBudget(':memory:', ceiling);
   try {
-    const plan = { batch: values.batch, cases, repeats, system: PROMPTS[values.prompt], dir };
+    const plan = { batch: values.batch, cases, repeats, effort, system: PROMPTS[values.prompt], dir };
     if (values.estimate) return estimate({ plan, budget, capMicros, card, log });
     await checkCatalog({ card, key, fetchImpl });
+    log(`batch ${values.batch}: model ${card.model}, effort ${effort}, prompt ${values.prompt}`);
     mkdirSync(join(dir, values.batch), { recursive: true });
     const folder = join(dir, values.batch);
     return await runBatch({ ...plan, card, apiKey: key, budget, capMicros, lockPath: lockPath ?? sharedLockPath(), fetchFor,
@@ -224,10 +234,10 @@ function startRefusal(plan, card) {
   if (existsSync(join(folder, 'controls', 'switch'))) return 'batch_switch_on: remove controls/switch to run the batch';
   if (!existsSync(pinned)) return null;
   const want = batchPin({ batch: plan.batch, harness: harnessVersion({ system: plan.system }), system: plan.system,
-    worldVersion: plan.cases[0].key.world_version, card, cases: plan.cases, repeats: plan.repeats });
+    worldVersion: plan.cases[0].key.world_version, card, effort: plan.effort, cases: plan.cases, repeats: plan.repeats });
   let have = null;
   try { have = JSON.parse(readFileSync(pinned, 'utf8')); } catch { /* an unreadable pin refuses too */ }
-  return samePin(have, want) ? null : `batch_pin_changed: ${pinned} holds another harness, prompt, world, card, case list or repeat count`;
+  return samePin(have, want) ? null : `batch_pin_changed: ${pinned} holds another harness, prompt, world, card, effort, case list or repeat count`;
 }
 
 function estimate({ plan, budget, capMicros, card, log }) {
@@ -244,14 +254,14 @@ function estimate({ plan, budget, capMicros, card, log }) {
   const left = budget.ceilingMicros - budget.usedMicros(), toRun = fresh + restarting;
   const gate = PREREGISTERED.gate_batch;
   const figures = {
-    batch: plan.batch, model: card.model, prompt_version: sha256(plan.system), planned: stands.length, closed: stands.length - toRun, to_run: toRun,
+    batch: plan.batch, model: card.model, effort: plan.effort, prompt_version: sha256(plan.system), planned: stands.length, closed: stands.length - toRun, to_run: toRun,
     worst_first_attempts_micros: toRun * runMicros, worst_with_restarts_micros: (2 * fresh + restarting) * runMicros,
     planning_micros: Math.round(toRun * gate.planning_usd * 1e6 / gate.runs), expected_micros: Math.round(toRun * gate.expected_usd * 1e6 / gate.runs),
     held_micros: held, cap_micros: capMicros, ceiling_micros: budget.ceilingMicros, ceiling_left_micros: left,
   };
   figures.most_this_start_micros = Math.max(0, Math.min(figures.worst_with_restarts_micros, capMicros - held, left));
   log(`batch ${plan.batch}: ${stands.length} planned runs (${plan.cases.length} cases x ${plan.repeats}), ${figures.closed} closed, ${toRun} to run (${restarting} as restarts)`);
-  log(`model ${card.model}, prompt version ${figures.prompt_version.slice(0, 12)}, run cap ${usd(runMicros)}`);
+  log(`model ${card.model}, effort ${plan.effort}, prompt version ${figures.prompt_version.slice(0, 12)}, run cap ${usd(runMicros)}`);
   log(`worst case: ${usd(figures.worst_first_attempts_micros)} first attempts, ${usd(figures.worst_with_restarts_micros)} if every one restarts`);
   log(`planning ${usd(figures.planning_micros)}, expected ${usd(figures.expected_micros)} (gate batch rates, ${gate.runs} runs)`);
   log(`batch cap ${usd(capMicros)}, already held by this batch ${usd(held)}; ceiling ${usd(budget.ceilingMicros)}, ${usd(left)} left`);

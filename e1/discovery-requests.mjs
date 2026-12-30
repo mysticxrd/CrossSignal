@@ -53,9 +53,9 @@ function message({ role, content, tool_call_id, tool_calls }) {
   throw Error('Unknown historical role');
 }
 
-function historicalBody(model, tools, messages, forced) {
+function historicalBody(model, effort, tools, messages, forced) {
   return {
-    model, temperature: 1, reasoning_effort: 'low', max_completion_tokens: 8192,
+    model, temperature: 1, reasoning_effort: effort, max_completion_tokens: 8192,
     stream: false, n: 1, store: false,
     tool_choice: forced ? { type: 'function', function: { name: 'propose' } } : 'required',
     tools: forced ? tools.filter(t => t.function.name === 'propose') : tools, messages,
@@ -145,7 +145,7 @@ function reconstruct(source) {
       if (intent.purpose !== undefined || typeof intent.forced !== 'boolean') return failed();
       messages.push(...delta);
       if (messages[1].role !== 'user' || typeof messages[1].content !== 'string') return failed();
-      body = historicalBody(pin.card.model, tools, messages, intent.forced);
+      body = historicalBody(pin.card.model, pin.effort ?? 'low', tools, messages, intent.forced);
     }
     const payload = JSON.stringify(body);
     if (Buffer.byteLength(payload) !== intent.request_bytes || sha256(payload) !== intent.request_sha256) return failed();

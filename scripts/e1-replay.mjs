@@ -18,6 +18,8 @@ const fixtures = fileURLToPath(new URL('../tests/fixtures/e1-runlogs/v1/', impor
 export const logFiles = folder => readdirSync(folder).filter(f => f.endsWith('.jsonl') && !f.endsWith('.sim.jsonl')).sort();
 // The agent's price card (section 9 decision 1): a --live batch pins it (scripts/e1-batch.mjs).
 export const LIVE_CARD = 'deepseek-v4.1-flash-1017';
+// Every card a --live batch may name: the agent's, and the newer model it is compared with.
+export const LIVE_CARDS = Object.freeze([LIVE_CARD, 'deepseek-v4.1-flash-1214']);
 
 // The agent prompt a batch pinned to `harness` ran under (ticket 34): the one whose harness version it is, or else
 // version 3, which then replays as harness_changed. Ticket 45C2: a pin from before it names no prompt version, and
@@ -28,8 +30,8 @@ export const agentPromptFor = harness => AGENT_PROMPTS.find(system => harnessVer
 // The card and system prompt a pinned batch replays with: the agent's (ticket 33c), the one its pin names (ticket
 // 45C2) or else agentPromptFor's, or a code policy's; null for any other card, whose turns could not be rebuilt.
 function replayable({ card, harness_version: harness, prompt_version: version }) {
-  if (card?.id === LIVE_CARD) {
-    return { card: loadPriceCard(LIVE_CARD), system: AGENT_PROMPTS.find(system => sha256(system) === version) ?? agentPromptFor(harness) };
+  if (LIVE_CARDS.includes(card?.id)) {
+    return { card: loadPriceCard(card.id), system: AGENT_PROMPTS.find(system => sha256(system) === version) ?? agentPromptFor(harness) };
   }
   const method = /^code-(.+)$/.exec(card?.id ?? '')?.[1];
   return method ? { card: codeCard(method), system: batchSystem(method) } : null;
@@ -50,7 +52,7 @@ export async function checkLog(path, { fixedTime = false } = {}) {
   const world = buildCase(spec), rebuild = fix => buildCase({ ...spec, fix });
   if (world.hash !== c.key.world_hash || world.version.id !== header.world_version)
     throw new Error(`replay_mismatch: ${header.run_id} seq 0 regenerated world differs from ${c.id}'s pinned world`);
-  const result = await replayRecording(recording, { world, key: c.key, rebuild, card: batch.card, system: known.system, fixedTime });
+  const result = await replayRecording(recording, { world, key: c.key, rebuild, card: batch.card, effort: batch.effort, system: known.system, fixedTime });
   if (result.status !== 'reproduced') await checkRecordedWorld(recording.events, world, c.key, toolsetOf(known.system).toolset);
   return result;
 }
