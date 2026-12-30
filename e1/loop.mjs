@@ -7,7 +7,8 @@
 // An intent line is on disk before every send and every call (section 7 decision 1), so a crash leaves it dangling
 // and the crash closer (run-log.mjs) closes the file `crashed`.
 //
-// Provider trouble voids the run (ticket 15b), citing every attempt. Two clocks (spec F6): agent time counts model
+// Provider trouble voids the run (ticket 15b), citing every attempt; a request the provider refuses as wrong (400,
+// 413, 422) is the harness's own bug and fails it as `harness_error`. Two clocks (spec F6): agent time counts model
 // and tool time only, and 15 minutes of it fails the run as `run_timeout`; the provider's backoff stays off it, and
 // 30 minutes of wall time voids the run as `provider_unavailable`. A send error the loop doesn't know is not
 // caught: the run log stays open and the crash closer closes it.
@@ -18,7 +19,7 @@ import { reserveMicros } from './price-card.mjs';
 import { sendE1 } from './provider.mjs';
 import { e1Request } from './request.mjs';
 import { renderProposal } from './render.mjs';
-import { VOID_STATUSES, closeNotRun, sha256 } from './run-log.mjs';
+import { REFUSED_STATUSES, VOID_STATUSES, closeNotRun, sha256 } from './run-log.mjs';
 import { SHORTEN, SHORTEN_PROMPT, chars, judgeShortening, shortenRequest, summaryOnly } from './shorten.mjs';
 import { ist } from './tools/core.mjs';
 
@@ -57,18 +58,20 @@ export const wireCall = call => call && typeof call === 'object' ? { id: call.id
 // the loop cut for a cap (the 6th read of a turn, or one past the 30th) was never made, so it is not counted.
 export const countCalls = events => events.filter(e => e.type === 'call_outcome' && e.counted).length;
 
-// The void status for a send's error (section 4 decision 7; spec F6), or null for one the loop doesn't know, which
-// it leaves to the crash closer. Every HTTP failure is the provider's, whatever its status: retries spent on 429/5xx,
-// or a status no retry helps. A ledger busy or locked past its 5 s timeout, or one whose accounting no longer
-// matches, is `ledger_unavailable`; any other SQLite error (a constraint, an unclaimed run) is a harness bug and crashes.
+// The status a send's error ends the run with (section 4 decision 7; spec F6), or null for one the loop doesn't know,
+// which it leaves to the crash closer. An HTTP failure goes by its last attempt: a refused request is a fail, and
+// every other status voids (retries spent on 429/5xx, a rejected key, no credit, a missing model). A ledger busy or
+// locked past its 5 s timeout, or one whose accounting no longer matches, is `ledger_unavailable`; any other SQLite
+// error (a constraint, an unclaimed run) is a harness bug and crashes.
 const PROVIDER_ERRORS = new Set(['provider_http_failure', 'request_timeout', 'invalid_provider_json', 'incomplete_provider_output',
   'provider_candidate_mismatch', 'provider_usage_uncheckable', 'provider_response_size_limit', 'provider_secret_echo']);
 // Node's fetch (undici) fails a connection with TypeError('fetch failed'), and a body cut off mid-read with
 // TypeError('terminated'); both carry an undici socket or connect error as their cause.
 const transportFailure = error => error instanceof TypeError
   && (['fetch failed', 'terminated'].includes(error.message) || /^(UND_ERR|ECONN|ETIMEDOUT|EPIPE)/.test(error.cause?.code ?? ''));
-export function voidStatus(error) {
+export function sendErrorStatus(error) {
   const name = error?.message;
+  if (name === 'provider_http_failure' && REFUSED_STATUSES.has(error.attempts?.at(-1)?.httpStatus)) return 'harness_error';
   if (PROVIDER_ERRORS.has(name) || transportFailure(error)) return 'provider_unavailable';
   if (name === 'provider_model_mismatch') return 'model_version_changed';
   if (name === 'spend_ceiling_reached' || name === 'reservation_bound_broken') return name;
@@ -126,7 +129,7 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
     if (bytes > caps.send_bytes) return end('context_overflow', { request_bytes: bytes });
     const sending = await transmit(body, payload, { forced, ...(forced && { forced_by: forcedBy }), new_messages: body.messages.slice(logged) });
     logged = body.messages.length;
-    if (sending.voided) return end(...sending.voided);
+    if (sending.ended) return end(...sending.ended);
     // The time caps are checked before each send and each call, not here: a reply that arrives after a cap is paid
     // for, so a lone valid proposal in it still counts, while any read it asks for is not run.
     const result = sending.result;
@@ -154,7 +157,7 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
       if (name === 'propose') {
         const outcome = await answer(call, lone ? null : refusal('alone', { tool: name }), { counted: false, proposal: lone });
         if (outcome.harnessError) return end('harness_error', { error: outcome.harnessError });
-        if (outcome.voided) return end(...outcome.voided);
+        if (outcome.ended) return end(...outcome.ended);
         if (outcome.overdue) return end(outcome.overdue);
         if (outcome.proposed) {
           const shortened = outcome.shortening?.accepted ? { summary_shortened: outcome.shortening } : {};
@@ -227,7 +230,7 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
     let shortening = null, overdue = null;
     if (proposal && byLoop === null && summaryOnly(envelope) && caps.shorten_tries > 0 && card.provider !== 'code') {
       const tried = await shorten(args.summary);
-      if (tried.voided) return { voided: tried.voided };
+      if (tried.ended) return { ended: tried.ended };
       shortening = tried.shortening;
       overdue = tried.overdue ?? null;
       if (shortening.accepted) {
@@ -268,7 +271,7 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
       if (caps.run_micros - spent < reserveMicros(card, Buffer.byteLength(payload), SHORTEN.output_tokens)) { money = true; break; }
       tries += 1;
       const sending = await transmit(body, payload, { purpose: 'shorten_summary', try: tries, new_messages: body.messages.slice(1) });
-      if (sending.voided) return { voided: sending.voided };
+      if (sending.ended) return { ended: sending.ended };
       sends.push(sending.intent);
       last = judgeShortening(original, sending.result.message.content);
       if (last.accepted) {
@@ -282,7 +285,8 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
   }
 
   // One send: its intent, its attempts and outcome in the run log, its charge and agent time. Returns { result, intent }
-  // or, on provider or ledger trouble, { voided: [status, fields] } for `end`; an error the loop doesn't know is thrown.
+  // or, on a refused request or provider or ledger trouble, { ended: [status, fields] } for `end`;
+  // an error the loop doesn't know is thrown.
   async function transmit(body, payload, fields) {
     sent += 1;
     const intent = log.append('send_intent', { turn, send: sent, ...fields,
@@ -306,9 +310,9 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
           persisted = true;
         } });
     } catch (error) {
-      const status = voidStatus(error);
+      const status = sendErrorStatus(error);
       if (status === null) throw error;
-      // The void cites every attempt, unless the answer was already logged and only the ledger's settle failed. A
+      // The log cites every attempt, unless the answer was already logged and only the ledger's settle failed. A
       // broken reservation bound keeps the answer it came with as the send's outcome.
       const made = error.attempts ?? [];
       if (!persisted) for (const a of made) log.append('send_attempt', attemptFields(intent.seq, a));
@@ -318,7 +322,7 @@ export async function runLoop({ log, runId, card, key, budget, system, trigger, 
       }
       charge(made, false);
       agentMs += ms() - before - waited;
-      return { voided: [status, { error: error.message, send: intent.seq, attempts: made.length }] };
+      return { ended: [status, { error: error.message, send: intent.seq, attempts: made.length }] };
     }
     charge(result.attempts, true);
     agentMs += ms() - before - waited;

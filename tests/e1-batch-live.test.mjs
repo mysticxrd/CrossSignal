@@ -213,15 +213,30 @@ test('an empty NEBIUS_API_KEY falls back to .env', async t => {
   assert.equal(sent.catalog, 1);
 });
 
-test('a void run is printed with the provider\'s error, and the key stays hidden', { timeout: 120_000 }, async t => {
+test('a refused request is printed with the provider\'s error, runs once, and the key stays hidden', { timeout: 120_000 }, async t => {
   const at = place(t), lines = [];
   const chat = async () => new Response(JSON.stringify({ error: { message: `bad request for key ${KEY}` } }), { status: 400 });
+  const { sent, options } = stubs(at, { chat });
+  const runs = await batchCommand(live('L10', 'dev-01', '6'), { ...options, log: l => lines.push(l) });
+  assert.deepEqual([runs.map(r => r.status), sent.chat], [['harness_error'], 1]);
+  const [{ verdict }] = await gradedLogs(join(at.dir, 'L10'));
+  assert.deepEqual([verdict.scored, verdict.pass, verdict.broken], [true, false, undefined], 'a scored fail, its log not broken');
+  assert.notEqual(verdict.coverage, null, 'the grader still says what the run had seen');
+  const printed = lines.join('\n');
+  assert.match(printed, new RegExp(`harness_error ${runIdOf('L10', 'dev-01')}: provider_http_failure`));
+  assert.match(printed, /attempt 1, HTTP 400: .*bad request for key \[REDACTED_API_KEY\]/);
+  assert.ok(!printed.includes(KEY));
+});
+
+test('a void run is printed with the provider\'s error, and the key stays hidden', { timeout: 120_000 }, async t => {
+  const at = place(t), lines = [];
+  const chat = async () => new Response(JSON.stringify({ error: { message: `bad key ${KEY}` } }), { status: 401 });
   const { options } = stubs(at, { chat });
   const runs = await batchCommand(live('L9', 'dev-01', '6'), { ...options, log: l => lines.push(l) });
   assert.deepEqual(runs.map(r => r.status), ['not_scored'], 'a void first attempt restarts once, and the restart is void too');
   const printed = lines.join('\n');
   for (const id of [runIdOf('L9', 'dev-01'), restartId(runIdOf('L9', 'dev-01'))]) assert.match(printed, new RegExp(`provider_unavailable ${id}: provider_http_failure`));
-  assert.match(printed, /attempt 1, HTTP 400: .*bad request for key \[REDACTED_API_KEY\]/);
+  assert.match(printed, /attempt 1, HTTP 401: .*bad key \[REDACTED_API_KEY\]/);
   assert.ok(!printed.includes(KEY));
 });
 
