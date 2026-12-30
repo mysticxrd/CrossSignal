@@ -14,6 +14,7 @@ import { PROMPTS } from '../e1/prompt.mjs';
 import { sha256, verifyChain } from '../e1/run-log.mjs';
 import { storeTime } from '../e1/world.mjs';
 import { runBranch } from '../merchant-demo/branches.mjs';
+import { historyOf } from '../merchant-demo/history.mjs';
 import { readIncident } from '../merchant-demo/incident.mjs';
 import { STORES, checkRun, demoStore, draftIncident } from '../merchant-demo/recording.mjs';
 import { LIVE_CARD } from './e1-batch.mjs';
@@ -84,12 +85,13 @@ export async function recorded({ store: spec, log, file, title, steps, findings 
 }
 export const recordedText = async (incident, path) => `${JSON.stringify(await recorded(incident, path), null, 1)}\n`;
 
-// What follows an approval and a rejection, or changing nothing, each carried out on its own copy of the store. The 48
+// The store's own week, and what follows an approval and a rejection, or changing nothing, each carried out on its own copy of the store. The 48
 // hours start at the alert, as the page says. The second run asked to look again a day later, so its own watch did.
 async function prepare(draft, { spec, store, events }) {
   const from = { proposal: events.find(e => e.type === 'proposal').arguments, starts_at: events.find(e => e.type === 'decision').approval.world_state_hash,
     follows: draft.source.investigation.log_sha256 };
   draft.source.consequences = { kind: 'simulated', world_version: store.key.world_version };
+  draft.history = await historyOf(store);
   for (const [name, approved] of draft.proposal ? [['approve', true], ['reject', false]] : [['monitor', true]]) draft.branches[name] = await runBranch({ ...from, store: demoStore(spec), approved });
 }
 

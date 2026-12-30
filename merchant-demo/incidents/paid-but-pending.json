@@ -1244,6 +1244,7 @@
    }
   ]
  },
+ "history": null,
  "proposal": {
   "actions": [
    "mark_orders_paid"
@@ -1287,10 +1288,28 @@
     1046
    ],
    "connection_repaired": false,
-   "newly_stuck": {
-    "orders": 4,
-    "paise": 800000
-   },
+   "newly_stuck": [
+    {
+     "id": 1051,
+     "placed_at": 1796394600,
+     "paise": 200000
+    },
+    {
+     "id": 1052,
+     "placed_at": 1796427000,
+     "paise": 200000
+    },
+    {
+     "id": 1053,
+     "placed_at": 1796459400,
+     "paise": 200000
+    },
+    {
+     "id": 1054,
+     "placed_at": 1796491800,
+     "paise": 200000
+    }
+   ],
    "windows": [
     {
      "from": 1796373000,

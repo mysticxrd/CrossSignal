@@ -1381,6 +1381,579 @@
    }
   ]
  },
+ "history": {
+  "days": [
+   {
+    "from": 1794389400,
+    "to": 1794475800,
+    "revenue_paise": 26585188,
+    "paid_orders": 51,
+    "week_before": {
+     "revenue_paise": 19299554,
+     "paid_orders": 29
+    }
+   },
+   {
+    "from": 1794475800,
+    "to": 1794562200,
+    "revenue_paise": 43959071,
+    "paid_orders": 71,
+    "week_before": {
+     "revenue_paise": 16117767,
+     "paid_orders": 29
+    }
+   },
+   {
+    "from": 1794562200,
+    "to": 1794648600,
+    "revenue_paise": 38382118,
+    "paid_orders": 57,
+    "week_before": {
+     "revenue_paise": 30100645,
+     "paid_orders": 43
+    }
+   },
+   {
+    "from": 1794648600,
+    "to": 1794735000,
+    "revenue_paise": 13550212,
+    "paid_orders": 24,
+    "week_before": {
+     "revenue_paise": 21332128,
+     "paid_orders": 24
+    }
+   },
+   {
+    "from": 1794735000,
+    "to": 1794821400,
+    "revenue_paise": 29859643,
+    "paid_orders": 44,
+    "week_before": {
+     "revenue_paise": 30854065,
+     "paid_orders": 37
+    }
+   },
+   {
+    "from": 1794821400,
+    "to": 1794907800,
+    "revenue_paise": 48608465,
+    "paid_orders": 85,
+    "week_before": {
+     "revenue_paise": 26922981,
+     "paid_orders": 50
+    }
+   },
+   {
+    "from": 1794907800,
+    "to": 1794994200,
+    "revenue_paise": 33283125,
+    "paid_orders": 58,
+    "week_before": {
+     "revenue_paise": 44807253,
+     "paid_orders": 73
+    }
+   }
+  ],
+  "orders": [
+   {
+    "id": 10779,
+    "placed_at": 1794910359,
+    "paise": 496413,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10780,
+    "placed_at": 1794910540,
+    "paise": 220231,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10781,
+    "placed_at": 1794915420,
+    "paise": 283963,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10782,
+    "placed_at": 1794915551,
+    "paise": 1106819,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10783,
+    "placed_at": 1794916032,
+    "paise": 321674,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10784,
+    "placed_at": 1794917812,
+    "paise": 388711,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10785,
+    "placed_at": 1794918243,
+    "paise": 404680,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10786,
+    "placed_at": 1794918336,
+    "paise": 823557,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10787,
+    "placed_at": 1794918708,
+    "paise": 356947,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10788,
+    "placed_at": 1794918866,
+    "paise": 304762,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10789,
+    "placed_at": 1794919150,
+    "paise": 207065,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10790,
+    "placed_at": 1794919499,
+    "paise": 812375,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10791,
+    "placed_at": 1794919620,
+    "paise": 748730,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10792,
+    "placed_at": 1794919701,
+    "paise": 328439,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10793,
+    "placed_at": 1794920323,
+    "paise": 495960,
+    "status": "failed",
+    "payment": "failed"
+   },
+   {
+    "id": 10794,
+    "placed_at": 1794920540,
+    "paise": 908397,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10795,
+    "placed_at": 1794920696,
+    "paise": 534653,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10796,
+    "placed_at": 1794921376,
+    "paise": 354379,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10797,
+    "placed_at": 1794921478,
+    "paise": 912719,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10798,
+    "placed_at": 1794921789,
+    "paise": 217856,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10799,
+    "placed_at": 1794921810,
+    "paise": 383617,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10800,
+    "placed_at": 1794921936,
+    "paise": 1517064,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10801,
+    "placed_at": 1794922401,
+    "paise": 175869,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10802,
+    "placed_at": 1794922463,
+    "paise": 213082,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10803,
+    "placed_at": 1794923125,
+    "paise": 446098,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10804,
+    "placed_at": 1794923791,
+    "paise": 412429,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10805,
+    "placed_at": 1794924120,
+    "paise": 840843,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10806,
+    "placed_at": 1794924847,
+    "paise": 458292,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10807,
+    "placed_at": 1794925907,
+    "paise": 452964,
+    "status": "failed",
+    "payment": "failed"
+   },
+   {
+    "id": 10808,
+    "placed_at": 1794927471,
+    "paise": 544094,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10809,
+    "placed_at": 1794927501,
+    "paise": 395728,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10810,
+    "placed_at": 1794927972,
+    "paise": 634706,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10811,
+    "placed_at": 1794928800,
+    "paise": 528366,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10812,
+    "placed_at": 1794928939,
+    "paise": 166906,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10813,
+    "placed_at": 1794928965,
+    "paise": 300547,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10814,
+    "placed_at": 1794929665,
+    "paise": 240236,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10815,
+    "placed_at": 1794930430,
+    "paise": 926647,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10816,
+    "placed_at": 1794930523,
+    "paise": 228967,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10817,
+    "placed_at": 1794930787,
+    "paise": 1680682,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10818,
+    "placed_at": 1794931052,
+    "paise": 585600,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10819,
+    "placed_at": 1794931183,
+    "paise": 474365,
+    "status": "failed",
+    "payment": "failed"
+   },
+   {
+    "id": 10820,
+    "placed_at": 1794931929,
+    "paise": 863313,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10821,
+    "placed_at": 1794932211,
+    "paise": 429323,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10822,
+    "placed_at": 1794933789,
+    "paise": 370698,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10823,
+    "placed_at": 1794933893,
+    "paise": 1223332,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10824,
+    "placed_at": 1794934894,
+    "paise": 202974,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10825,
+    "placed_at": 1794935607,
+    "paise": 1104495,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10826,
+    "placed_at": 1794935959,
+    "paise": 315672,
+    "status": "failed",
+    "payment": "failed"
+   },
+   {
+    "id": 10827,
+    "placed_at": 1794936084,
+    "paise": 332450,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10828,
+    "placed_at": 1794937044,
+    "paise": 1231300,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10829,
+    "placed_at": 1794938511,
+    "paise": 242908,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10830,
+    "placed_at": 1794939014,
+    "paise": 951992,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10831,
+    "placed_at": 1794945424,
+    "paise": 1148574,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10832,
+    "placed_at": 1794950937,
+    "paise": 441922,
+    "status": "failed",
+    "payment": "failed"
+   },
+   {
+    "id": 10833,
+    "placed_at": 1794954676,
+    "paise": 643798,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10834,
+    "placed_at": 1794962228,
+    "paise": 378739,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10835,
+    "placed_at": 1794972396,
+    "paise": 736925,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10836,
+    "placed_at": 1794972687,
+    "paise": 307311,
+    "status": "pending",
+    "payment": "captured"
+   },
+   {
+    "id": 10837,
+    "placed_at": 1794973060,
+    "paise": 1734859,
+    "status": "failed",
+    "payment": "failed"
+   },
+   {
+    "id": 10838,
+    "placed_at": 1794974211,
+    "paise": 732621,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10839,
+    "placed_at": 1794977150,
+    "paise": 313544,
+    "status": "pending",
+    "payment": "captured"
+   },
+   {
+    "id": 10840,
+    "placed_at": 1794978663,
+    "paise": 115447,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10841,
+    "placed_at": 1794983532,
+    "paise": 257612,
+    "status": "pending",
+    "payment": "captured"
+   },
+   {
+    "id": 10842,
+    "placed_at": 1794984758,
+    "paise": 223107,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10843,
+    "placed_at": 1794985805,
+    "paise": 331589,
+    "status": "pending",
+    "payment": "captured"
+   },
+   {
+    "id": 10844,
+    "placed_at": 1794987689,
+    "paise": 791788,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10845,
+    "placed_at": 1794987781,
+    "paise": 563722,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10846,
+    "placed_at": 1794989080,
+    "paise": 422785,
+    "status": "pending",
+    "payment": "captured"
+   },
+   {
+    "id": 10847,
+    "placed_at": 1794990270,
+    "paise": 490418,
+    "status": "pending",
+    "payment": "captured"
+   },
+   {
+    "id": 10848,
+    "placed_at": 1794990395,
+    "paise": 583476,
+    "status": "processing",
+    "payment": "captured"
+   },
+   {
+    "id": 10849,
+    "placed_at": 1794992786,
+    "paise": 601488,
+    "status": "pending",
+    "payment": "captured"
+   }
+  ]
+ },
  "proposal": {
   "actions": [
    "mark_orders_paid"
@@ -1429,10 +2002,303 @@
     10849
    ],
    "connection_repaired": false,
-   "newly_stuck": {
-    "orders": 59,
-    "paise": 64627687
-   },
+   "newly_stuck": [
+    {
+     "id": 10850,
+     "placed_at": 1794994845,
+     "paise": 415619
+    },
+    {
+     "id": 10851,
+     "placed_at": 1794995280,
+     "paise": 719897
+    },
+    {
+     "id": 10852,
+     "placed_at": 1794997747,
+     "paise": 612743
+    },
+    {
+     "id": 10853,
+     "placed_at": 1794998282,
+     "paise": 1096621
+    },
+    {
+     "id": 10855,
+     "placed_at": 1794998825,
+     "paise": 448370
+    },
+    {
+     "id": 10857,
+     "placed_at": 1795000030,
+     "paise": 370223
+    },
+    {
+     "id": 10860,
+     "placed_at": 1795001174,
+     "paise": 4292447
+    },
+    {
+     "id": 10861,
+     "placed_at": 1795001372,
+     "paise": 705569
+    },
+    {
+     "id": 10862,
+     "placed_at": 1795001750,
+     "paise": 336287
+    },
+    {
+     "id": 10865,
+     "placed_at": 1795008159,
+     "paise": 1329275
+    },
+    {
+     "id": 10868,
+     "placed_at": 1795008960,
+     "paise": 359915
+    },
+    {
+     "id": 10871,
+     "placed_at": 1795009768,
+     "paise": 476746
+    },
+    {
+     "id": 10873,
+     "placed_at": 1795010646,
+     "paise": 474050
+    },
+    {
+     "id": 10876,
+     "placed_at": 1795012104,
+     "paise": 366725
+    },
+    {
+     "id": 10877,
+     "placed_at": 1795012475,
+     "paise": 859369
+    },
+    {
+     "id": 10879,
+     "placed_at": 1795013309,
+     "paise": 316810
+    },
+    {
+     "id": 10880,
+     "placed_at": 1795014459,
+     "paise": 487371
+    },
+    {
+     "id": 10882,
+     "placed_at": 1795015331,
+     "paise": 432132
+    },
+    {
+     "id": 10884,
+     "placed_at": 1795017281,
+     "paise": 296007
+    },
+    {
+     "id": 10885,
+     "placed_at": 1795018700,
+     "paise": 382903
+    },
+    {
+     "id": 10886,
+     "placed_at": 1795019906,
+     "paise": 2222865
+    },
+    {
+     "id": 10888,
+     "placed_at": 1795020895,
+     "paise": 582255
+    },
+    {
+     "id": 10892,
+     "placed_at": 1795026562,
+     "paise": 2473865
+    },
+    {
+     "id": 10894,
+     "placed_at": 1795033694,
+     "paise": 2637100
+    },
+    {
+     "id": 10896,
+     "placed_at": 1795053778,
+     "paise": 1053708
+    },
+    {
+     "id": 10897,
+     "placed_at": 1795055625,
+     "paise": 3074451
+    },
+    {
+     "id": 10898,
+     "placed_at": 1795057660,
+     "paise": 567102
+    },
+    {
+     "id": 10901,
+     "placed_at": 1795064962,
+     "paise": 1478413
+    },
+    {
+     "id": 10904,
+     "placed_at": 1795068254,
+     "paise": 2162112
+    },
+    {
+     "id": 10909,
+     "placed_at": 1795071348,
+     "paise": 880370
+    },
+    {
+     "id": 10911,
+     "placed_at": 1795076000,
+     "paise": 1095704
+    },
+    {
+     "id": 10912,
+     "placed_at": 1795076967,
+     "paise": 1188626
+    },
+    {
+     "id": 10914,
+     "placed_at": 1795085414,
+     "paise": 331526
+    },
+    {
+     "id": 10918,
+     "placed_at": 1795089451,
+     "paise": 2655143
+    },
+    {
+     "id": 10920,
+     "placed_at": 1795092847,
+     "paise": 1539160
+    },
+    {
+     "id": 10921,
+     "placed_at": 1795094079,
+     "paise": 272373
+    },
+    {
+     "id": 10923,
+     "placed_at": 1795097544,
+     "paise": 888824
+    },
+    {
+     "id": 10924,
+     "placed_at": 1795097956,
+     "paise": 980376
+    },
+    {
+     "id": 10928,
+     "placed_at": 1795099957,
+     "paise": 397576
+    },
+    {
+     "id": 10929,
+     "placed_at": 1795100084,
+     "paise": 1148617
+    },
+    {
+     "id": 10931,
+     "placed_at": 1795101082,
+     "paise": 1325902
+    },
+    {
+     "id": 10933,
+     "placed_at": 1795101818,
+     "paise": 2144725
+    },
+    {
+     "id": 10934,
+     "placed_at": 1795101863,
+     "paise": 1081093
+    },
+    {
+     "id": 10935,
+     "placed_at": 1795102552,
+     "paise": 754731
+    },
+    {
+     "id": 10937,
+     "placed_at": 1795103063,
+     "paise": 894579
+    },
+    {
+     "id": 10942,
+     "placed_at": 1795106168,
+     "paise": 1053524
+    },
+    {
+     "id": 10944,
+     "placed_at": 1795108209,
+     "paise": 1104275
+    },
+    {
+     "id": 10948,
+     "placed_at": 1795119585,
+     "paise": 1389084
+    },
+    {
+     "id": 10950,
+     "placed_at": 1795135803,
+     "paise": 1460207
+    },
+    {
+     "id": 10951,
+     "placed_at": 1795140167,
+     "paise": 738313
+    },
+    {
+     "id": 10952,
+     "placed_at": 1795140284,
+     "paise": 1183015
+    },
+    {
+     "id": 10953,
+     "placed_at": 1795146280,
+     "paise": 1466692
+    },
+    {
+     "id": 10956,
+     "placed_at": 1795147728,
+     "paise": 802161
+    },
+    {
+     "id": 10957,
+     "placed_at": 1795149041,
+     "paise": 1178251
+    },
+    {
+     "id": 10959,
+     "placed_at": 1795150302,
+     "paise": 419937
+    },
+    {
+     "id": 10961,
+     "placed_at": 1795151019,
+     "paise": 528840
+    },
+    {
+     "id": 10962,
+     "placed_at": 1795152292,
+     "paise": 2202823
+    },
+    {
+     "id": 10963,
+     "placed_at": 1795156061,
+     "paise": 609832
+    },
+    {
+     "id": 10967,
+     "placed_at": 1795160019,
+     "paise": 1880458
+    }
+   ],
    "windows": [
     {
      "from": 1794994200,

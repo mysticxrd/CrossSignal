@@ -16,11 +16,12 @@ import { openSimulator } from '../e1/simulator.mjs';
 import { snapshotWorld } from '../e1/verifier.mjs';
 import { watchResult } from '../e1/watch.mjs';
 
-// The orders a store has pending although Razorpay holds the money for them: order number to paise.
+// The orders a store has pending although Razorpay holds the money for them, by order number.
 async function stuckOrders(backend) {
   const { orders, links, payments } = await snapshotWorld(backend);
   const paid = new Set(Object.values(payments).filter(p => p.status === 'captured').map(p => p.order_id));
-  return new Map(Object.values(orders).filter(o => o.status === 'pending' && paid.has(links[o.woo_id])).map(o => [o.woo_id, o.total_paise]));
+  return new Map(Object.values(orders).filter(o => o.status === 'pending' && paid.has(links[o.woo_id]))
+    .map(o => [o.woo_id, { id: o.woo_id, placed_at: o.created_at, paise: o.total_paise }]));
 }
 
 // One branch of `store` (demoStore's shape). `follows` is the recording's log hash, and `starts_at` the state its own
@@ -45,12 +46,12 @@ export async function runBranch({ store, proposal, approved, follows, starts_at 
     const { windows } = await watchResult({ backend, clock, events: [], calendar: world.calendar });
     requireThat(proposal.effects.length || stateHash() === starts_at, 'merchant demo: changing nothing changed the store');
     // The watch has moved the clock 48 hours on. An order stuck before the decision is the fix's business, not a new one.
-    const fresh = [...await stuckOrders(backend)].filter(([id]) => !before.has(id)).map(([, paise]) => paise);
+    const fresh = [...(await stuckOrders(backend)).values()].filter(({ id }) => !before.has(id));
     return { follows, applied,
       // A repair that was carried out and holds 48 hours on. A connection that is only working was not repaired, and a broken
       // one still reads as active at the alert: Razorpay switches it off after a day of failures.
       connection_repaired: proposal.effects.some(e => e.type === 'enable_webhook') && (await backend.fetchWebhook()).body.active,
-      newly_stuck: { orders: fresh.length, paise: fresh.reduce((sum, paise) => sum + paise, 0) },
+      newly_stuck: fresh.sort((a, b) => a.placed_at - b.placed_at || a.id - b.id),
       windows: windows.map(({ from, to, revenue_paise, sale_week, weeks }) => ({ from, to, revenue_paise, sale_week, weeks })) };
   } finally {
     try { sim.close(); log.close('crashed'); } finally { rmSync(dir, { recursive: true, force: true }); }

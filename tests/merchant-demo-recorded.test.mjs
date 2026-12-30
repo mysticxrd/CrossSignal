@@ -74,14 +74,54 @@ test('approving marks the seven paid and repairs nothing, and gives the revenue 
 
 test('while the connection stays broken more orders get stuck, and repairing it as well stops that', async () => {
   // Counted apart from this code on 2026-12-26: 66 pending orders with a captured payment after the 48 hours, seven of them the proposed ones.
-  assert.deepEqual(read().branches.approve.newly_stuck, { orders: 59, paise: 64627687 });
+  const { list, ...stuck } = read().branches.approve.newly_stuck;
+  assert.deepEqual([stuck, list.length], [{ orders: 59, paise: 64627687 }, 59]);
   const { effects, ...rest } = logged('proposal')[0].arguments;
   const both = await branch({ proposal: { ...rest, effects: [...effects, { type: 'enable_webhook', order_ids: [] }] } });
-  assert.deepEqual([both.applied.length, both.connection_repaired, both.newly_stuck], [7, true, { orders: 0, paise: 0 }]);
+  assert.deepEqual([both.applied.length, both.connection_repaired, both.newly_stuck], [7, true, []]);
   // The money is the same either way: what is not stuck is counted as revenue.
   const earned = ({ windows }) => windows.reduce((sum, w) => sum + w.revenue_paise, 0);
   assert.equal(earned(both), earned(read().branches.approve) + 64627687);
 });
+
+// What each day and order of a history says, as [revenue, a week earlier, paid orders, a week earlier, past the alert line].
+const historyIn = text => readIncident(JSON.parse(text)).history;
+test('the week before each alert is the store\'s own, and ends at the alert', () => {
+  // Counted apart from this code on 2026-12-31, from the store's orders and when each was paid.
+  const DAYS = { first: [[26585188, 19299554, 51, 29, false], [43959071, 16117767, 71, 29, false], [38382118, 30100645, 57, 43, false], [13550212, 21332128, 24, 24, true],
+    [29859643, 30854065, 44, 37, false], [48608465, 26922981, 85, 50, false], [33283125, 44807253, 58, 73, true]],
+  second: [29471200, 51312800, 20574400, 13666400, 43788800, 54797600, 25880473] };
+  const { days } = historyIn(committed), after = historyIn(next).days;
+  assert.deepEqual(days.map(d => [d.revenue_paise, d.week_before.revenue_paise, d.paid_orders, d.week_before.paid_orders, d.crossed]), DAYS.first);
+  assert.deepEqual([after.map(d => d.revenue_paise), after.map(d => d.crossed)], [DAYS.second, [false, false, false, true, false, false, true]]);
+  assert.equal(days.at(-1).below_pct, read().alert.gap_pct);
+  assert.equal(days[5].below_pct, -80.55);
+});
+
+test('the orders of the last day are grouped by what the store and Razorpay say, and the stuck ones are those proposed', () => {
+  const groups = ({ orders }) => ['counted', 'stuck', 'unpaid'].map(group => orders.filter(o => o.group === group).length);
+  assert.deepEqual([groups(historyIn(committed)), groups(historyIn(next))], [[58, 7, 6], [39, 0, 2]]);
+  assert.deepEqual(historyIn(committed).orders.filter(o => o.group === 'stuck').map(({ id, paise }) => ({ id, paise })), read().proposal.orders);
+});
+
+// Each breaks the recorded history in one way.
+const order = (raw, id) => raw.history.orders.find(o => o.id === id), last = raw => raw.history.days.at(-1);
+for (const [name, edit, reason] of [
+  ['six days', raw => { raw.history.days.shift(); }, /are not seven/],
+  ['a day at other hours', raw => { raw.history.days[2].from += 3600; }, /day 3 is not the 24 hours ending 4 days before the alert/],
+  ['a day with orders and no money', raw => { raw.history.days[0].revenue_paise = 0; }, /day 1 is not a number of paid orders and their worth/],
+  ['a day someone marked', raw => { raw.history.days[0].crossed = true; }, /unknown field crossed/],
+  ['a last day that is not the alert\'s', raw => { last(raw).revenue_paise -= 1; }, /does not end with the alert's own revenue/],
+  ['another week to compare with', raw => { last(raw).week_before.revenue_paise += 1; }, /does not end with the alert's own revenue/],
+  ['a paid order left out', raw => { raw.history.orders.splice(raw.history.orders.findIndex(o => o.status === 'processing'), 1); }, /do not add up to the last day/],
+  ['a paid order worth something else', raw => { raw.history.orders[0].paise += 1; }, /do not add up to the last day/],
+  ['an order from another day', raw => { raw.history.orders[0].placed_at -= 86400; }, /was not placed in the alert's 24 hours/],
+  ['orders out of time order', raw => { raw.history.orders.reverse(); }, /is not in the order it was placed/],
+  ['a proposed order shown as unpaid', raw => { order(raw, 10836).payment = 'failed'; }, /10836 is not the stuck order the proposal names/],
+  ['a proposed order worth something else', raw => { order(raw, 10836).paise += 1; }, /10836 is not the stuck order the proposal names/],
+  ['a state no screen knows', raw => { order(raw, 10836).payment = 'refunded'; }, /10836 is pending with payment refunded, which the demo cannot show/],
+  ['a customer in the list', raw => { raw.history.orders[0].email = 'someone@example.com'; }, /unknown field email/],
+]) test(`refused: ${name}`, () => assert.throws(() => read(edit), reason));
 
 test('rejecting changes nothing in the store, and the money stays unrecovered', async () => {
   const { reject } = read().branches;
@@ -139,7 +179,7 @@ test('the second reads as recorded, with nothing proposed, a simulated follow-up
 test('changing nothing changes nothing in the store, and gives the revenue the recorded run itself went on to see', async () => {
   const { alert, branches: { monitor } } = readIncident(JSON.parse(next)), { events: ran } = verifyChain(readFileSync(INCIDENTS.second.log, 'utf8'));
   const { approval } = ran.find(e => e.type === 'decision'), { arguments: proposal } = ran.find(e => e.type === 'proposal');
-  assert.deepEqual([monitor.changed, monitor.connection_repaired, monitor.newly_stuck, monitor.revenue.fixed], ['none', false, { orders: 0, paise: 0 }, 'resolved']);
+  assert.deepEqual([monitor.changed, monitor.connection_repaired, monitor.newly_stuck, monitor.revenue.fixed], ['none', false, { orders: 0, paise: 0, list: [] }, 'resolved']);
   // The run watched from the next day, as it had asked to. Its first day is the second of these 48 hours.
   const watched = ran.find(e => e.type === 'watch_window'), [day, second] = monitor.windows;
   assert.deepEqual([day.from, second.from, second.revenue_paise, second.weeks], [alert.now, watched.from, watched.revenue_paise, watched.weeks]);

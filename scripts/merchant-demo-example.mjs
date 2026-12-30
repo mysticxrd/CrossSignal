@@ -101,11 +101,11 @@ export function example() {
       { id: 'cause', text: 'The store probably does not know about these payments yet, because the messages from Razorpay are delayed.', claim: 'cause' },
       { id: 'rest-of-gap', text: 'Why the other ₹20,000 is missing. Razorpay took fewer payments than a week earlier, and nothing checked explains it.', claim: null },
     ],
-    evidence,
+    evidence, history: null,
     proposal: { actions: ['mark_orders_paid'], orders: ORDERS.map(o => ({ id: o.id, paise: o.inr * 100 })) },
     branches: {
       // The six orders count on the day they are marked paid. Sales then stay below normal: the fix worked, the drop did not go away.
-      approve: { follows: null, applied: ORDERS.map(o => o.id), connection_repaired: false, newly_stuck: { orders: 4, paise: 800000 }, windows: [followUp(NOW, 9400000), followUp(NOW + DAY, 8200000)] },
+      approve: { follows: null, applied: ORDERS.map(o => o.id), connection_repaired: false, newly_stuck: [1051, 1052, 1053, 1054].map((id, i) => ({ id, placed_at: NOW + (6 + 9 * i) * 3600, paise: 200000 })), windows: [followUp(NOW, 9400000), followUp(NOW + DAY, 8200000)] },
       reject: { follows: null, applied: [], connection_repaired: false, newly_stuck: null, windows: [] },
     },
   };
