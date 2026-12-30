@@ -151,10 +151,10 @@ test('a live run that reaches the limit is stopped partway, and a run cut off sa
   assert.deepEqual([at.sent.chat, stopped.chosen], [1, null]);
   assert.match(stopped.report, /Not finished[\s\S]*Run 1: a spending limit refused its restart[\s\S]*\$0\.4800 held, its cost never reported/);
 
-  const down = live(undefined, { fetchFor: () => async () => new Response('the model is not here', { status: 400 }) });
+  const down = live(undefined, { fetchFor: () => async () => new Response('the model is not here', { status: 404 }) });
   const { report, runs } = await record(down.options);
   assert.deepEqual(runs.map(r => r.attempts.length), [2, 2, 2]);
-  assert.match(report, /No run passed every check[\s\S]*Run 1: not shown: both attempts were cut off[\s\S]*HTTP 400: .*the model is not here/);
+  assert.match(report, /No run passed every check[\s\S]*Run 1: not shown: both attempts were cut off[\s\S]*HTTP 404: .*the model is not here/);
 });
 
 test('a live start needs a key, and a changed price stops it before any run', async () => {

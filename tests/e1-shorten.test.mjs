@@ -170,9 +170,16 @@ test('no shortening is sent after a time cap: the run ends run_timeout, not prop
 });
 
 test('provider trouble on a shortening send voids the run, citing the attempt, like any send', async t => {
-  const { result, events } = await run(t, [{ calls: [['propose', proposal()]] }, { http: 400 }]);
+  const { result, events } = await run(t, [{ calls: [['propose', proposal()]] }, { http: 401 }]);
   assert.equal(result.status, 'provider_unavailable');
-  assert.equal(of(events, 'send_attempt').at(-1).http_status, 400);
+  assert.equal(of(events, 'send_attempt').at(-1).http_status, 401);
+  assert.deepEqual(cardinality(events), []);
+});
+
+test('a refused shortening send fails the run, and the propose call it was for may stay open too', async t => {
+  const { result, events } = await run(t, [{ calls: [['propose', proposal()]] }, { http: 400 }]);
+  assert.equal(result.status, 'harness_error');
+  assert.equal(of(events, 'call_outcome').length, 0, 'the propose call never got its outcome');
   assert.deepEqual(cardinality(events), []);
 });
 

@@ -330,7 +330,7 @@ One committed, hashed set of the provider's prices and the date they were read, 
 _Avoid_: pricing, rate sheet
 
 **Void run**:
-A run stopped by something outside the agent and its harness, such as the provider failing after its retries, the spend ceiling or the model changing mid-run; it is restarted once and never scored.
+A run stopped by something outside the agent and its harness, such as the provider failing after its retries, the spend ceiling or the model changing mid-run; it is restarted once and never scored. A request the provider refuses as wrong (HTTP 400, 413 or 422) is the harness's own bug, so that run fails instead.
 _Avoid_: aborted run, infra failure, flake
 
 **Admission**:

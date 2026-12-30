@@ -146,7 +146,7 @@ function report(runs, folder, log, spend = () => '') {
   log(`${runs.filter(r => r.ran).length} ran, ${runs.filter(r => !r.ran).length} already closed; logs in ${folder}`);
 }
 
-// Each void or crashed run log, with the error the loop closed it on and every send attempt that carries one. A log
+// Each void, crashed or harness_error run log, with the error it closed on and every send attempt that carries one. A log
 // killed before its header had a whole line holds nothing to print: a first attempt was restarted from zeros, a
 // restart leaves its case not scored (e1/batch.mjs standing).
 function voids(folder, log) {
@@ -156,7 +156,7 @@ function voids(folder, log) {
       log(`no header ${id}: killed before its first line was whole; ${id.endsWith(restartId('')) ? 'its case is not scored' : 'restarted from zeros'}`);
       continue;
     }
-    if (!VOID_STATUSES.has(last.status) && last.status !== 'crashed') continue;
+    if (!VOID_STATUSES.has(last.status) && !['crashed', 'harness_error'].includes(last.status)) continue;
     log(`${last.status} ${events[0].run_id}: ${last.error ?? 'no error recorded'}${last.send ? ` (send intent at seq ${last.send})` : ''}`);
     for (const a of events.filter(e => e.type === 'send_attempt' && e.error)) log(`  attempt ${a.attempt}, HTTP ${a.http_status}: ${a.error}`);
   }
