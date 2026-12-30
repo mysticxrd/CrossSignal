@@ -142,7 +142,19 @@ test('a batch at high effort on the newer model sends, pins and replays both', {
   assert.deepEqual(ops.runs, { planned: 1, closed: 1, not_scored: 0, unfinished: 0, not_started: 0 });
   assert.equal(ops.sends.answered, bodies.length);
   assert.ok(ops.spend_micros.settled > 0);
+  assert.deepEqual([ops.sends.unpriced, ops.sends.http_failures], [0, {}]);
   assert.ok(![...STATUSES].some(s => s !== 'crashed' && text.includes(s)) && !text.includes('dev-01'), 'no run status and no case is named');
+});
+
+test('the operational summary counts a torn restart as not scored and a send killed mid-request as unpriced', { timeout: 120_000 }, async t => {
+  const at = place(t), { options } = stubs(at), id = runIdOf('H3', 'dev-01'), folder = join(at.dir, 'H3'), path = join(folder, `${id}.jsonl`);
+  await batchCommand(live('H3', 'dev-01', '6'), options);
+  const lines = readFileSync(path, 'utf8').split('\n'), sent = lines.findIndex(l => l && JSON.parse(l).type === 'send_intent');
+  writeFileSync(path, `${lines.slice(0, sent + 1).join('\n')}\n`);
+  assert.deepEqual([batchOps(folder).runs.unfinished, batchOps(folder).sends.unpriced], [1, 1]);
+  assert.equal(probeStops(batchOps(folder)).incomplete, true);
+  writeFileSync(join(folder, `${restartId(id)}.jsonl`), '{"seq":0,"type":"hea');
+  assert.deepEqual(batchOps(folder).runs, { planned: 1, closed: 0, not_scored: 1, unfinished: 0, not_started: 0 });
 });
 
 test('--model and --effort take only the known names, and only with --live', async t => {
@@ -154,13 +166,13 @@ test('--model and --effort take only the known names, and only with --live', asy
 });
 
 test('the probe stops on a refusal, on cut-offs over a tenth, on two runs not scored and on a projection past the cap', () => {
-  const ops = { spend_micros: { per_started_run: 93_750 }, cut_off: { share: 0.1 }, sends: { answered: 40, http_failures: { 529: 3 } },
+  const ops = { spend_micros: { per_started_run: 93_750 }, cut_off: { share: 0.1 }, sends: { answered: 40, unpriced: 0, http_failures: { 529: 3 } },
     runs: { not_scored: 1, unfinished: 0, not_started: 0 } };
   const stopped = more => Object.entries(probeStops({ ...ops, ...more })).filter(([, v]) => v === true).map(([k]) => k);
   assert.deepEqual(stopped({}), [], 'exactly at each limit still goes on');
   assert.deepEqual(stopped({ spend_micros: { per_started_run: 93_751 } }), ['over_cap']);
   assert.deepEqual(stopped({ cut_off: { share: 0.101 } }), ['cut_off']);
-  assert.deepEqual(stopped({ sends: { answered: 1, http_failures: { 400: 1 } } }), ['refused']);
+  assert.deepEqual(stopped({ sends: { answered: 1, unpriced: 0, http_failures: { 400: 1 } } }), ['refused']);
   assert.deepEqual(stopped({ runs: { not_scored: 2, unfinished: 0, not_started: 0 } }), ['not_scored']);
   assert.deepEqual(stopped({ runs: { not_scored: 0, unfinished: 0, not_started: 1 } }), ['incomplete']);
 });

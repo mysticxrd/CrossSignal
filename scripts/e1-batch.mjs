@@ -263,7 +263,7 @@ function estimate({ plan, budget, capMicros, card, log }) {
   log(`batch ${plan.batch}: ${stands.length} planned runs (${plan.cases.length} cases x ${plan.repeats}), ${figures.closed} closed, ${toRun} to run (${restarting} as restarts)`);
   log(`model ${card.model}, effort ${plan.effort}, prompt version ${figures.prompt_version.slice(0, 12)}, run cap ${usd(runMicros)}`);
   log(`worst case: ${usd(figures.worst_first_attempts_micros)} first attempts, ${usd(figures.worst_with_restarts_micros)} if every one restarts`);
-  log(`planning ${usd(figures.planning_micros)}, expected ${usd(figures.expected_micros)} (gate batch rates, ${gate.runs} runs)`);
+  log(`planning ${usd(figures.planning_micros)}, expected ${usd(figures.expected_micros)} (gate batch rates, ${gate.runs} runs${plan.effort === 'low' ? '' : ', set for low effort: expect more'})`);
   log(`batch cap ${usd(capMicros)}, already held by this batch ${usd(held)}; ceiling ${usd(budget.ceilingMicros)}, ${usd(left)} left`);
   log(`the most this start can spend: ${usd(figures.most_this_start_micros)} (plus at most one send past a run's cap); nothing was sent`);
   return figures;

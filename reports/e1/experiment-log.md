@@ -179,7 +179,8 @@ full batches wait for the owner if, in either arm (`npm run e1:ops -- <folder> -
 - more than one of the four runs is not scored: its first attempt and its restart both closed void or crashed;
 - the arm is projected past its cap: 48 x the mean spend per run, settled and held, plus the $2.00 admission keeps free.
 
-Probe runs are never scored into the comparison. The probe, the three batches and any restart spend at most $14 together.
+Probe runs are never scored into the comparison. The probe, the three batches and any restart spend at most $14 together:
+each start's `--max-usd` is its cap above or what is left of the $14, whichever is less.
 
 **Decision rule:** two comparisons, 1017 low against 1017 high, then 1017 high against 1214 high. Each pairs the arms by
 case on the share of the case's scored runs that passed (a case with no scored run in either arm is left out and named),
