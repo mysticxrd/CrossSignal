@@ -83,7 +83,7 @@ async function journey(size, width, height, colorScheme) {
   await openAll('approve', '7 orders are now marked as paid');
   await press('Move the clock 48 hours forward');
   await on('later', 'revenue is back, but 59 more orders got stuck');
-  assert.match(await text(), /Customers paid ₹6,46,277 for them[\s\S]*connection to Razorpay is still not repaired/, size);
+  assert.match(await text(), /₹6,46,277\s*Both days: paid, uncounted[\s\S]*connection to Razorpay is still not repaired/, size);
   await openAll('later', 'revenue is back, but 59 more orders got stuck');
   assert.match(await text(), /₹6,46,276\.87 for the 59 orders that got stuck/, size);
   await press(ACCOUNT);

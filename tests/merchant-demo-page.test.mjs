@@ -4,7 +4,7 @@ import test from 'node:test';
 import { GET } from '../app/runs/merchant/route.ts';
 import { GET as GET_SECOND } from '../app/runs/merchant/second/route.ts';
 import { readIncident } from '../merchant-demo/incident.mjs';
-import { demoHtml } from '../merchant-demo/page.mjs';
+import { demoHtml, receipts } from '../merchant-demo/page.mjs';
 import { EXAMPLE } from '../scripts/merchant-demo-example.mjs';
 import { drifted } from '../scripts/merchant-demo-explorer.mjs';
 import { NO_CHANGE } from '../scripts/merchant-demo-no-change.mjs';
@@ -263,6 +263,37 @@ test('only a decision with a prepared branch has a result screen, and each leads
 const later = (paise, stuck, edit = () => {}) => raw => { const { approve } = raw.branches; approve.newly_stuck = { orders: stuck, paise: stuck * 200000 };
   approve.windows.forEach(w => { w.revenue_paise = paise; }); edit(approve); };
 
+test('each order is drawn as long as it is worth, and ticked only if the store now counts it', () => {
+  const { proposal: { orders } } = JSON.parse(readFileSync(EXAMPLE, 'utf8')), most = Math.max(...orders.map(o => o.paise));
+  const slips = html => [...html.matchAll(/<g( class="now")?.*?><path d="M\d+ 0h56V([\d.]+).*?<\/g>/g)].map(m => [Number(m[2]), m[0].includes('class="tick')]);
+  const drawn = (name, edit) => slips(screen(page(edit), name)), want = (...ids) => orders.map(o => [Number((460 * o.paise / most).toFixed(1)), ids.includes(o.id)]);
+  assert.deepEqual(drawn('decision'), want());
+  assert.deepEqual(drawn('reject'), want());
+  assert.deepEqual(drawn('approve'), want(...orders.map(o => o.id)));
+  assert.deepEqual(drawn('approve', raw => { raw.branches.approve.applied = [1041, 1044]; }), want(1041, 1044));
+  assert.deepEqual(drawn('approve', raw => { raw.branches.approve.applied = []; }), want());
+  // However little an order is worth, it is ticked, and its torn edge stays inside its length.
+  const small = receipts([{ id: 1, paise: 1000000 }, { id: 2, paise: 200000 }, { id: 3, paise: 10000 }], [1, 2, 3]);
+  assert.deepEqual(slips(small), [[460, true], [92, true], [4.6, true]]);
+  assert.match(small, /V4\.6l-7 -4\.6l-7 4\.6/);
+});
+
+test('48 hours later, both days, what is usual and what the store does not count are drawn on one scale', () => {
+  const drawn = edit => [...screen(page(edit), 'later').matchAll(/<i class="(\w+)(?: within)?" style="height:([\d.]+)%"/g)].map(m => [m[1], Number(m[2])]);
+  // The first day's own part, what the changed orders brought, is a share of that day.
+  assert.deepEqual(drawn(), [['counted', 94], ['before', 12.77], ['usual', 100], ['counted', 82], ['usual', 100], ['stuck', 8]]);
+  assert.deepEqual(drawn(later(12500000, 0)), [['counted', 100], ['before', 9.6], ['usual', 80], ['counted', 100], ['usual', 80]]);
+  assert.deepEqual(drawn(later(5000000, 100)), [['counted', 25], ['before', 24], ['usual', 50], ['counted', 25], ['usual', 50], ['stuck', 100]]);
+  // When the verdict is that the days cannot be compared, nothing is drawn as usual or said to be.
+  for (const edit of [b => { b.windows.forEach(w => { w.weeks = []; }); }, b => { b.windows[1].weeks.length = 1; }, b => { b.windows[0].sale_week = true; }]) {
+    const html = screen(page(later(9800000, 0, edit)), 'later'), days = html.slice(html.indexOf('<div class="days">'), html.indexOf('</figure>'));
+    assert.doesNotMatch(days, /class="usual|>Usual<|% (?:below|above) usual/);
+  }
+  // The word stands where there is room: over the line, under it or over it inside the bar, or over a bar too short for it.
+  for (const [paise, stuck, where] of [[9800000, 0, 'over" style="bottom:100.00%'], [10000000, 0, 'in below" style="bottom:100.00%'], [12500000, 0, 'in below" style="bottom:80.00%'],
+    [100000000, 0, 'in" style="bottom:10.00%'], [12500000, 5000, 'over" style="bottom:1.25%']]) assert.ok(screen(page(later(paise, stuck)), 'later').includes(`<span class="${where}">Usual</span>`), `${paise} ${stuck}`);
+});
+
 test('48 hours later, one headline says whether revenue is back and whether more orders got stuck, for every verdict', () => {
   const sale = b => { b.windows[0].sale_week = true; }, few = b => { b.windows[1].weeks.length = 1; };
   for (const [edit, revenue, some, none] of [[later(9800000, 4), 'revenue is back', 'but', 'and'], [later(7000000, 4), 'revenue is still down', 'and', 'but'],
@@ -271,8 +302,8 @@ test('48 hours later, one headline says whether revenue is back and whether more
       .startsWith(`After 48 hours, ${revenue}, ${joined} ${stuck || 'no'} more order${stuck === 1 ? '' : 's'} got stuck `), `${revenue}, ${stuck}`);
     says(4, some); says(1, some); says(0, none);
   }
-  assert.match(end('later', later(9800000, 4)), /got stuck Customers paid ₹8,000 for them, which your store does not count\. .*Nothing shows that the fix is why revenue is back/);
-  assert.doesNotMatch(end('later', later(7000000, 0)), /Customers paid|is why/);
+  assert.match(end('later', later(9800000, 4)), /got stuck Usual ₹98,000 First day, including the 6 orders ₹98,000 Second day ₹8,000 Both days: paid, uncounted .*Nothing shows that the fix is why revenue is back/);
+  assert.doesNotMatch(end('later', later(7000000, 0)), /uncounted|is why/);
 });
 
 test('the reason for the verdict, each day and the exact figures are one tap from the headline', () => {
@@ -374,7 +405,7 @@ test('the recorded second incident ends 48 hours after its recommendation, and n
   const html = await GET_SECOND().text();
   assert.deepEqual([...html.matchAll(/data-screen="([^"]+)"/g)].map(m => m[1]), ['alert', 'answer', 'decision', 'later']);
   assert.match(words(screen(html, 'decision')), /Change nothing and keep watching .*₹1,34,598 of the drop stays unexplained .*Move the clock 48 hours forward/);
-  assert.match(atFirst(screen(html, 'later')), /^After 48 hours, revenue is back, and no orders got stuck Nothing shows that the cause of the drop has gone Nothing in your store was changed\. See how/);
+  assert.match(atFirst(screen(html, 'later')), /^After 48 hours, revenue is back, and no orders got stuck Usual ₹3,02,047 First day ₹4,57,175 Second day Nothing shows that the drop’s cause has gone Nothing in your store was changed\. See how/);
   assert.match(words(screen(html, 'later')), /First day ₹3,02,046\.87 33\.53% above .*Second day ₹4,57,174\.85 12\.1% above .*2026-11-21 00:00 IST .*Still unknown .*Why fewer people visited .*coupon codes were meant to work/);
   const learned = checks(html, 5).map(f => words(f[1]));
   assert.match(learned[2], /Evidence: 39 delivered messages/);
@@ -391,8 +422,8 @@ test('48 hours after changing nothing, revenue is back and why visits fell is st
   const monitor = (edit = () => {}) => screen(second(edit), 'later'), earn = paise => raw => { raw.branches.monitor.windows.forEach(w => { w.revenue_paise = paise; }); };
   assert.match(words(monitor()), /^ ?After 48 hours, revenue is back, and no orders got stuck .*First day ₹4,18,500 7% below the usual ₹4,50,000.*Second day ₹4,41,000 2% below .*Still unknown .*They do not answer: Why fewer people visited your store on 9 December\./);
   // Whatever the revenue did, and only what the findings left unknown.
-  assert.match(atFirst(monitor(earn(30000000))), /^After 48 hours, revenue is still down, but no orders got stuck Nothing in your store was changed See how this was worked out Still unknown/);
-  assert.match(atFirst(monitor(raw => { raw.branches.monitor.newly_stuck = { orders: 2, paise: 100000 }; })), /is back, but 2 orders got stuck Customers paid ₹1,000 for them/);
+  assert.match(atFirst(monitor(earn(30000000))), /^After 48 hours, revenue is still down, but no orders got stuck Usual ₹3,00,000 First day ₹3,00,000 Second day Nothing in your store was changed See how this was worked out Still unknown/);
+  assert.match(atFirst(monitor(raw => { raw.branches.monitor.newly_stuck = { orders: 2, paise: 100000 }; })), /is back, but 2 orders got stuck .*₹1,000 Both days: paid, uncounted/);
   assert.doesNotMatch(words(monitor(raw => { raw.findings.pop(); })), /still unknown/i);
 });
 

@@ -125,12 +125,37 @@ const hours = ({ from, to }) => [from, to].map(at => `<span class="time">${h(ist
 
 // A screen in its three parts: what it says, the money drawn to scale, and what to do or open. The drawing sits between the
 // words and the buttons on a phone, and beside both when there is room (style.mjs).
-const layout = (say, stage, more) => `<div class="say">${say}</div>${stage && `
-<figure class="stage">${stage}</figure>`}
+const layout = (say, stage, more) => `<div class="say">${say}</div>
+<figure class="stage">${stage}</figure>
 <div class="do">${more}</div>`;
 const percent = (part, whole) => `${Math.min(100, Math.max(0, part * 100 / whole)).toFixed(2)}%`;
 // The same 24 hours in two weeks, with what is missing left empty.
 const columns = a => `<div class="columns">${[['A week earlier', a.comparison_revenue_paise], ['Last 24 hours', a.dip_revenue_paise]].map(([name, paise]) => `<div><div class="tower" aria-hidden="true">${paise < a.comparison_revenue_paise ? '<i class="missing" style="flex:1"></i>' : ''}<i class="counted" style="height:${percent(paise, a.comparison_revenue_paise)}"></i></div><p>${name}<b>${h(rupees(paise))}</b></p></div>`).join('')}</div>`;
+// The orders as the shop's receipts, each as long as the order is worth. One the store now counts takes the colour of
+// counted money, and a tick, which goes under a slip too short to hold it. Their amounts are in the fold: the investigation did not see what each payment was worth.
+export const receipts = (orders, counted = []) => {
+  const most = Math.max(...orders.map(o => o.paise), 1), wide = 56, step = 66, across = Math.max(orders.length, 5) * step - 10, tooth = wide / 8;
+  const one = ({ id, paise }, i) => { const x = i * step, long = 460 * paise / most, now = counted.includes(id), inside = long > 120;
+    const torn = `l${-tooth} ${-Math.min(7, long).toFixed(1)}l${-tooth} ${Math.min(7, long).toFixed(1)}`.repeat(4);
+    return `<g${now ? ` class="now" style="--n:${i}"` : ''}><path d="M${x} 0h${wide}V${long.toFixed(1)}${torn}z"/>${long > 80 ? `<path class="lines" d="M${x + 10} ${(long - 62).toFixed(1)}h36m-36 14h24m-24 22h36"/>` : ''}${now ? `<path class="tick${inside ? '' : ' under'}" d="M${x + 15} ${(inside ? long - 92 : long + 26).toFixed(1)}l9 9l17 -19"/>` : ''}</g>`; };
+  return `<svg class="receipts" viewBox="0 0 ${across} 472" preserveAspectRatio="xMinYMin meet" role="img" aria-label="${count(orders.length)}, each drawn as long as it is worth${counted.length ? `. Your store now counts ${counted.length} of them` : ''}.">${orders.map(one).join('')}</svg>`;
+};
+// Each day beside what is usual, and what customers paid in both days that the store does not count, all on one scale. The
+// first day marks off what came from the orders the fix changed, which customers had paid before it. When the verdict is that
+// the days cannot be compared, nothing is drawn as usual.
+const versus = ({ usual_paise, below_pct }) => usual_paise === null ? 'nothing usual to compare with' : below_pct ? `${Math.abs(below_pct)}% ${below_pct > 0 ? 'below' : 'above'} usual` : below_pct === 0 ? 'the same as usual' : `usual is ${rupees(usual_paise)}`;
+const NO_USUAL = ['sale_week', 'no_clean_baseline'];
+// Where the word goes, in parts of the drawing's height: over the line, or inside the bar on the side with room for it.
+const usualLabel = (usual, day) => { const room = 0.2, [at, where] = usual > day ? [usual, 'over'] : usual >= room ? [usual, 'in below'] : day - usual >= room ? [usual, 'in'] : [day, 'over'];
+  return `<span class="${where}" style="bottom:${percent(at, 1)}">Usual</span>`; };
+const aftermath = ({ applied, recovered_paise, revenue, newly_stuck: { orders, paise }, ...branch }) => {
+  const windows = branch.windows.map(d => NO_USUAL.includes(revenue.reason) ? { ...d, usual_paise: null } : d);
+  const most = Math.max(...windows.flatMap(d => [d.revenue_paise, d.usual_paise ?? 0]), paise, 1), high = amount => `style="height:${percent(amount, most)}"`, named = windows.findIndex(d => d.usual_paise);
+  const days = windows.map((d, i) => `<div class="day" role="img" aria-label="${h(versus(d))}"><i class="counted" ${high(d.revenue_paise)}>${!i && recovered_paise ? `<i class="before" style="height:${percent(recovered_paise, d.revenue_paise)}"></i>` : ''}</i>${d.usual_paise ? `<i class="usual${d.usual_paise <= d.revenue_paise ? ' within' : ''}" ${high(d.usual_paise)}></i>${named === i ? usualLabel(d.usual_paise / most, d.revenue_paise / most) : ''}` : ''}</div>
+<p><b>${h(rupees(d.revenue_paise))}</b> ${i ? 'Second day' : `First day${recovered_paise ? `, including the ${count(applied.length)}` : ''}`}</p>`);
+  return `<div class="days">${days.join('')}${orders ? `<div class="day" aria-hidden="true"><i class="stuck" ${high(paise)}></i></div><p><b>${h(rupees(paise))}</b> Both days: paid, uncounted</p>` : ''}</div>`;
+};
+
 const alertScreen = a => `<section data-screen="alert">
 ${layout(`<h1 tabindex="-1">Your store’s revenue is down ${Math.round(a.gap_pct)}%</h1>
 <p>You run this store. It took ${h(rupees(a.gap_paise))} less than in the same 24 hours a week earlier.</p>`, columns(a), `<button type="button" class="go" data-go="answer">Find out why</button>
@@ -240,7 +265,7 @@ ${go(name, 'See what happened', true)}${restart}</div>`).join('\n')}`;
 // With no change recommended, the visitor has nothing to decide: the one way on is to watch what happens.
 const decisionScreen = ({ alert, proposal, gap, branches }) => `<section data-screen="decision" hidden>
 ${proposal ? layout(`<h1 tabindex="-1">${asked(proposal)}?</h1>
-<p>Customers have already paid ${h(rupees(proposal.recoverable_paise))} for ${them(proposal.orders)}. Nobody is charged again.</p>`, '', `${limitList(limits(proposal, gap), 'Before you decide')}
+<p>Customers have already paid ${h(rupees(proposal.recoverable_paise))} for ${them(proposal.orders)}. Nobody is charged again.</p>`, receipts(proposal.orders), `${limitList(limits(proposal, gap), 'Before you decide')}
 ${orderFold(proposal.orders, '', proposal.matched_by === 'report' ? ' The report’s count and total match these orders exactly. The investigation did not see what each payment was worth.' : '')}
 ${choices(branches)}
 <div class="ways">${go('answer', 'Back')}</div>`) : layout(`<h1 tabindex="-1">Change nothing and keep watching</h1>
@@ -260,13 +285,13 @@ const approvedScreen = (proposal, branch) => {
   const { orders } = proposal, [paid, unpaid] = split(proposal, branch);
   return [`<h1 tabindex="-1">${{ all: `${count(paid.length)} ${paid.length === 1 ? 'is' : 'are'} now marked as paid`, some: `Only ${paid.length} of ${count(orders.length)} ${paid.length === 1 ? 'was' : 'were'} marked as paid`, none: 'The fix did not change any order' }[branch.changed]}</h1>
 ${paid.length ? `<p>Your store now counts ${h(rupees(worth(paid)))} that customers had already paid.</p>` : ''}
-${branch.connection_repaired ? `<p>${REPAIRED}</p>` : ''}`, '', `${limitList([stillUnpaid(unpaid, `Customers have already paid for ${them(unpaid)}.`), unrepaired(proposal, branch), paid.length > 0 && ['This does not mean that your store’s revenue is back']])}
+${branch.connection_repaired ? `<p>${REPAIRED}</p>` : ''}`, receipts(orders, branch.applied), `${limitList([stillUnpaid(unpaid, `Customers have already paid for ${them(unpaid)}.`), unrepaired(proposal, branch), paid.length > 0 && ['This does not mean that your store’s revenue is back']])}
 <div class="ways">${go('later', 'Move the clock 48 hours forward', true)}</div>
 ${orderFold(paid, unpaid.length ? ' marked as paid' : '')}
 ${orderFold(unpaid, paid.length ? ' still marked as unpaid' : '')}`];
 };
 const rejectedScreen = ({ orders }) => [`<h1 tabindex="-1">You rejected the fix, so nothing was changed</h1>
-<p>This incident is closed.</p>`, '', `${limitList([stillUnpaid(orders, `Customers have already paid for ${them(orders)}.`)])}
+<p>This incident is closed.</p>`, receipts(orders), `${limitList([stillUnpaid(orders, `Customers have already paid for ${them(orders)}.`)])}
 ${orderFold(orders)}`];
 
 // 48 hours later, one headline answers both questions: whether revenue recovered, which is the watch's verdict
@@ -287,9 +312,8 @@ const laterScreen = ({ proposal, findings }, branch) => {
   const { applied, recovered_paise, connection_repaired, newly_stuck: { orders, paise }, windows, revenue: { fixed, reason } } = branch;
   const [answer, rule] = RECOVERED[reason ?? fixed], back = fixed === 'resolved', unpaid = proposal ? split(proposal, branch)[1] : [];
   const unknown = findings.filter(f => !proposal && f.standing === 'unknown');
-  return [`<h1 tabindex="-1">After 48 hours, ${answer}, ${back === !orders ? 'and' : 'but'} ${orders || 'no'}${proposal ? ' more' : ''} order${orders === 1 ? '' : 's'} got stuck</h1>
-${orders ? `<p>Customers paid ${h(rupees(paise))} for ${orders === 1 ? 'it' : 'them'}, which your store does not count.</p>` : ''}`, '', `${limitList(proposal ? [stillUnpaid(unpaid, `The fix did not change ${them(unpaid)}.`), unrepaired(proposal, branch), back && ['Nothing shows that the fix is why revenue is back']]
-    : back ? [['Nothing shows that the cause of the drop has gone', 'Nothing in your store was changed.']] : [['Nothing in your store was changed']])}
+  return [`<h1 tabindex="-1">After 48 hours, ${answer}, ${back === !orders ? 'and' : 'but'} ${orders || 'no'}${proposal ? ' more' : ''} order${orders === 1 ? '' : 's'} got stuck</h1>`, aftermath(branch), `${limitList(proposal ? [stillUnpaid(unpaid, `The fix did not change ${them(unpaid)}.`), unrepaired(proposal, branch), back && ['Nothing shows that the fix is why revenue is back']]
+    : back ? [['Nothing shows that the drop’s cause has gone', 'Nothing in your store was changed.']] : [['Nothing in your store was changed']])}
 ${orderFold(unpaid, ' still marked as unpaid')}
 ${fold('See how this was worked out', `<p>${rule}</p>
 <dl class="figures">

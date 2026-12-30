@@ -23,7 +23,7 @@ A painted shop shutter: mint, deep green and tangerine on white, with a dark ver
 | Empty, with a dashed edge | Nothing explains it, or it is missing |
 | Tangerine stripes | The payment could not be placed in time |
 
-Every drawing has its amount in words beside it, so nothing rests on colour alone.
+The amount behind each part of a drawing is in words beside it, or in the fold on the same screen, so nothing rests on colour alone.
 
 ## Layout
 
@@ -39,9 +39,9 @@ Each screen has three parts: what it says, the money it is about, and what a per
 ## Slices
 
 1. **The new look**: colours, type, layout and buttons, with the alert and the answer drawn.
-2. **Draw the orders and the days**: a slip for each order on the decision and its results, and three days of revenue at the end.
+2. **Draw the orders and the days**: a slip for each order on the decision and its results. At the end, both days' revenue, and what customers paid in them that the store does not count.
 
-After the first slice, a wide screen shows an empty mint half on the decision and its results. The second slice fills it, so there is no deploy between them.
+The first slice alone leaves an empty mint half on wide screens, which the second fills, so there is no deploy between them.
 
 ## Proof bars
 

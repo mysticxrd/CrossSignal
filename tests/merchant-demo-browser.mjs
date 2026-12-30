@@ -10,6 +10,7 @@ import { GET as GET_SECOND } from '../app/runs/merchant/second/route.ts';
 import { readIncident } from '../merchant-demo/incident.mjs';
 import { demoHtml } from '../merchant-demo/page.mjs';
 import { EXAMPLE } from '../scripts/merchant-demo-example.mjs';
+import { INCIDENTS } from '../scripts/merchant-demo-recorded.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const html = await GET().text(), second = await GET_SECOND().text(), shots = process.argv[2];
@@ -17,6 +18,13 @@ const html = await GET().text(), second = await GET_SECOND().text(), shots = pro
 // only four of the six orders. The public incident's own results are looked at once each.
 const example = (edit = () => {}) => { const raw = JSON.parse(readFileSync(EXAMPLE, 'utf8')); edit(raw); return demoHtml(readIncident(raw)); };
 const whole = example(), partly = example(raw => { raw.branches.approve.applied.length = 4; });
+// What the first incident's drawings are to scale with.
+const { proposal, branches: { approve } } = JSON.parse(readFileSync(INCIDENTS.first.file, 'utf8'));
+const toScale = (drawn, amounts, where) => { assert.equal(drawn.length, amounts.length, where);
+  drawn.forEach((size, i) => assert.ok(Math.abs(size / Math.max(...drawn) - amounts[i] / Math.max(...amounts)) < 0.005, `${where}: ${drawn} for ${amounts}`)); };
+// The word "Usual" never stands on the 3px line it names.
+const clearOfLine = async (page, where) => { const [word, line] = await page.locator('[data-screen=later]').evaluate(screen => ['.day span', '.usual'].map(s => { const { top, bottom } = screen.querySelector(s).getBoundingClientRect(); return { top, bottom }; }));
+  assert.ok(word.bottom <= line.top + 0.5 || word.top >= line.top + 2.5, `${where}: ${JSON.stringify({ word, line })}`); };
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 
 for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'], ['small phone', 320, 568, 'dark']]) {
@@ -128,6 +136,8 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await page.goBack();
   await seen({ ...alert, focus: 'Your store’s revenue is down 26%' }, 'a screen that is gone');
   // What follows each decision on the recorded incident, as the simulator found it.
+  const heights = part => page.locator(`[data-screen]:not([hidden]) ${part}`).evaluateAll(all => all.map(e => e.getBoundingClientRect().height));
+  const lengths = () => page.locator('[data-screen]:not([hidden]) .receipts g > path:first-child').evaluateAll(all => all.map(path => path.getBBox().height));
   const result = async (screen, focus) => {
     await seen({ ...alert, screens: [screen], focus }, screen);
     if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-recorded-${screen}.png`), fullPage: true });
@@ -139,8 +149,11 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   const decide = async name => { for (const to of ['answer', 'decision']) await go(to); await page.locator(`[data-decide=${name}]`).press('Enter'); };
   await decide('approve');
   await result('approve', '7 orders are now marked as paid');
+  toScale(await lengths(), proposal.orders.map(o => o.paise), `${size}: the orders`);
   await go('later', true);
   await result('later', 'After 48 hours, revenue is back, but 59 more orders got stuck');
+  toScale(await heights('.day > i'), [...approve.windows.flatMap(d => [d.revenue_paise, d.weeks.reduce((sum, week) => sum + week.revenue_paise, 0) / d.weeks.length]), approve.newly_stuck.paise], `${size}: the days`);
+  await clearOfLine(page, size);
   await go('alert');
   await decide('reject');
   await result('reject', 'You rejected the fix, so nothing was changed');
@@ -290,6 +303,7 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
   const back = page.getByRole('link', { name: 'Go to the first incident' });
   assert.ok((await back.boundingBox()).height >= 44, `${size}: the link back is large enough to touch`);
   await shot('later');
+  await clearOfLine(page, `${size}, second incident`);
   for (const summary of await page.locator('[data-screen=later] summary').all()) await summary.click();
   await page.evaluate(() => scrollTo(0, 0));
   await on(END, 'with everything opened');
