@@ -16,6 +16,11 @@ const noChange = raw => { raw.proposal = null; raw.branches = { monitor: { ...ra
 const simulated = raw => {
   raw.source = { investigation: RECORDED, consequences: { kind: 'simulated', world_version: 'example-world' } };
   for (const branch of Object.values(raw.branches)) branch.follows = RECORDED.log_sha256;
+  const { now } = raw.alert, day = { revenue_paise: 6800000, paid_orders: 34, week_before: { revenue_paise: 10000000, paid_orders: 50 } };
+  const placed = id => Date.parse(`${raw.evidence.records.find(r => r.id === `order:${id}`).observations[0].fields.created_at.replace(' ', 'T')}+05:30`) / 1000;
+  raw.history = { days: [7, 6, 5, 4, 3, 2, 1].map(back => ({ from: now - back * 86400, to: now - (back - 1) * 86400, ...day })),
+    orders: [...Array.from({ length: 34 }, (_, i) => ({ id: 1001 + i, placed_at: now - 86400 + i, paise: 200000, status: 'processing', payment: 'captured' })),
+      ...raw.proposal.orders.map(({ id, paise }) => ({ id, placed_at: placed(id), paise, status: 'pending', payment: 'captured' }))] };
 };
 const deliveries = raw => raw.evidence.claims.find(c => c.id === 'c4');
 const paymentOf = raw => raw.evidence.records.find(r => r.id === 'pay_Example0000001').observations[0].fields;

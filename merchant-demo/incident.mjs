@@ -222,7 +222,7 @@ function besideUsual(w) {
 function ordersOf(orders, names, where) {
   list(orders, where, 0).forEach((o, i) => {
     fields(o, ['id', 'placed_at', 'paise', ...names], `${where} order`);
-    need(isTime(o.id) && isTime(o.placed_at) && isPaise(o.paise) && o.paise > 0, `${where} order ${o.id} has no number, time or worth`);
+    need(isTime(o.id) && isTime(o.placed_at) && isPaise(o.paise) && o.paise, `${where} order ${o.id} has no number, time or worth`);
     need(!i || o.placed_at >= orders[i - 1].placed_at, `${where} is not in the order it was placed`);
   });
   unique(orders.map(o => o.id), `${where} order`);
@@ -236,7 +236,9 @@ const isUnpaid = o => ['pending', 'failed'].includes(o.status) && [null, 'create
 // The seven days that end at the alert, and the orders placed in the last of them (merchant-demo/history.mjs), or null for
 // an example with none. The last day is the alert's, so a chart, a list and the alert can never show different money.
 // `crossed` is whether the alert's own rule holds for a day; `below_pct` is negative on a day above the week before.
-function readHistory(history, alert, proposed) {
+// `proposed` has when the evidence saw each order placed.
+function readHistory(history, alert, proposed, simulated) {
+  need(history !== null || !simulated, 'history is missing, though the store it came from is known');
   if (history === null) return null;
   fields(history, ['days', 'orders'], 'history');
   need(Array.isArray(history.days) && history.days.length === 7, 'history.days are not seven');
@@ -260,15 +262,19 @@ function readHistory(history, alert, proposed) {
   }
   const paid = orders.filter(isPaid);
   need(paid.length === last.paid_orders && sum(paid.map(o => o.paise)) === last.revenue_paise, 'history orders do not add up to the last day');
-  // A proposed order that is older than the day is not in the list. One that is in it must be there as stuck.
-  for (const { id, paise } of proposed) need(orders.every(o => o.id !== id || (isStuck(o) && o.paise === paise)), `history order ${id} is not the stuck order the proposal names`);
+  // The stuck orders are the proposed ones. Only a proposed order placed before the last day is not in the list.
+  for (const { id, paise, placed } of proposed) {
+    const o = orders.find(o => o.id === id);
+    need(o ? isStuck(o) && o.paise === paise && storeTime(o.placed_at) === placed : placed < storeTime(last.from), `history order ${id} is not the stuck order the proposal names`);
+  }
+  for (const { id } of orders.filter(isStuck)) need(proposed.some(o => o.id === id), `history order ${id} is stuck, but nobody proposed it`);
   return { days, orders: orders.map(o => ({ ...o, group: isPaid(o) ? 'counted' : isStuck(o) ? 'stuck' : 'unpaid' })) };
 }
 
 // One decision's prepared branch, or null when none was prepared. `applied` holds the orders really changed, and
 // `connection_repaired` whether the connection was. `follows` is the log of the recording it was carried out on. `windows`
 // are the two 24-hour checks the session's watch makes (e1/watch.mjs), whose rule gives the verdict here too.
-function readBranch(branch, name, { orders, known, now, repairs, follows }) {
+function readBranch(branch, name, { orders, listed, now, repairs, follows }) {
   if (branch === null) return null;
   const where = `branches.${name}`;
   fields(branch, ['follows', 'applied', 'connection_repaired', 'newly_stuck', 'windows'], where);
@@ -298,7 +304,11 @@ function readBranch(branch, name, { orders, known, now, repairs, follows }) {
   if (newly_stuck) {
     for (const o of ordersOf(newly_stuck, [], `${where}.newly_stuck`)) {
       need(o.placed_at < windows[1].to, `${where} counts order ${o.id} as stuck before it was placed`);
-      need(!known.has(o.id), `${where} counts order ${o.id} as newly stuck, but it was stuck at the alert`);
+      need(orders.every(({ id }) => id !== o.id), `${where} counts order ${o.id} as newly stuck, but it was stuck at the alert`);
+      // One placed before the alert was still unpaid at it.
+      const seen = listed?.find(({ id }) => id === o.id);
+      need(seen ? seen.group === 'unpaid' && seen.placed_at === o.placed_at && seen.paise === o.paise : !listed || o.placed_at >= now || o.placed_at < now - DAY,
+        `${where} counts order ${o.id} as newly stuck, which is not what the history says of it`);
     }
   }
   // An order marked paid counts as revenue at the hour it is marked, so the first window holds it.
@@ -339,11 +349,12 @@ export function readIncident(raw) {
   unique(findings.map(f => f.id), 'a finding id');
 
   const { proposal, ...paid } = readProposal(raw.proposal, raw.evidence, raw.alert.dip_window);
-  const history = readHistory(raw.history, raw.alert, proposal?.orders ?? []);
+  const simulated = raw.source.consequences.kind === 'simulated';
+  const placed = id => raw.evidence.records.find(r => r.id === `order:${id}`).observations.at(-1).fields.created_at;
+  const history = readHistory(raw.history, raw.alert, (proposal?.orders ?? []).map(o => ({ ...o, placed: placed(o.id) })), simulated);
   fields(raw.branches, proposal ? ['approve', 'reject'] : ['monitor'], 'branches');
-  const known = new Set([...proposal?.orders ?? [], ...history?.orders.filter(o => o.group === 'stuck') ?? []].map(o => o.id));
-  const at = { orders: proposal?.orders ?? [], known, now: raw.alert.now, repairs: Boolean(proposal?.actions.includes('repair_connection')),
-    follows: raw.source.consequences.kind === 'simulated' ? raw.source.investigation.log_sha256 : null };
+  const at = { orders: proposal?.orders ?? [], listed: history?.orders, now: raw.alert.now, repairs: Boolean(proposal?.actions.includes('repair_connection')),
+    follows: simulated ? raw.source.investigation.log_sha256 : null };
   const branches = Object.fromEntries(Object.entries(raw.branches).map(([name, branch]) => [name, readBranch(branch, name, at)]));
   return { ...raw, disclosure, findings, gap: splitGap(raw.alert.gap_paise, paid), history, proposal, branches };
 }

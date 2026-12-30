@@ -98,6 +98,11 @@ test('the week before each alert is the store\'s own, and ends at the alert', ()
   assert.equal(days[5].below_pct, -80.55);
 });
 
+test('an order that was unpaid at the alert can be stuck after it', () => {
+  const late = raw => newlyStuck(raw, raw.history.orders.find(o => o.status === 'failed'));
+  assert.equal(read(late).branches.approve.newly_stuck.orders, 60);
+});
+
 test('the orders of the last day are grouped by what the store and Razorpay say, and the stuck ones are those proposed', () => {
   const groups = ({ orders }) => ['counted', 'stuck', 'unpaid'].map(group => orders.filter(o => o.group === group).length);
   assert.deepEqual([groups(historyIn(committed)), groups(historyIn(next))], [[58, 7, 6], [39, 0, 2]]);
@@ -106,6 +111,7 @@ test('the orders of the last day are grouped by what the store and Razorpay say,
 
 // Each breaks the recorded history in one way.
 const order = (raw, id) => raw.history.orders.find(o => o.id === id), last = raw => raw.history.days.at(-1);
+const newlyStuck = (raw, { id, placed_at, paise }) => raw.branches.approve.newly_stuck.unshift({ id, placed_at, paise });
 for (const [name, edit, reason] of [
   ['six days', raw => { raw.history.days.shift(); }, /are not seven/],
   ['a day at other hours', raw => { raw.history.days[2].from += 3600; }, /day 3 is not the 24 hours ending 4 days before the alert/],
@@ -117,6 +123,13 @@ for (const [name, edit, reason] of [
   ['a paid order worth something else', raw => { raw.history.orders[0].paise += 1; }, /do not add up to the last day/],
   ['an order from another day', raw => { raw.history.orders[0].placed_at -= 86400; }, /was not placed in the alert's 24 hours/],
   ['orders out of time order', raw => { raw.history.orders.reverse(); }, /is not in the order it was placed/],
+  ['no history', raw => { raw.history = null; }, /history is missing/],
+  ['a proposed order left out', raw => { raw.history.orders = raw.history.orders.filter(o => o.id !== 10836); }, /10836 is not the stuck order the proposal names/],
+  ['a proposed order placed at another time', raw => { order(raw, 10836).placed_at += 1; }, /10836 is not the stuck order the proposal names/],
+  ['a stuck order nobody proposed', raw => { raw.history.orders.find(o => o.status === 'failed').status = 'pending'; raw.history.orders.find(o => o.status === 'pending' && o.payment === 'failed').payment = 'captured'; }, /is stuck, but nobody proposed it/],
+  ['an order counted at the alert and stuck after it', raw => { newlyStuck(raw, raw.history.orders[0]); }, /newly stuck, which is not what the history says/],
+  ['an unpaid order that is worth more once stuck', raw => { const o = raw.history.orders.find(o => o.status === 'failed'); newlyStuck(raw, { ...o, paise: o.paise + 1 }); }, /not what the history says/],
+  ['a new stuck order from the last day that the list lacks', raw => { newlyStuck(raw, { ...raw.history.orders[0], id: 9 }); }, /not what the history says/],
   ['a proposed order shown as unpaid', raw => { order(raw, 10836).payment = 'failed'; }, /10836 is not the stuck order the proposal names/],
   ['a proposed order worth something else', raw => { order(raw, 10836).paise += 1; }, /10836 is not the stuck order the proposal names/],
   ['a state no screen knows', raw => { order(raw, 10836).payment = 'refunded'; }, /10836 is pending with payment refunded, which the demo cannot show/],
