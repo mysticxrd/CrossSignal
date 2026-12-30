@@ -32,6 +32,9 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   const shot = async name => { if (shots) await page.screenshot({ path: join(shots, `${size.replace(' ', '-')}-${name}.png`) }); };
   const alert = { screens: ['alert'], disclosed: true, sideways: false };
   assert.partialDeepStrictEqual(await look(), alert, size);
+  // The two days are to scale, by what the store counted in each.
+  const counted = await page.locator('[data-screen=alert] .counted').evaluateAll(all => all.map(day => day.getBoundingClientRect().height));
+  assert.ok(Math.abs(counted[1] / counted[0] - 332831 / 448073) < 0.005, `${size}: ${counted}`);
   await shot('alert');
   const go = (to, press) => { const button = page.locator(`[data-screen]:not([hidden]) [data-go=${to}]`); return press ? button.press('Enter') : button.click(); };
   const answer = { ...alert, screens: ['answer'], focus: 'About 24% of the drop is explained' }, card = { ...alert, screens: ['decision'], focus: 'Mark 7 orders as paid?' };
@@ -40,8 +43,8 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await seen(answer, 'the answer');
   await shot('answer');
   // The bar is to scale, and both amounts and the way on are seen without scrolling or opening anything.
-  const wide = await page.locator('.bar i').evaluateAll(all => all.map(part => part.getBoundingClientRect().width));
-  assert.ok(Math.abs(wide[0] / (wide[0] + wide[1]) - 0.236) < 0.005, `${size}: ${wide}`);
+  const high = await page.locator('.bar i').evaluateAll(all => all.map(part => part.getBoundingClientRect().height));
+  assert.ok(Math.abs(high[0] / (high[0] + high[1]) - 0.236) < 0.005, `${size}: ${high}`);
   const amounts = await page.locator('.parts b, [data-screen=answer] .go').evaluateAll(all => all.map(b => [b.textContent, b.getBoundingClientRect().bottom <= innerHeight]));
   assert.deepEqual(amounts, [['₹27,247', true], ['₹87,994', true], ['See the proposed fix', true]], size);
   // Evidence opens over the reader's place and gives it back: the scroll, the open sections, the focus and the history.
@@ -173,7 +176,7 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   assert.equal(await steps(), before + 1, `${size}: approving twice is one step`);
   await shot('approved');
   // The decision can be read again, and cannot be made again.
-  await button('Review the decision').press('Enter');
+  await button('Back').press('Enter');
   await on('decision', CARD, 'reviewing an approval');
   assert.equal(await page.locator('[data-decide]').filter({ visible: true }).count(), 0, `${size}: no second choice`);
   assert.equal(await page.getByText('You approved this fix.').isVisible(), true, size);
@@ -184,7 +187,7 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await button('Move the clock 48 hours forward').press('Enter');
   await on('later', LATER, '48 hours later');
   await shot('later');
-  await button('Back to what was changed').click();
+  await button('Back').click();
   await on('approve', PAID, 'back from the follow-up');
   await page.goBack();
   await on('later', LATER, 'browser Back to the follow-up');
@@ -197,7 +200,7 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   await button(REJECT).press('Enter');
   await on('reject', NOTHING, 'rejected');
   await shot('rejected');
-  await button('Review the decision').click();
+  await button('Back').click();
   assert.equal(await page.getByText('You rejected this fix.').isVisible(), true, size);
   assert.equal(await page.getByText('You approved this fix.').isVisible(), false, size);
   assert.equal(asked.length, 1, 'deciding asked the server for something');
@@ -269,9 +272,12 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
   await button('See the recommendation').click();
   await on('Change nothing and keep watching');
   await shot('recommendation');
-  // Again, with a double-click on the way to the recommendation: it does not move the clock.
+  // Again, with a double-click each time: neither the answer nor the recommendation is skipped, whatever lands under it.
   await page.reload();
-  await button('Find out why').click();
+  const onward = await page.addStyleTag({ content: '[data-screen=answer] .go{position:fixed;inset:0;width:100%}' });
+  await button('Find out why').dblclick();
+  await on('None of the drop is explained', 'a double-click on the alert');
+  await onward.evaluate(style => style.remove());
   const clock = await page.addStyleTag({ content: '[data-screen=decision] [data-go=later]{position:fixed;inset:0;width:100%}' });
   await button('See the recommendation').dblclick();
   await on('Change nothing and keep watching', 'a double-click on the recommendation');
@@ -288,7 +294,7 @@ await Promise.all([['laptop', 1280, 640, 'light'], ['phone', 390, 664, 'light'],
   await page.evaluate(() => scrollTo(0, 0));
   await on(END, 'with everything opened');
   await shot('later-open');
-  await button('Back to the recommendation').click();
+  await button('Back').click();
   await on('Change nothing and keep watching', 'back from the follow-up');
   await page.goBack();
   await on(END, 'browser Back');

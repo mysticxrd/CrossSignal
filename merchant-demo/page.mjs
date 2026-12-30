@@ -7,10 +7,11 @@
 // refresh starts it again at the alert. With a page to itself, one incident's disclosure and evidence can never stand
 // over the other's.
 import { EXPLORER_CSS, explorerHtml } from '../e1/merchant-explorer.mjs';
-import { CSS, escapeHtml as h } from '../e1/view-html.mjs';
+import { escapeHtml as h } from '../e1/view-html.mjs';
 import { inr, ist } from '../e1/notices.mjs';
 import { WATCH } from '../e1/watch.mjs';
 import explorerClient from './explorer-client.json' with { type: 'json' };
+import { STYLE } from './style.mjs';
 
 // How certain a finding is, in a label that needs no key and says no more than its claim's label supports
 // (e1/merchant-claims.mjs). Confirmed is about the record or report, never the cause of the drop. Unknown also holds what
@@ -20,26 +21,6 @@ const STANDING = {
   likely: '<strong>Likely</strong>, but no record confirms it',
   unknown: '<strong>Unknown</strong>: no evidence settles this',
 };
-
-const PAGE_CSS = `
-main{max-width:560px}section{padding:16px 20px}
-.strip{background:none;border:0;padding:0 20px;margin:0}.strip summary{font-weight:400}.strip span{text-decoration:underline;white-space:nowrap}.strip details,.strip dl{margin:0}.strip dt{font-weight:600}.strip dd{margin:0 0 10px}
-h1{font-size:28px;line-height:1.2;margin:4px 0 8px}h1:focus{outline:none}
-.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
-.figures dt{font-weight:600}.figures dd{margin:0}.figures b{display:block;font-size:26px}.time{white-space:nowrap}
-.split{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
-.standing{margin-right:12px;font-size:13px;color:var(--muted)}.found{list-style:none;padding:0}.found li{margin:0 0 12px}.found [data-open]{margin:0}
-.bar{display:flex;gap:2px;height:16px;margin:16px 0 4px}.bar i{min-width:4px}.key{display:inline-block;width:12px;height:12px;margin-right:8px}
-.bar i,.key{border:1px solid var(--ink);border-radius:4px}.explained{background:var(--ink)}.untimed{background:repeating-linear-gradient(45deg,var(--ink) 0 2px,transparent 2px 6px)}.bar .unexplained,.key.unexplained{border-style:dashed}
-.parts{margin:0}.parts div{display:grid;grid-template-columns:1fr auto;gap:0 12px;padding:10px 0}.parts div+div{border-top:1px solid var(--line)}.parts dt,.parts b{font-size:18px;font-weight:600}.parts dd{margin:0}.parts dd+dd{grid-column:1/-1}
-[data-screen=answer] details{margin:0;border-top:1px solid var(--line)}[data-screen=answer] .go{margin:8px 0 20px}[data-screen=answer] details :is(ul,dl){margin:0 0 12px}.checks{list-style:none;padding-left:16px}.checks summary{font-weight:400}
-details{margin:12px 0 0}summary{min-height:44px;padding:10px 0;cursor:pointer;font-weight:600}details .figures b{font-size:18px}[data-when] p{margin-top:20px}
-button{min-height:44px;cursor:pointer}button:disabled{color:var(--muted);border-style:dashed;cursor:not-allowed}.go,[data-decide]{display:block;width:100%;margin-right:0}.go:not(:disabled){background:var(--ink);color:var(--card);font-weight:600}
-.limits{list-style:none;padding:0;margin:16px 0 0}.limits li{border-top:1px solid var(--line);margin:0;padding:10px 0}.limits b,.limits span{display:block}
-[data-open],[data-go]:not(.go){margin:0 16px 0 0;padding:0;border:0;background:none;text-align:left;text-decoration:underline}
-[data-next]{margin-top:24px}[data-next] a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border-radius:6px;color:inherit}[data-next] .go{color:var(--card);text-decoration:none}
-:focus-visible{outline:3px solid #bd5d12;outline-offset:2px}
-`;
 
 // The page's own name for the investigation it shows, which the evidence panel finds its evidence by.
 const INVESTIGATION = 'incident';
@@ -52,7 +33,8 @@ const INVESTIGATION = 'incident';
 // The visitor's decision is one variable. Once made it stays until they start again, so approving twice is one approval.
 // History outlives it, so a result screen shows only for the decision that stands, and otherwise the decision card does.
 // The second half of a double-click (detail 2) can land on a button of the screen that has just arrived, so it neither
-// decides nor moves the clock nor leaves a result nor follows the link to the next incident, and the heading keeps the focus.
+// decides nor moves the clock nor leaves a result nor follows the link to the next incident. Just after a screen arrives it
+// does nothing at all, and its press leaves the focus on the heading. A second is longer than any system's double-click.
 //
 // The evidence panel (e1/merchant-explorer-client.mjs) is in the same script, and this part is a block because both name
 // things alike. An evidence button only opens the panel: it is no step in the history and never reaches a decision. The
@@ -65,6 +47,8 @@ const screens = [...document.querySelectorAll('[data-screen]')];
 const named = name => screens.find(screen => screen.dataset.screen === name);
 let decided = '';
 const closeEvidence = () => document.querySelector('.evidence-panel[open] [data-evidence=close]')?.click();
+let arrived = 0;
+const second = event => event.detail > 1 && performance.now() - arrived < 1000;
 const show = name => {
   closeEvidence();
   document.querySelector('.strip details').open = false;
@@ -73,6 +57,7 @@ const show = name => {
   for (const part of document.querySelectorAll('[data-when]')) part.hidden = part.dataset.when !== decided;
   for (const screen of screens) screen.hidden = screen !== next;
   next.querySelector('h1').focus({ preventScroll: true });
+  arrived = performance.now();
   scrollTo(0, 0);
 };
 history.scrollRestoration = 'manual';
@@ -89,15 +74,16 @@ const move = name => {
 let opening = false;
 document.addEventListener('click', event => {
   const opens = Boolean(event.target.closest('[data-open]'));
-  if (event.detail > 1 && event.target.closest('a')) event.preventDefault();
+  if (event.detail > 1 && event.target.closest('a') || second(event) && event.target.closest('summary')) event.preventDefault();
   if (event.detail > 1 && (opens || opening)) event.stopPropagation();
   else opening = opens;
 }, true);
+document.addEventListener('mousedown', event => { if (second(event)) event.preventDefault(); });
 for (const button of document.querySelectorAll('[data-open]')) button.addEventListener('click', () =>
   openEvidence({ investigationId: '${INVESTIGATION}', claimId: button.dataset.open, returnTo: button }));
 for (const button of document.querySelectorAll('[data-go], [data-decide]')) button.addEventListener('click', event => {
   const { go, decide } = button.dataset;
-  if (event.detail > 1 && (decide || go === 'later' || button.closest('[data-result]'))) return show(history.state);
+  if (second(event) || event.detail > 1 && (decide || go === 'later' || button.closest('[data-result]'))) return show(history.state);
   if (decide && decided) return;
   if (decide) decided = decide;
   if ('restart' in button.dataset) decided = '';
@@ -125,9 +111,9 @@ const disclosure = (incident, before) => {
   ];
   return `<section class="strip" aria-label="What is real"><details><summary>${h(d.short)} <span>What is real?</span></summary>
 <dl>
-<dt>AI</dt><dd>${h(d.investigation)} ${ai}</dd>
-<dt>Code</dt><dd>${code}</dd>
-<dt>Simulation</dt><dd>${simulation}</dd>
+<div><dt>AI</dt><dd>${h(d.investigation)} ${ai}</dd></div>
+<div><dt>Code</dt><dd>${code}</dd></div>
+<div><dt>Simulation</dt><dd>${simulation}</dd></div>
 </dl></details></section>`;
 };
 
@@ -137,16 +123,23 @@ const figure = (name, amount, detail) => `<div><dt>${name}</dt><dd><b>${h(amount
 const rupees = paise => inr(Math.round(paise / 100) * 100 || paise);
 const hours = ({ from, to }) => [from, to].map(at => `<span class="time">${h(ist(at))}</span>`).join(' to ');
 
+// A screen in its three parts: what it says, the money drawn to scale, and what to do or open. The drawing sits between the
+// words and the buttons on a phone, and beside both when there is room (style.mjs).
+const layout = (say, stage, more) => `<div class="say">${say}</div>${stage && `
+<figure class="stage">${stage}</figure>`}
+<div class="do">${more}</div>`;
+const percent = (part, whole) => `${Math.min(100, Math.max(0, part * 100 / whole)).toFixed(2)}%`;
+// The same 24 hours in two weeks, with what is missing left empty.
+const columns = a => `<div class="columns">${[['A week earlier', a.comparison_revenue_paise], ['Last 24 hours', a.dip_revenue_paise]].map(([name, paise]) => `<div><div class="tower" aria-hidden="true">${paise < a.comparison_revenue_paise ? '<i class="missing" style="flex:1"></i>' : ''}<i class="counted" style="height:${percent(paise, a.comparison_revenue_paise)}"></i></div><p>${name}<b>${h(rupees(paise))}</b></p></div>`).join('')}</div>`;
 const alertScreen = a => `<section data-screen="alert">
-<h1 tabindex="-1">Your store’s revenue is down ${Math.round(a.gap_pct)}%</h1>
-<p>You run this store. It took ${h(rupees(a.gap_paise))} less than in the same 24 hours a week earlier.</p>
-<button type="button" class="go" data-go="answer">Find out why</button>
+${layout(`<h1 tabindex="-1">Your store’s revenue is down ${Math.round(a.gap_pct)}%</h1>
+<p>You run this store. It took ${h(rupees(a.gap_paise))} less than in the same 24 hours a week earlier.</p>`, columns(a), `<button type="button" class="go" data-go="answer">Find out why</button>
 <details><summary>See the exact figures</summary>
 <dl class="figures">
 ${figure('Last 24 hours', inr(a.dip_revenue_paise), hours(a.dip_window))}
 ${figure('Same hours a week earlier', inr(a.comparison_revenue_paise), hours(a.comparison_window))}
 ${figure('Difference', `${inr(a.gap_paise)} less`, `${h(a.gap_pct)}% down. The alert is raised at ${h(a.threshold_pct)}%.`)}
-</dl></details></section>`;
+</dl></details>`)}</section>`;
 
 const go = (to, text, main) => `<button type="button"${main ? ' class="go"' : ''} data-go="${to}">${text}</button>`;
 const evidence = (claim, text, about = '') => `<button type="button" data-open="${h(claim)}"${about && ` aria-label="${h(`${text}: ${about}`)}"`}>${h(text)}</button>`;
@@ -200,17 +193,15 @@ const checkFold = (s, { claims, records }) => fold(h(s.checked), `<p class="mute
 const answerScreen = ({ alert: { gap_paise }, gap, findings, steps, proposal, evidence }) => {
   const parts = gapParts(gap), of = paise => share(paise, gap_paise);
   return `<section data-screen="answer" hidden>
-<h1 tabindex="-1">${gap.explained_paise ? of(gap.explained_paise) : 'None'} of the drop is explained${gap.untimed_paise ? ' for certain' : ''}</h1>
-<div class="bar" role="img" aria-label="${parts.map(({ name, paise }) => `${name}: ${of(paise).toLowerCase()}`).join('. ')}.">${parts.map(({ part, paise }) => `<i class="${part}" style="flex:${paise}"></i>`).join('')}</div>
+${layout(`<h1 tabindex="-1">${gap.explained_paise ? of(gap.explained_paise) : 'None'} of the drop is explained${gap.untimed_paise ? ' for certain' : ''}</h1>`, `<div class="gap"><div class="bar" role="img" aria-label="${parts.map(({ name, paise }) => `${name}: ${of(paise).toLowerCase()}`).join('. ')}.">${parts.map(({ part, paise }) => `<i class="${part}" style="flex:${paise}"></i>`).join('')}</div>
 <dl class="parts">
-${parts.map(({ part, name, paise, standing, covers }) => `<div><dt><i class="key ${part}"></i>${name}</dt><dd><b>${h(rupees(paise))}</b></dd>${covers ? `<dd>${covers}</dd>` : ''}<dd>${certainty(standing)}</dd></div>`).join('\n')}
-</dl>
-${go('decision', proposal ? 'See the proposed fix' : 'See the recommendation', true)}
+${parts.map(({ part, name, paise, standing, covers }) => `<div style="flex:${paise} 1 0"><dt><i class="key ${part}"></i>${name}</dt><dd><b>${h(rupees(paise))}</b></dd>${covers ? `<dd>${covers}</dd>` : ''}<dd>${certainty(standing)}</dd></div>`).join('\n')}
+</dl></div>`, `${go('decision', proposal ? 'See the proposed fix' : 'See the recommendation', true)}
 ${FOLDS.map(([name, belongs]) => foundFold(name, findings.filter(belongs))).filter(Boolean).join('\n')}
 ${fold(`See the ${steps.length === 1 ? 'one check' : `${steps.length} checks`}`, `<ul class="checks" role="list">${steps.map(s => `<li>${checkFold(s, evidence)}</li>`).join('\n')}</ul>`)}
 ${fold('See the exact figures', `<p>Your store took ${h(inr(gap_paise))} less than a week earlier.</p>
-<dl class="figures split">${parts.map(({ name, paise }) => figure(name, inr(paise), '')).join('\n')}</dl>`)}
-${go('alert', 'Back to the alert')}</section>`;
+<dl class="figures">${parts.map(({ name, paise }) => figure(name, inr(paise), '')).join('\n')}</dl>`)}
+<div class="ways">${go('alert', 'Back')}</div>`)}</section>`;
 };
 
 const count = n => `${n} order${n === 1 ? '' : 's'}`;
@@ -219,7 +210,7 @@ const asked = proposal => proposal.actions.map(action => ACTION[action](proposal
 
 // What the fix leaves out, whenever that is less than a reader would assume. Each one could change the decision, so none is
 // ever folded away.
-const limitList = (limits, label = '') => `<ul class="limits" role="list"${label && ` aria-label="${label}"`}>${limits.filter(Boolean).map(([limit, detail]) => `<li><b>${h(limit)}</b>${detail ? `<span class="muted">${h(detail)}</span>` : ''}</li>`).join('\n')}</ul>`;
+const limitList = (limits, label = '') => limits.some(Boolean) ? `<ul class="limits" role="list"${label && ` aria-label="${label}"`}>${limits.filter(Boolean).map(([limit, detail]) => `<li><b>${h(limit)}</b>${detail ? `<span class="muted">${h(detail)}</span>` : ''}</li>`).join('\n')}</ul>` : '';
 const limits = ({ matched_by, leaves_connection, recoverable_paise }, { explained_paise, untimed_paise, unexplained_paise }) => [
   leaves_connection && ['More orders could get stuck', 'The connection to Razorpay is not repaired.'],
   untimed_paise + unexplained_paise > 0 && ['It does not prove the drop is solved', [unexplained_paise > 0 && `${rupees(unexplained_paise)} stays unexplained.`,
@@ -247,15 +238,14 @@ ${go(name, 'See what happened', true)}${restart}</div>`).join('\n')}`;
 };
 
 // With no change recommended, the visitor has nothing to decide: the one way on is to watch what happens.
-const decisionScreen = ({ proposal, gap, branches }) => `<section data-screen="decision" hidden>
-${proposal ? `<h1 tabindex="-1">${asked(proposal)}?</h1>
-<p>Customers have already paid ${h(rupees(proposal.recoverable_paise))} for ${them(proposal.orders)}. Nobody is charged again.</p>
-${limitList(limits(proposal, gap), 'Before you decide')}
+const decisionScreen = ({ alert, proposal, gap, branches }) => `<section data-screen="decision" hidden>
+${proposal ? layout(`<h1 tabindex="-1">${asked(proposal)}?</h1>
+<p>Customers have already paid ${h(rupees(proposal.recoverable_paise))} for ${them(proposal.orders)}. Nobody is charged again.</p>`, '', `${limitList(limits(proposal, gap), 'Before you decide')}
 ${orderFold(proposal.orders, '', proposal.matched_by === 'report' ? ' The report’s count and total match these orders exactly. The investigation did not see what each payment was worth.' : '')}
-${choices(branches)}` : `<h1 tabindex="-1">Change nothing and keep watching</h1>
-<p>The investigation found nothing to repair in your store.</p>
-${limitList([[`${rupees(gap.unexplained_paise)} of the drop stays unexplained`, 'No record proves what caused it.']])}${branches.monitor ? '' : '\n<p>What happens next has not been prepared yet.</p>'}`}
-<div>${branches.monitor ? go('later', 'Move the clock 48 hours forward', true) : ''}${go('answer', 'Back to the answer')}</div></section>`;
+${choices(branches)}
+<div class="ways">${go('answer', 'Back')}</div>`) : layout(`<h1 tabindex="-1">Change nothing and keep watching</h1>
+<p>The investigation found nothing to repair in your store.</p>`, columns(alert), `${limitList([[`${rupees(gap.unexplained_paise)} of the drop stays unexplained`, 'No record proves what caused it.']])}${branches.monitor ? '' : '\n<p>What happens next has not been prepared yet.</p>'}
+${branches.monitor ? `<div class="ways">${go('later', 'Move the clock 48 hours forward', true)}</div>` : ''}<div class="ways">${go('answer', 'Back')}</div>`)}</section>`;
 
 // What a fix left undone. Whatever failed is said at once, and what worked is only in the headline or a fold.
 const stillUnpaid = (orders, detail) => orders.length > 0 && [`${count(orders.length)} worth ${rupees(worth(orders))} ${orders.length === 1 ? 'is' : 'are'} still marked as unpaid in your store`, detail];
@@ -268,17 +258,16 @@ const split = ({ orders }, { applied }) => [true, false].map(changed => orders.f
 // follow-up's question (laterScreen).
 const approvedScreen = (proposal, branch) => {
   const { orders } = proposal, [paid, unpaid] = split(proposal, branch);
-  return `<h1 tabindex="-1">${{ all: `${count(paid.length)} ${paid.length === 1 ? 'is' : 'are'} now marked as paid`, some: `Only ${paid.length} of ${count(orders.length)} ${paid.length === 1 ? 'was' : 'were'} marked as paid`, none: 'The fix did not change any order' }[branch.changed]}</h1>
+  return [`<h1 tabindex="-1">${{ all: `${count(paid.length)} ${paid.length === 1 ? 'is' : 'are'} now marked as paid`, some: `Only ${paid.length} of ${count(orders.length)} ${paid.length === 1 ? 'was' : 'were'} marked as paid`, none: 'The fix did not change any order' }[branch.changed]}</h1>
 ${paid.length ? `<p>Your store now counts ${h(rupees(worth(paid)))} that customers had already paid.</p>` : ''}
-${branch.connection_repaired ? `<p>${REPAIRED}</p>` : ''}
-${limitList([stillUnpaid(unpaid, `Customers have already paid for ${them(unpaid)}.`), unrepaired(proposal, branch), paid.length > 0 && ['This does not mean that your store’s revenue is back']])}
+${branch.connection_repaired ? `<p>${REPAIRED}</p>` : ''}`, '', `${limitList([stillUnpaid(unpaid, `Customers have already paid for ${them(unpaid)}.`), unrepaired(proposal, branch), paid.length > 0 && ['This does not mean that your store’s revenue is back']])}
+<div class="ways">${go('later', 'Move the clock 48 hours forward', true)}</div>
 ${orderFold(paid, unpaid.length ? ' marked as paid' : '')}
-${orderFold(unpaid, paid.length ? ' still marked as unpaid' : '')}`;
+${orderFold(unpaid, paid.length ? ' still marked as unpaid' : '')}`];
 };
-const rejectedScreen = ({ orders }) => `<h1 tabindex="-1">You rejected the fix, so nothing was changed</h1>
-<p>This incident is closed.</p>
-${limitList([stillUnpaid(orders, `Customers have already paid for ${them(orders)}.`)])}
-${orderFold(orders)}`;
+const rejectedScreen = ({ orders }) => [`<h1 tabindex="-1">You rejected the fix, so nothing was changed</h1>
+<p>This incident is closed.</p>`, '', `${limitList([stillUnpaid(orders, `Customers have already paid for ${them(orders)}.`)])}
+${orderFold(orders)}`];
 
 // 48 hours later, one headline answers both questions: whether revenue recovered, which is the watch's verdict
 // (e1/watch.mjs) in words, and whether orders got stuck. Revenue can be back while orders keep getting stuck, so neither
@@ -298,9 +287,8 @@ const laterScreen = ({ proposal, findings }, branch) => {
   const { applied, recovered_paise, connection_repaired, newly_stuck: { orders, paise }, windows, revenue: { fixed, reason } } = branch;
   const [answer, rule] = RECOVERED[reason ?? fixed], back = fixed === 'resolved', unpaid = proposal ? split(proposal, branch)[1] : [];
   const unknown = findings.filter(f => !proposal && f.standing === 'unknown');
-  return `<h1 tabindex="-1">After 48 hours, ${answer}, ${back === !orders ? 'and' : 'but'} ${orders || 'no'}${proposal ? ' more' : ''} order${orders === 1 ? '' : 's'} got stuck</h1>
-${orders ? `<p>Customers paid ${h(rupees(paise))} for ${orders === 1 ? 'it' : 'them'}, which your store does not count.</p>` : ''}
-${limitList(proposal ? [stillUnpaid(unpaid, `The fix did not change ${them(unpaid)}.`), unrepaired(proposal, branch), back && ['Nothing shows that the fix is why revenue is back']]
+  return [`<h1 tabindex="-1">After 48 hours, ${answer}, ${back === !orders ? 'and' : 'but'} ${orders || 'no'}${proposal ? ' more' : ''} order${orders === 1 ? '' : 's'} got stuck</h1>
+${orders ? `<p>Customers paid ${h(rupees(paise))} for ${orders === 1 ? 'it' : 'them'}, which your store does not count.</p>` : ''}`, '', `${limitList(proposal ? [stillUnpaid(unpaid, `The fix did not change ${them(unpaid)}.`), unrepaired(proposal, branch), back && ['Nothing shows that the fix is why revenue is back']]
     : back ? [['Nothing shows that the cause of the drop has gone', 'Nothing in your store was changed.']] : [['Nothing in your store was changed']])}
 ${orderFold(unpaid, ' still marked as unpaid')}
 ${fold('See how this was worked out', `<p>${rule}</p>
@@ -311,7 +299,7 @@ ${recovered_paise ? `<p>The first day includes ${h(inr(recovered_paise))} from t
 ${connection_repaired ? `<p>${REPAIRED}</p>` : ''}
 <p>${orders ? `Not in either day: ${h(inr(paise))} for the ${count(orders)} that got stuck.` : 'No paid order was left pending in these 48 hours.'}</p>`)}
 ${unknown.length ? fold('Still unknown', `<p>These 48 hours covered only orders and revenue. They do not answer:</p>
-<ul>${unknown.map(f => `<li>${h(f.text)}</li>`).join('\n')}</ul>`) : ''}`;
+<ul>${unknown.map(f => `<li>${h(f.text)}</li>`).join('\n')}</ul>`) : ''}`];
 };
 
 // Once an incident is finished, and not before, the page offers the next one, when it has one. That is another store's,
@@ -338,26 +326,27 @@ const credit = before => before ? `
 // A decision leads to its own prepared branch. One with no branch has no screen to reach. With nothing to decide, the
 // follow-up stands for no decision, and an empty data-result keeps the guard against a double-click.
 const RESULT = { approve: approvedScreen, reject: rejectedScreen };
+const ending = ([say, stage, more], after) => layout(say, stage, `${more}${after}`);
 const resultScreens = ({ proposal, findings, branches }, next, before) => branches.monitor ? `<section data-screen="later" hidden data-result="">
-${laterScreen({ proposal, findings }, branches.monitor)}${closing(before)}
-<div>${go('decision', 'Back to the recommendation')}${restart}</div>${offer(next)}${credit(before)}</section>` : CHOICES.filter(([name]) => branches[name]).map(([name]) => `<section data-screen="${name}" hidden data-result="${name}">
-${RESULT[name](proposal, branches[name])}
-<div>${name === 'approve' ? go('later', 'Move the clock 48 hours forward', true) : ''}${go('decision', 'Review the decision')}${restart}</div>${name === 'reject' ? offer(next) : ''}</section>${name === 'approve' ? `
+${ending(laterScreen({ proposal, findings }, branches.monitor), `${closing(before)}
+<div class="ways">${go('decision', 'Back')}${restart}</div>${offer(next)}${credit(before)}`)}</section>` : CHOICES.filter(([name]) => branches[name]).map(([name]) => `<section data-screen="${name}" hidden data-result="${name}">
+${ending(RESULT[name](proposal, branches[name]), `
+<div class="ways">${go('decision', 'Back')}${restart}</div>${name === 'reject' ? offer(next) : ''}`)}</section>${name === 'approve' ? `
 <section data-screen="later" hidden data-result="approve">
-${laterScreen({ proposal, findings }, branches.approve)}
-<div>${go('approve', 'Back to what was changed')}${restart}</div>${offer(next)}</section>` : ''}`).join('\n');
+${ending(laterScreen({ proposal, findings }, branches.approve), `
+<div class="ways">${go('approve', 'Back')}${restart}</div>${offer(next)}`)}</section>` : ''}`).join('\n');
 
 // `next` is the address of the incident offered after this one. `before` is the incident before the last one, and its address.
 export const demoHtml = (incident, { next, before } = {}) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CrossSignal demo: your store’s revenue is down ${Math.round(incident.alert.gap_pct)}%</title><style>${CSS}${PAGE_CSS}${EXPLORER_CSS}</style></head>
+<title>CrossSignal demo: your store’s revenue is down ${Math.round(incident.alert.gap_pct)}%</title><style>${EXPLORER_CSS}${STYLE}</style></head>
 <body><main>
 ${disclosure(incident, before?.incident)}
+<noscript><p>This demonstration needs JavaScript to move past the alert.</p></noscript>
 ${alertScreen(incident.alert)}
 ${answerScreen(incident)}
 ${decisionScreen(incident)}
 ${resultScreens(incident, next, before)}
-<noscript><p>This demonstration needs JavaScript to move past the alert.</p></noscript>
 </main>
 ${explorerHtml([{ investigationId: INVESTIGATION, evidence: incident.evidence }], incident.disclosure.store)}
 <script type="module">${CLIENT}</script></body></html>

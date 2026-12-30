@@ -22,7 +22,9 @@ const folded = html => { const less = html.replace(/<details>(<summary>.*?<\/sum
 const atFirst = html => words(folded(html.replace(/<div data-when="\w+" hidden>.*?<\/div>/gs, ''))).trim();
 
 test('the alert leads with the size of the drop, and folds the exact figures in rupees and store time', () => {
-  assert.equal(atFirst(screen(page(), 'alert')), 'Your store’s revenue is down 32% You run this store. It took ₹32,000 less than in the same 24 hours a week earlier. Find out why See the exact figures');
+  assert.equal(atFirst(screen(page(), 'alert')), 'Your store’s revenue is down 32% You run this store. It took ₹32,000 less than in the same 24 hours a week earlier. A week earlier ₹1,00,000 Last 24 hours ₹68,000 Find out why See the exact figures');
+  // Both weeks are drawn on one scale, and what is missing is left empty.
+  assert.deepEqual([...screen(page(), 'alert').matchAll(/<i class="(\w+)" style="(.*?)">/g)].map(m => m.slice(1)), [['counted', 'height:100.00%'], ['missing', 'flex:1'], ['counted', 'height:68.00%']]);
   const alert = words(screen(page(), 'alert'));
   for (const text of ['revenue is down 32%', '₹68,000', '₹1,00,000', '₹32,000 less', 'raised at 25%', '2026-12-03 14:00 IST to 2026-12-04 14:00 IST',
     '2026-11-26 14:00 IST to 2026-11-27 14:00 IST']) assert.ok(alert.includes(text), text);
@@ -38,7 +40,7 @@ test('another alert’s figures replace every one of them', () => {
 });
 
 // The disclosure above every screen: its one line, and what that opens to.
-const strip = html => html.match(/<main>\s*(<section class="strip".*?<\/section>)\s*<section data-screen="alert"/s)[1];
+const strip = html => html.match(/<main>\s*(<section class="strip".*?<\/section>)\s*<noscript>.*?<\/noscript>\s*<section data-screen="alert"/s)[1];
 
 test('the disclosure comes first on the page, says in one line what is real, and follows the kind of data', () => {
   assert.equal(atFirst(strip(page())), 'Simulated store. Example written by hand. No real money moves. What is real?');
@@ -95,7 +97,7 @@ test('the answer says how much of the drop is explained, as a bar to scale and i
   const answer = (explained_paise, untimed_paise, unexplained_paise, gap_paise = 3200000) => {
     const html = screen(demoHtml({ ...incident, alert: { ...incident.alert, gap_paise }, gap: { explained_paise, untimed_paise, unexplained_paise } }), 'answer');
     return { says: html.match(/<h1.*?>(.*?)<\/h1>/)[1], bar: [...html.matchAll(/<i class="(\w+)" style="flex:(\d+)">/g)].map(m => [m[1], Number(m[2])]), label: html.match(/role="img" aria-label="(.*?)"/)[1],
-      parts: [...html.match(/<dl class="parts">.*?<\/dl>/s)[0].matchAll(/<div>(.*?)<\/div>/g)].map(m => plain(m[1])) };
+      parts: [...html.match(/<dl class="parts">.*?<\/dl>/s)[0].matchAll(/<div style="flex:\d+ 1 0">(.*?)<\/div>/g)].map(m => plain(m[1])) };
   };
   const explained = `Paid during the drop, but your store missed it. ${LABEL.confirmed}`;
   assert.deepEqual(answer(1200000, 0, 2000000), { says: 'About 38% of the drop is explained', bar: [['explained', 1200000], ['unexplained', 2000000]], label: 'Explained: about 38%. Unexplained: about 63%.',
@@ -216,7 +218,7 @@ const end = (name, edit) => atFirst(screen(page(edit), name));
 
 test('approving shows the orders that changed and what they were worth, not that revenue recovered', () => {
   assert.equal(end('approve'), '6 orders are now marked as paid Your store now counts ₹12,000 that customers had already paid. '
-    + 'The connection to Razorpay is still not repaired This fix left it out. This does not mean that your store’s revenue is back See the 6 orders Move the clock 48 hours forward Review the decision Start again');
+    + 'The connection to Razorpay is still not repaired This fix left it out. This does not mean that your store’s revenue is back Move the clock 48 hours forward See the 6 orders Back Start again');
   assert.match(result('approve'), /See the 6 orders Order 1041: ₹1,500 .*Order 1046: ₹3,000 Together, ₹12,000\./);
 });
 
@@ -242,7 +244,7 @@ test('the connection is said to be repaired only when the branch says so, and a 
 
 test('rejecting shows no change, no recovered money and a closed incident', () => {
   assert.equal(end('reject'), 'You rejected the fix, so nothing was changed This incident is closed. 6 orders worth ₹12,000 are still marked as unpaid in your store '
-    + 'Customers have already paid for them. See the 6 orders Review the decision Start again');
+    + 'Customers have already paid for them. See the 6 orders Back Start again');
   assert.doesNotMatch(result('reject'), /now counts|marked as paid|approved/);
 });
 
@@ -329,7 +331,7 @@ test('the last incident closes with what the two show, true whatever the visitor
   // The figures are the first incident's own.
   assert.match(words(closing(both(i => { i.proposal.orders.length = 1; i.proposal.recoverable_paise = 100000; i.gap.unexplained_paise = 200000; }))), /1 order worth ₹1,000, .*leave ₹2,000 of/);
   // The last thing on the last screen, and nowhere before it.
-  assert.match(screen(html, 'later'), /<div data-next><a href="\/runs\/merchant">Go to the first incident<\/a>\s*<p>Built by mysticxrd\. <a href="https:\/\/github\.com\/mysticxrd\/CrossSignal">See the code<\/a><\/p><\/div><\/section>$/);
+  assert.match(screen(html, 'later'), /<div data-next><a href="\/runs\/merchant">Go to the first incident<\/a>\s*<p>Built by mysticxrd\. <a href="https:\/\/github\.com\/mysticxrd\/CrossSignal">See the code<\/a><\/p><\/div><\/div><\/section>$/);
   assert.equal(html.match(/data-next>/g).length, 1);
   for (const other of [await GET().text(), page(), second()]) assert.doesNotMatch(other, /Built by/);
 });
@@ -399,6 +401,14 @@ test('a partly applied fix still says 48 hours later which orders it left out, a
   assert.match(end('later', some), /2 orders worth ₹4,000 are still marked as unpaid in your store The fix did not change them\. .*See the 2 orders still marked as unpaid/);
   assert.match(result('later', some), /Order 1045: ₹1,000 Order 1046: ₹3,000 Together, ₹4,000\. .*includes ₹8,000 from the 4 orders marked as paid/);
   assert.doesNotMatch(result('later', some), /Order 104[1-4]/);
+});
+
+test('the page brings its own font and colours, and asks for nothing from anywhere', async () => {
+  for (const html of [await GET().text(), await GET_SECOND().text()]) {
+    const style = html.match(/<style>.*?<\/style>/s)[0];
+    assert.deepEqual([...style.matchAll(/url\((.{22})/g)].map(m => m[1]), ['data:font/woff2;base64,'.slice(0, 22)]);
+    assert.doesNotMatch(html, /@import|<link|<img|src="/);
+  }
 });
 
 // The deployed Worker has no disk, so a file read as a module loads would break the page there and nowhere else.
