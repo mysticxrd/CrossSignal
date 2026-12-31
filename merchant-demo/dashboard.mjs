@@ -20,14 +20,14 @@ const change = ({ below_pct: pct }) => pct === null ? 'none' : `${pct > 0 ? '−
 const ahead = ({ branches }) => branches.approve ?? branches.monitor;
 const verdict = ({ revenue: { fixed, reason } }) => { const [answer, rule] = RECOVERED[reason ?? fixed]; return { answer, rule, back: fixed === 'resolved' }; };
 
-// What the gap is made of, without a part that is nothing. Its colours mean the same in the chart and in the bar under it.
+// What the gap is made of, without a part that is nothing. Its colours mean the same in the chart and in the rows above it.
 // An approval does not change the day the money went missing: it counts from the hour of the approval, so its part of that day
 // stays, in another colour.
 const UNCOUNTED = 'Paid, but not counted';
 const partsOf = ({ explained_paise, untimed_paise, unexplained_paise }, fixed) => [
-  { part: fixed ? 'corrected' : 'uncounted', name: fixed ? 'Counted since you approved' : UNCOUNTED, paise: explained_paise, standing: 'Confirmed' },
-  { part: 'untimed', name: 'Paid, but perhaps not on this day', paise: untimed_paise, standing: 'Unknown' },
-  { part: 'missing', name: 'Unexplained', paise: unexplained_paise, standing: 'Unknown' },
+  { part: fixed ? 'corrected' : 'uncounted', name: fixed ? 'Counted since you approved' : UNCOUNTED, paise: explained_paise },
+  { part: 'untimed', name: 'Paid, but perhaps not on this day', paise: untimed_paise },
+  { part: 'missing', name: 'Unexplained', paise: unexplained_paise },
 ].filter(({ paise }) => paise > 0);
 // What differs once the orders are marked as paid, drawn both ways where there is something to approve.
 const bothWays = (incident, draw) => incident.proposal ? draw(partsOf(incident.gap), on(UNFIXED)) + draw(partsOf(incident.gap, true), on(FIXED)) : draw(partsOf(incident.gap), '');
@@ -67,11 +67,6 @@ ${after.map((day, i) => dayBar(day, stuck(day), height, quiet[days.length + i], 
 <tbody>${[...days.map(day => row(day)), ...after.map(day => row(day, on('later')))].join('\n')}</tbody></table></div></details>`;
 };
 
-// Where the missing money went: the same parts, on a bar of their own that is the whole gap.
-const gapBar = incident => `<section class="gap"><h2>Where the missing ${rupees(incident.alert.gap_paise)} went on ${named(incident.history.days.at(-1))}</h2>
-${bothWays(incident, (parts, shown) => `<div${shown}><div class="split" aria-hidden="true">${parts.map(({ part, paise }) => `<i class="${part}" style="flex:${paise}"></i>`).join('')}</div>
-<dl>${parts.map(({ part, name, paise, standing }) => `<div><dt><i class="${part}"></i>${name}</dt><dd><b>${rupees(paise)}</b><span class="standing ${standing.toLowerCase()}">${standing}</span></dd></div>`).join('')}</dl></div>`)}</section>`;
-
 const down = ({ alert }) => `${Math.round(alert.gap_pct)}%`;
 const stuckTitle = ({ newly_stuck: { orders } }) => orders ? `${orders} paid order${orders === 1 ? ' is' : 's are'} stuck` : 'No paid orders are stuck';
 // Opens the orders tab at the stuck ones, from where the page counts them.
@@ -81,18 +76,34 @@ const average = weeks => weeks === 1 ? 'one earlier week' : `the average of ${we
 const header = (incident, n) => {
   const { alert, proposal } = incident, result = ahead(incident), { newly_stuck: { orders, paise }, windows } = result, { to } = windows.at(-1), { answer, back } = verdict(result);
   const at = (later, name, unix) => `<button type="button" data-time="${later}" aria-pressed="${!later}">${name}<small>${moment(unix)}</small></button>`;
-  return `<header><div><div${on(NOW)}><h1 tabindex="-1">Store revenue is down ${down(incident)}</h1><p class="note">${NAMES[n]} at the alert, ${moment(alert.now)} IST</p></div>
+  return `<header><div><div${on(NOW)}><h1 tabindex="-1">Store revenue is down ${down(incident)}</h1><p class="note">${rupees(alert.gap_paise)} less than a week earlier, in the 24 hours to ${moment(alert.now)} IST</p></div>
 <div${on('later')}><h1 tabindex="-1">${stuckTitle(result)}${orders ? '' : `, ${back ? 'and' : 'but'} ${answer}`}</h1>${orders ? `<p>Customers paid ${rupees(paise)} for ${them({ length: orders })}, and your store does not count it. ${seeStuck(orders)}</p>` : ''}<p class="note">${NAMES[n]} 48 hours later, ${moment(to)} IST</p></div></div>
 <div class="when"><div role="group" aria-label="When to look">${at(0, 'At the alert', alert.now)}${at(1, '48 hours later', to)}</div>${proposal ? `<p class="note"${on('open asking')}>48 hours later opens if you approve.</p><p class="note"${on('approve')}>48 hours later is open now.</p><p class="note"${on('reject')}>The incident is closed, so nobody looked again.</p>` : ''}</div></header>`;
 };
 
-const figures = incident => {
-  const { alert, proposal, history: { days } } = incident, last = days.at(-1), result = ahead(incident), after = result.days.at(-1), usual = result.windows.at(-1);
-  const figure = (name, value, small = '', shown = '') => `<div${shown}><dt>${name}</dt><dd>${value}${small && `<small>${small}</small>`}</dd></div>`;
-  return `<section class="money" aria-label="Figures"><dl class="figures"${on(NOW)}>${figure('Last 24 hours', rupees(alert.dip_revenue_paise))}${figure('A week earlier', rupees(alert.comparison_revenue_paise))}
-${figure('Paid orders', last.paid_orders, `was ${last.week_before.paid_orders}`)}${proposal ? figure('Paid, not counted', rupees(proposal.recoverable_paise), count(proposal.orders.length), on(UNFIXED)) + figure('Paid, not counted', rupees(0), `was ${rupees(proposal.recoverable_paise)}`, on('approve')) : ''}</dl>
-<dl class="figures"${on('later')}>${figure('Paid, not counted', rupees(result.newly_stuck.paise))}${figure('Last 24 hours', rupees(after.revenue_paise))}
-${figure('A week earlier', rupees(after.week_before.revenue_paise))}${figure(usual.weeks.length === 1 ? 'One earlier week' : `Average of ${usual.weeks.length} earlier weeks`, rupees(usual.usual_paise))}</dl></section>`;
+// The store's record beside Razorpay's, on one scale. Each row is the one above it, less a part that is drawn and named. Where the
+// evidence has no total from Razorpay in rupees, the rows compare orders.
+const books = incident => {
+  const { alert, took, gap, proposal, history: { days, orders } } = incident, last = days.at(-1), after = ahead(incident).days.at(-1), stuck = orders.filter(o => o.group === 'stuck').length;
+  const row = (name, amount, small, whole, parts, whys = []) => {
+    const width = n => `${(n * 100 / whole).toFixed(2)}%`, drawn = parts.filter(([, n]) => n > 0);
+    return `<li><p class="who">${name}</p><p class="sum"><b>${amount}</b>${small && `<small>${small}</small>`}</p><div class="track" aria-hidden="true">${drawn.map(([part, n]) => `<i class="${part}" style="width:${width(n)}"></i>`).join('')}</div>${whys.length ? `<p class="why" style="--end:${width(drawn.reduce((sum, [, n]) => sum + n, 0))}">${whys.map(why => `<span>${why}</span>`).join('')}</p>` : ''}</li>`;
+  };
+  const list = (states, rows) => `<ol class="books" role="list"${on(states)}>${rows.join('\n')}</ol>`;
+  const before = last.week_before.paid_orders, usual = alert.comparison_revenue_paise, counted = alert.dip_revenue_paise, fewer = before - took.payments;
+  const same = `The same${proposal ? ' as Razorpay' : ', so no paid order is stuck'}`;
+  const inRupees = (part, why) => [row('A week earlier', rupees(usual), count(before), usual, [['took', usual]]),
+    row('Razorpay took', rupees(took.paise), '', usual, [['took', took.paise], ['untimed', gap.untimed_paise], ['missing', gap.unexplained_paise]],
+      [gap.untimed_paise && `<b>${rupees(gap.untimed_paise)}</b> paid, but perhaps not on this day`, gap.unexplained_paise && `<b>${rupees(gap.unexplained_paise)}</b> less than a week earlier, unexplained`].filter(Boolean)),
+    row('Your store counted', rupees(counted), count(last.paid_orders), usual, [['counted', counted], [part, gap.explained_paise]], [gap.explained_paise ? `<b>${rupees(gap.explained_paise)}</b> ${why}` : same])];
+  const inOrders = () => [row('A week earlier', count(before), rupees(usual), before, [['took', before]]),
+    row('Razorpay took', `${took.payments} payment${took.payments === 1 ? '' : 's'}`, '', before, [['took', took.payments], ['missing', fewer]], [`<b>${fewer} fewer</b> than a week earlier, unexplained`]),
+    row('Your store counted', count(last.paid_orders), rupees(counted), before, [['counted', last.paid_orders]], [same])];
+  const uncounted = n => `paid, but not counted: ${count(n)}`, whole = Math.max(after.week_before.revenue_paise, after.revenue_paise + after.stuck.paise);
+  return `<section aria-label="What the store counted, compared">${took.paise === null ? list(NOW, inOrders())
+    : proposal ? list(UNFIXED, inRupees('uncounted', uncounted(stuck))) + list('approve', inRupees('corrected', 'counted since you approved')) : list(NOW, inRupees('uncounted', ''))}
+${list('later', [row('A week earlier', rupees(after.week_before.revenue_paise), count(after.week_before.paid_orders), whole, [['took', after.week_before.revenue_paise]]),
+    row('Counted, last 24 hours', rupees(after.revenue_paise), '', whole, [['counted', after.revenue_paise], ['uncounted', after.stuck.paise]], [after.stuck.paise ? `<b>${rupees(after.stuck.paise)}</b> ${uncounted(after.stuck.orders)}` : 'No paid order is stuck'])])}</section>`;
 };
 
 // The one place a person decides, and where the answer shows. Approving asks once more, with every order and its worth. No
@@ -140,10 +151,9 @@ const activity = incident => {
 // `opens` is the store that shows first.
 const storePage = (incident, n, opens) => `<article data-store="${n}" data-opens="${incident.proposal ? FIXED : 'open later'}" aria-label="${NAMES[n]}"${n === opens ? '' : ' hidden'}>
 ${header(incident, n)}
-<div class="grid">${figures(incident)}
+<div class="grid">${books(incident)}
 ${card(incident)}
-<section aria-label="Store revenue">${chart(incident)}</section>
-${gapBar(incident)}
+<section><h2>Day by day</h2>${chart(incident)}</section>
 ${tabs(incident, n, activity(incident))}</div></article>`;
 const pick = (incident, n, opens) => {
   const tag = (states, text) => `<em${on(states)}>${text}</em>`;
@@ -264,11 +274,12 @@ stores.forEach((_, n) => paint(n));
 }`;
 
 // `incidents` are the two stores', in the order of the list. One that is not a recording, or has no seven days before the alert
-// or no prepared result and comparable follow-up to carry on from it, is refused. So is an approval that left an order out, as
+// or no prepared result and comparable follow-up to carry on from it, is refused. So is one whose rows would not subtract, and an approval that left an order out, as
 // nothing here would say which money is still not counted, and a fix for an order that the orders tab could not list. `opens` is the
 // store that shows first.
 export const dashboardHtml = (incidents, opens = 0) => {
-  if (incidents.length !== NAMES.length || !incidents.every(({ source, history, proposal, branches }) => source.investigation.kind === 'recorded' && source.consequences.kind === 'simulated' && history
+  if (incidents.length !== NAMES.length || !incidents.every(({ source, alert, gap, took, history, proposal, branches }) => source.investigation.kind === 'recorded' && source.consequences.kind === 'simulated' && history
+    && (took.paise === null ? !proposal && took.payments < history.days.at(-1).week_before.paid_orders : took.paise === alert.dip_revenue_paise + gap.explained_paise)
     && Object.values(branches).every(Boolean) && [undefined, 'all'].includes(branches.approve?.changed) && (proposal?.orders ?? []).every(({ id }) => history.orders.some(o => o.id === id))
     && ahead({ branches }).days && ahead({ branches }).windows.every(({ weeks }, _, all) => weeks.length && weeks.length === all[0].weeks.length))) {
     throw new Error('merchant dashboard: it needs two recorded incidents, each with its history and what follows each decision');

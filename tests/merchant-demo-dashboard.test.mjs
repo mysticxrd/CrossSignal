@@ -33,8 +33,8 @@ test('both stores are on the page, the first one showing, and the list says how 
   assert.equal(words(part(inState(html, 'open'), 'nav')), 'CrossSignal First store Down 26% on 18 Nov Needs your decision Second store Down 34% on 18 Nov Nothing to approve');
   // What the server hides is what the page hides before anyone decides, so nothing jumps when its script starts.
   assert.equal(inState(html, '', tag => / data-in="[^"]*" hidden/.test(tag)), inState(html, 'open'));
-  assert.match(words(store(0)), /^Store revenue is down 26% First store at the alert, 18 Nov, 15:00 IST At the alert 18 Nov, 15:00 48 hours later 20 Nov, 15:00 48 hours later opens if you approve. Last 24 hours ₹3,32,831 A week earlier ₹4,48,073 Paid orders 58 was 73 Paid, not counted ₹27,247 7 orders /);
-  assert.match(words(store(1)), /^Store revenue is down 34% Second store at the alert, 19 Nov, 00:00 IST At the alert 19 Nov, 00:00 48 hours later 21 Nov, 00:00 Last 24 hours ₹2,58,805 A week earlier ₹3,93,403 Paid orders 39 was \d+ /);
+  assert.match(words(store(0)), /^Store revenue is down 26% ₹1,15,241 less than a week earlier, in the 24 hours to 18 Nov, 15:00 IST At the alert 18 Nov, 15:00 48 hours later 20 Nov, 15:00 48 hours later opens if you approve. A week earlier ₹4,48,073 /);
+  assert.match(words(store(1)), /^Store revenue is down 34% ₹1,34,598 less than a week earlier, in the 24 hours to 19 Nov, 00:00 IST At the alert 19 Nov, 00:00 48 hours later 21 Nov, 00:00 A week earlier 64 orders /);
 });
 
 test('the table has each day’s exact figures, and each day says the same in its label', () => {
@@ -64,13 +64,25 @@ test('every day past the alert line is marked, and the page says it did not inve
   for (const [n, ends] of [[0, '15:00'], [1, 'midnight']]) assert.ok(words(store(n)).includes(`Each day is the 24 hours that end at ${ends}. A day that is 25% or more down is marked. This demo did not investigate 15 Nov.`));
 });
 
-test('the parts of the gap add up to it, and nothing unexplained is left out', () => {
-  assert.match(words(part(store(0), 'section class="gap"')), /^Where the missing ₹1,15,241 went on 18 Nov Paid, but not counted ₹27,247 Confirmed Unexplained ₹87,994 Unknown$/);
-  assert.match(words(part(store(1), 'section class="gap"')), /^Where the missing ₹1,34,598 went on 18 Nov Unexplained ₹1,34,598 Unknown$/);
-  stores().forEach(({ alert }, n) => assert.equal([...store(n).matchAll(/style="flex:(\d+)"/g)].reduce((sum, m) => sum + Number(m[1]), 0), alert.gap_paise));
-  // Money that cannot be placed is a part of its own, and is never called confirmed.
-  const [first, second] = stores(), gap = { ...first.gap, untimed_paise: 1000000, unexplained_paise: first.gap.unexplained_paise - 1000000 };
-  assert.match(words(part(store(0, dashboardHtml([{ ...first, gap }, second])), 'section class="gap"')), /Paid, but perhaps not on this day ₹10,000 Unknown Unexplained ₹77,994 Unknown$/);
+// The rows that open the page: what each says, and the share of the scale that each part of it is drawn at.
+const books = (n, state = 'open', page = html) => words(part(store(n, page, state), 'ol class="books"'));
+const drawn = (n, state = 'open', page = html) => [...part(store(n, page, state), 'ol class="books"').matchAll(/<div class="track".*?<\/div>/g)].map(([track]) => [...track.matchAll(/<i class="(.*?)" style="width:(.*?)%"/g)].map(m => [m[1], Number(m[2])]));
+const shares = (whole, ...rows) => rows.map(row => row.map(([name, amount]) => [name, Number((amount * 100 / whole).toFixed(2))]));
+test('the page opens with a week earlier, what Razorpay took and what the store counted, each less a part that is named', () => {
+  assert.equal(books(0), 'A week earlier ₹4,48,073 73 orders Razorpay took ₹3,60,079 ₹87,994 less than a week earlier, unexplained Your store counted ₹3,32,831 58 orders ₹27,247 paid, but not counted: 7 orders');
+  // The second store's evidence has no total from Razorpay in rupees, so its rows compare orders.
+  assert.equal(books(1), 'A week earlier 64 orders ₹3,93,403 Razorpay took 39 payments 25 fewer than a week earlier, unexplained Your store counted 39 orders ₹2,58,805 The same, so no paid order is stuck');
+  const [first, second] = stores(), { alert, took, gap } = first, usual = alert.comparison_revenue_paise;
+  assert.deepEqual([took.paise, usual - took.paise, took.paise - alert.dip_revenue_paise], [36007872, gap.unexplained_paise, first.proposal.recoverable_paise]);
+  assert.deepEqual(drawn(0), shares(usual, [['took', usual]], [['took', took.paise], ['missing', gap.unexplained_paise]], [['counted', alert.dip_revenue_paise], ['uncounted', gap.explained_paise]]));
+  assert.deepEqual(drawn(1), shares(64, [['took', 64]], [['took', 39], ['missing', 25]], [['counted', 39]]));
+  // Money that cannot be placed is a part of its own, and is not called unexplained.
+  const untimed = dashboardHtml([{ ...first, gap: { ...gap, untimed_paise: 1000000, unexplained_paise: gap.unexplained_paise - 1000000 } }, second]);
+  assert.match(books(0, 'open', untimed), /Razorpay took ₹3,60,079 ₹10,000 paid, but perhaps not on this day ₹77,994 less than a week earlier, unexplained /);
+  assert.deepEqual(drawn(0, 'open', untimed)[1].map(([name]) => name), ['took', 'untimed', 'missing']);
+  // Rows that would not subtract are refused, and so is a fix with no total from Razorpay to set it beside.
+  for (const wrong of [{ took: { ...took, paise: took.paise + 1 } }, { took: { ...took, paise: null } }]) assert.throws(() => dashboardHtml([{ ...first, ...wrong }, second]), /its history/);
+  assert.throws(() => dashboardHtml([first, { ...second, took: { payments: 64, paise: null } }]), /its history/);
 });
 
 test('a day with no week before it to compare with says so, and is not a drop', () => {
@@ -78,7 +90,7 @@ test('a day with no week before it to compare with says so, and is not a drop', 
   assert.equal(rows(store(0, dashboardHtml([{ ...first, history: { ...first.history, days } }, second])))[0][3], 'none');
 });
 
-const FIRST_LIMITS = 'More orders could get stuck The connection to Razorpay is not repaired. It does not prove the drop is solved ₹87,994 stays unexplained. The proof is a report The payment records were not opened.';
+const FIRST_LIMITS = 'More orders could get stuck The connection to Razorpay is not repaired. It does not prove the drop is solved Most of it stays unexplained. The proof is a report The payment records were not opened.';
 const card = (n, state, page) => words(part(store(n, page, state), 'section class="card"'));
 test('approving asks once more with every order and its worth, and no limit of the fix is hidden before it or after', () => {
   assert.equal(card(0, 'open'), `Mark 7 orders as paid? Customers have already paid ₹27,247 for them. Nobody is charged again. See the 7 orders ${FIRST_LIMITS} Approve Reject`);
@@ -92,17 +104,21 @@ test('approving asks once more with every order and its worth, and no limit of t
   assert.doesNotMatch(card(1, 'open'), /Approve|Reject/);
 });
 
-test('the figures and the parts of the gap say what a decision changed, and a rejection changes none', () => {
-  const figures = state => words(part(store(0, html, state), 'dl')), gap = state => words(part(store(0, html, state), 'section class="gap"'));
-  assert.match(figures('approve'), /Last 24 hours ₹3,32,831 .* Paid, not counted ₹0 was ₹27,247$/);
-  assert.deepEqual([figures('reject'), gap('reject')], [figures('open'), gap('open')]);
-  assert.match(gap('approve'), /^Where the missing ₹1,15,241 went on 18 Nov Counted since you approved ₹27,247 Confirmed Unexplained ₹87,994 Unknown$/);
+test('the rows say what a decision changed, and a rejection changes none', () => {
+  assert.match(books(0, 'approve'), / Your store counted ₹3,32,831 58 orders ₹27,247 counted since you approved$/);
+  assert.deepEqual(drawn(0, 'approve')[2].map(([name]) => name), ['counted', 'corrected']);
+  for (const state of ['asking', 'reject']) assert.deepEqual([books(0, state), drawn(0, state)], [books(0), drawn(0)]);
   // The label of the alert's own day says the same.
   assert.match(store(0, html, 'approve'), /₹27,247 counted since you approved/);
 });
 
 test('48 hours later leads with the paid orders that are stuck, and shows both comparisons and no cause', () => {
-  assert.match(says(0, 'later'), /^59 paid orders are stuck Customers paid ₹6,46,277 for them, and your store does not count it\. See the 59 orders First store 48 hours later, 20 Nov, 15:00 IST .*? Paid, not counted ₹6,46,277 Last 24 hours ₹3,36,257 A week earlier ₹4,39,591 Average of 2 earlier weeks ₹3,00,384 /);
+  assert.match(says(0, 'later'), /^59 paid orders are stuck Customers paid ₹6,46,277 for them, and your store does not count it\. See the 59 orders First store 48 hours later, 20 Nov, 15:00 IST /);
+  assert.equal(books(0, 'later'), 'A week earlier ₹4,39,591 71 orders Counted, last 24 hours ₹3,36,257 ₹3,04,320 paid, but not counted: 27 orders');
+  assert.match(books(1, 'later'), /^A week earlier ₹[\d,]+ \d+ orders Counted, last 24 hours ₹[\d,]+ No paid order is stuck$/);
+  // Paid orders came to more than a week earlier, so the scale is theirs and no row runs past it.
+  const { week_before: week, revenue_paise: counted, stuck } = stores()[0].branches.approve.days[1], whole = counted + stuck.paise;
+  assert.deepEqual(drawn(0, 'later'), shares(whole, [['took', week.revenue_paise]], [['counted', counted], ['uncounted', stuck.paise]]));
   assert.match(says(1, 'later'), /^No paid orders are stuck, and revenue is back Second store 48 hours later, 21 Nov, 00:00 IST /);
   assert.match(card(0, 'later'), /^Compared with usual, revenue is back 19 Nov 20 Nov Counted ₹2,23,447 ₹3,36,257 Paid, but not counted ₹3,41,957 32 orders ₹3,04,320 27 orders Against the average of 2 earlier weeks −2\.61% \+11\.94% Against one week earlier −15\.95% −23\.51% /);
   assert.match(card(0, 'later'), /19 Nov includes ₹27,247 from the 7 orders you approved\. The connection to Razorpay is still not repaired This fix left it out\. Nothing shows that the fix is why revenue is back Start again$/);
@@ -240,7 +256,7 @@ test('the orders are listed newest first, in groups that follow the decision and
 
 test('a fix with two parts asks for both, and a repair that failed is said wherever its result shows', () => {
   const [first, second] = stores(), proposal = { ...first.proposal, actions: ['repair_connection', 'mark_orders_paid'], leaves_connection: false };
-  const page = dashboardHtml([{ ...first, proposal, gap: { ...first.gap, explained_paise: 1000000, unexplained_paise: first.alert.gap_paise - 1000000 } }, second]);
+  const page = dashboardHtml([{ ...first, proposal, took: { ...first.took, paise: first.alert.dip_revenue_paise + 1000000 }, gap: { ...first.gap, explained_paise: 1000000, unexplained_paise: first.alert.gap_paise - 1000000 } }, second]);
   assert.match(card(0, 'open', page), /^Repair the connection to Razorpay and mark 7 orders as paid\? .* Only ₹10,000 of the ₹27,247 is known to explain the drop/);
   for (const state of ['approve', 'later']) assert.match(card(0, state, page), /The connection to Razorpay was not repaired That part of the fix failed\./);
 });
