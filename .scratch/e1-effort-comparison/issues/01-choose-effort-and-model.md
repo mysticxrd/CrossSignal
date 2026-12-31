@@ -1,6 +1,6 @@
 # 01: A batch can name its effort and model
 
-**What to build:** A live batch can run at high effort or on DeepSeek V4.1 Flash 1214. Both are saved with the batch and used when its logs are replayed. A summary shows how a batch ran without showing how any run did. A four-run probe of each high arm says whether the full batches are safe to pay for.
+**What to build:** A live batch can run at high effort or on DeepSeek V4.1 Flash 1214. Both are saved with the batch and used when its logs are replayed. A summary shows how a batch ran without showing how any run did.
 
 **Blocked by:** None
 

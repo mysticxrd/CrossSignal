@@ -200,4 +200,23 @@ builds. A gain or loss at high effort can come from the frozen caps as well as f
 at fp4 from eu-south1 and 1017 at fp8 from us-north1 (public catalog, 2026-12-31), so the second comparison is of two
 Nebius offerings, not of the weights alone.
 
-**Result:** not run.
+**Probe record** (2026-12-31 IST, operational figures only; results stay hidden until the owner's Phase 2 review ends):
+
+| | `probe-1017-high` | `probe-1214-high` |
+|---|---|---|
+| Runs scored / planned | 4 / 4 | 0 / 4 |
+| Agent replies cut off at 8,192 tokens | 3 of 40 (7.5%) | 0 of 10 |
+| Spend, settled + held | $0.201787 + $0 | $0.014808 + $0.141694 |
+| Projected batch, with $2.00 headroom | $4.42 of $6.50 | no usable figure |
+| Replay | 4 reproduced | 8 unreproducible, being void or crashed |
+| Ledger | 46 attempts match, 0 held | 14 attempts match, 3 held |
+| Served build | `…-tp2-7ad36243` | `…-tp2-ceac49bc` |
+
+1017 at high passes every probe rule. 1214 at high trips the "not scored" rule, and the cause is ours: the laptop went into
+standby at 01:53:58, seconds after the arm began, and woke at 10:11:27. All four first attempts lost their connection
+(`fetch failed`), and the command's time limit then killed the restarts about a second after they began. The provider
+accepted `high` on 1214, and nothing else about that arm is known. The rule stands, so the full batches wait for the owner.
+
+The 1017 build here is a third one, after `e6e40bbc` and `9daa638d`, so the served build can also change between arms.
+
+**Result:** the three batches have not run.
