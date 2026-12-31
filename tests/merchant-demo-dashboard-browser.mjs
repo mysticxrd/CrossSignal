@@ -15,7 +15,7 @@ const html = await GET().text(), second = await GET_SECOND().text(), HOME = 'htt
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const SIZES = [[320, 568], [390, 664], [768, 1024], [1024, 768], [1280, 640], [1920, 1080]].flatMap(size => ['light', 'dark'].map(scheme => [...size, scheme]));
 
-async function look(width, height, colorScheme) {
+async function check(width, height, colorScheme) {
   const size = `${width} ${colorScheme}`, page = await browser.newPage({ viewport: { width, height }, colorScheme }), asked = [], errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', route => { asked.push(route.request().url()); return route.fulfill({ contentType: 'text/html', body: route.request().url() === HOME ? html : second }); });
@@ -25,6 +25,17 @@ async function look(width, height, colorScheme) {
     return { sideways: document.documentElement.scrollWidth > innerWidth, notice: top >= 0 && bottom <= innerHeight }; }), { sideways: false, notice: true }, `${size}: ${where}`);
   const accessible = async where => assert.deepEqual(await page.evaluate(async source => { if (!window.axe) (0, eval)(source);
     return (await window.axe.run(document)).violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(', ')}`); }, AXE), [], `${size}: ${where}`);
+  // Of all that is painted: indigo is only on what can be pressed or is the focus, and type comes in six sizes.
+  const look = async where => assert.deepEqual(await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i')), indigo = ['--action', '--action-soft'].map(name => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; }), odd = new Set();
+    probe.remove();
+    for (const e of document.body.querySelectorAll('*')) {
+      if (!e.checkVisibility()) continue;
+      const s = getComputedStyle(e), sides = ['Top', 'Right', 'Bottom', 'Left'].filter(side => parseFloat(s[`border${side}Width`])).map(side => s[`border${side}Color`]);
+      if (!e.closest('button,a,summary') && [s.color, s.backgroundColor, s.backgroundImage, ...sides].some(paint => indigo.some(colour => paint.includes(colour)))) odd.add(`indigo: ${e.tagName}.${e.className}`);
+      if ([...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()) && ![14, 16, 18, 22, 30, 44].includes(parseFloat(s.fontSize))) odd.add(`${s.fontSize}: ${e.tagName}.${e.className}`);
+    }
+    return [...odd]; }), [], `${size}: ${where}`);
   // Tab until the button is reached, which must be marked and in the window, as a person with no pointer would.
   const press = async name => {
     for (let i = 0; i < 60; i++) {
@@ -44,6 +55,7 @@ async function look(width, height, colorScheme) {
     if (how === 'heading') assert.deepEqual([now.focus, now.news, /^H[12]$/.test(now.tag)], [to, '', true], size); else assert.deepEqual([now.news, now.tag], [to, 'BUTTON'], size);
     await fits(to);
     await accessible(to);
+    await look(to);
   };
   // The painted boxes, as shares of the chart's height or of a row's width.
   const near = (drawn, wanted, where) => assert.ok(Math.abs(drawn - wanted) < 0.005, `${size}: ${where} is ${drawn}, not ${wanted}`);
@@ -192,6 +204,7 @@ async function look(width, height, colorScheme) {
     assert.deepEqual([await page.evaluate(() => document.activeElement.dataset.tab), await of('[data-panel]').filter({ visible: true }).evaluateAll(all => all.map(p => p.dataset.panel))], [name, [name]], `${size}: ${key}`);
     await fits(name);
     await accessible(name);
+    await look(name);
     if (key === 'ArrowRight' || key === 'End') await snap(`tab-${name}`);
   }
   // The number on each filter is the number it lists, and the groups follow the decision and the time.
@@ -225,13 +238,14 @@ async function look(width, height, colorScheme) {
       const before = await place();
       await page.keyboard.press('Enter');
       assert.deepEqual([await page.evaluate(() => document.activeElement.innerText), await panel.locator('.lead h2').innerText(), await panel.locator('h2, h3').first().innerText()], [words, words, words], `${size}: ${name} ${i}`);
-      assert.deepEqual(await panel.locator('.lead .standing').allInnerTexts(), await item.locator('.standing').allInnerTexts(), size);
+      assert.deepEqual(await panel.locator('.lead .standing').filter({ visible: true }).allInnerTexts(), await item.locator('.standing').allInnerTexts(), size);
       assert.equal(await panel.evaluate(p => p.matches(':modal')), modal, size);
       assert.match(await panel.innerText(), /Simulated store/, size);
       if (modal) assert.equal((await panel.boundingBox()).width, width, size);
       else assert.ok((await page.locator('.page').boundingBox()).width <= (await panel.boundingBox()).x + 0.5, `${size}: the evidence is beside the page`);
       await fits(`evidence of ${name}`);
       await accessible(`evidence of ${name}`);
+      await look(`evidence of ${name}`);
       if (shots && !i) await page.screenshot({ path: join(shots, `${width}-${colorScheme}-panel-${name.toLowerCase()}.png`) });
       await (close === 'Close' ? panel.getByRole('button', { name: 'Close' }).click() : page.keyboard.press('Escape'));
       await page.waitForFunction(() => history.state !== 'evidence');
@@ -246,6 +260,7 @@ async function look(width, height, colorScheme) {
   await panel.locator('.evidence-body [data-claim]').first().click();
   assert.equal(await panel.locator('.lead').isVisible(), false, size);
   await accessible('a record');
+  await look('a record');
   await panel.getByRole('button', { name: 'Back', exact: true }).click();
   assert.equal(await panel.locator('.lead h2').filter({ visible: true }).innerText(), lead, size);
   // Over the page, the browser's Back closes it and stays. Beside the page, any other press closes it.
@@ -272,5 +287,5 @@ async function look(width, height, colorScheme) {
 }
 // Six windows at a time, so the checks do not crowd the computer.
 const waiting = [...SIZES];
-await Promise.all(Array.from({ length: 6 }, async () => { while (waiting.length) await look(...waiting.shift()); }));
+await Promise.all(Array.from({ length: 6 }, async () => { while (waiting.length) await check(...waiting.shift()); }));
 await browser.close();

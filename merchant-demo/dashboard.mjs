@@ -212,7 +212,7 @@ const openFrom = button => {
   lead.innerHTML = '<h2 tabindex="-1"></h2>';
   lead.firstChild.textContent = about.querySelector('[data-lead]').textContent;
   const standing = about.querySelector('.standing');
-  if (standing) lead.append(standing.cloneNode(true));
+  if (standing) { lead.append(standing.cloneNode(true)); lead.lastChild.hidden = false; }
   evidence.querySelector('.evidence-body > div').prepend(lead);
   lead.firstChild.focus({ preventScroll: true });
   if (evidence.matches(':modal') && history.state !== 'evidence') history.pushState('evidence', '');
