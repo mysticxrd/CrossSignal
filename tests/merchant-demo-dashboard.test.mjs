@@ -129,11 +129,20 @@ test('stuck orders in a store with nothing to approve have their colour explaine
   for (const state of ['approve', 'later']) assert.match(card(0, state, page), /The connection to Razorpay was repaired\./);
 });
 
-test('a verdict that revenue is not back is never put as good news', () => {
-  const [first, second] = stores(), { monitor } = second.branches, revenue = { fixed: 'uncertain', reason: 'sale_week' };
-  const page = dashboardHtml([first, { ...second, branches: { monitor: { ...monitor, revenue } } }]);
-  assert.match(says(1, 'later', page), /^No paid orders are stuck, but it is unclear if revenue is back /);
-  assert.match(card(1, 'later', page), /A sale was running.* Nothing in your store was changed$/);
+test('every verdict is said in its own words, and one that revenue is not back is never put as good news', () => {
+  const [first, second] = stores(), { monitor } = second.branches;
+  for (const [revenue, answer, rule] of [[{ fixed: 'reopened' }, 'revenue is still down', /the second day is at least/], [{ fixed: 'uncertain', reason: 'between_thresholds' }, 'it is unclear if revenue is back', /Neither is true here/],
+    [{ fixed: 'uncertain', reason: 'sale_week' }, 'it is unclear if revenue is back', /A sale was running/], [{ fixed: 'uncertain', reason: 'no_clean_baseline' }, 'it is unclear if revenue is back', /nobody can say what is usual/]]) {
+    const page = dashboardHtml([first, { ...second, branches: { monitor: { ...monitor, revenue } } }]);
+    assert.ok(says(1, 'later', page).startsWith(`No paid orders are stuck, but ${answer} `), answer);
+    assert.match(card(1, 'later', page), rule);
+    assert.match(card(1, 'later', page), / Nothing in your store was changed$/);
+  }
+});
+
+test('with no change recommended, nothing in the store asks for a decision or hints that one is missing', () => {
+  for (const state of ['open', 'later']) assert.doesNotMatch(says(1, state).replace('so there is nothing to approve', ''), /approv|reject|decision|decide|\bfix\b|proposed|not available/i, state);
+  assert.doesNotMatch(store(1), /<button[^>]* disabled/);
 });
 
 test('the notice comes first, and the page is made only from recordings whose follow-up was simulated', () => {
