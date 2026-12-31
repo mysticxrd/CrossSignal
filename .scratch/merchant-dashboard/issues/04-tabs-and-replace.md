@@ -12,4 +12,4 @@
 - [x] `/runs/merchant` serves the dashboard, and `/runs/merchant/second` opens it on the second store.
 - [x] The old screens, their styles and their tests are gone, and each rule they tested is still tested or named as dropped.
 - [x] The accessibility checks find no fault in light and dark, at laptop and phone sizes.
-- [ ] The owner has had the walkthrough, with screenshots before and after.
+- [x] The owner has had the walkthrough, with screenshots before and after.
