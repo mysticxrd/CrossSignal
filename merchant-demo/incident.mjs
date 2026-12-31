@@ -233,9 +233,14 @@ function ordersOf(orders, names, where) {
 const isPaid = o => o.status === 'processing' && o.payment === 'captured', isStuck = o => o.status === 'pending' && o.payment === 'captured';
 const isUnpaid = o => ['pending', 'failed'].includes(o.status) && [null, 'created', 'failed'].includes(o.payment);
 
+// A day beside the week before: how far below it (negative when above), and whether the alert's own rule holds for it.
+function besideWeekBefore(day, { threshold_pct }) {
+  const now = day.revenue_paise, before = day.week_before.revenue_paise;
+  return { ...day, below_pct: before ? Math.round((before - now) * 10000 / before) / 100 : null, crossed: before > 0 && now * 100 <= before * (100 - threshold_pct) };
+}
+
 // The seven days that end at the alert, and the orders placed in the last of them (merchant-demo/history.mjs), or null for
 // an example with none. The last day is the alert's, so a chart, a list and the alert can never show different money.
-// `crossed` is whether the alert's own rule holds for a day; `below_pct` is negative on a day above the week before.
 // `proposed` has when the evidence saw each order placed.
 function readHistory(history, alert, proposed, simulated) {
   need(history !== null || !simulated, 'history is missing, though the store it came from is known');
@@ -251,8 +256,7 @@ function readHistory(history, alert, proposed, simulated) {
     need(day.from === from && day.to === from + DAY, `${where} is not the 24 hours ending ${6 - i} days before the alert`);
     count(day, where);
     count(day.week_before, `${where} week_before`);
-    const now = day.revenue_paise, before = day.week_before.revenue_paise;
-    return { ...day, below_pct: before ? Math.round((before - now) * 10000 / before) / 100 : null, crossed: before > 0 && now * 100 <= before * (100 - alert.threshold_pct) };
+    return besideWeekBefore(day, alert);
   });
   const last = days.at(-1), orders = ordersOf(history.orders, ['status', 'payment'], 'history.orders');
   need(last.revenue_paise === alert.dip_revenue_paise && last.week_before.revenue_paise === alert.comparison_revenue_paise, 'history does not end with the alert\'s own revenue');
@@ -271,12 +275,25 @@ function readHistory(history, alert, proposed, simulated) {
   return { days, orders: orders.map(o => ({ ...o, group: isPaid(o) ? 'counted' : isStuck(o) ? 'stuck' : 'unpaid' })) };
 }
 
+// The follow-up's two days in the history's shape, so that a chart can carry on from the alert, or null when they do not
+// start at it. The week before is the history's own first two days. A newly stuck order is in the day it was placed, and one
+// placed before the alert is in the first.
+function followUpDays(windows, newly_stuck, history, alert, where) {
+  if (!history || windows[0]?.from !== alert.now) return null;
+  return windows.map(({ from, to, revenue_paise, weeks }, i) => {
+    const before = history.days[i], week = weeks.find(week => week.from === before.from);
+    need(!week || week.revenue_paise === before.revenue_paise, `${where} window ${i + 1} and the history disagree about the week before`);
+    const stuck = newly_stuck.filter(o => o.placed_at < to && (!i || o.placed_at >= from));
+    return { ...besideWeekBefore({ from, to, revenue_paise, week_before: { revenue_paise: before.revenue_paise, paid_orders: before.paid_orders } }, alert), stuck: { orders: stuck.length, paise: sum(stuck.map(o => o.paise)) } };
+  });
+}
+
 // One decision's prepared branch, or null when none was prepared. `applied` holds the orders really changed, and
 // `connection_repaired` whether the connection was. `follows` is the log of the recording it was carried out on. `windows`
 // are the two 24-hour checks the session's watch makes (e1/watch.mjs), whose rule gives the verdict here too.
-function readBranch(branch, name, { orders, listed, now, repairs, follows }) {
+function readBranch(branch, name, { orders, history, alert, repairs, follows }) {
   if (branch === null) return null;
-  const where = `branches.${name}`;
+  const where = `branches.${name}`, { now } = alert, listed = history?.orders;
   fields(branch, ['follows', 'applied', 'connection_repaired', 'newly_stuck', 'windows'], where);
   const { applied, newly_stuck, windows } = branch;
   need(branch.follows === follows, `${where} does not follow this incident's recording`);
@@ -314,7 +331,7 @@ function readBranch(branch, name, { orders, listed, now, repairs, follows }) {
   // An order marked paid counts as revenue at the hour it is marked, so the first window holds it.
   need(!windows.length || windows[0].revenue_paise >= recovered, `${where} recovers more than its first window earned`);
   const changed = applied.length === 0 ? 'none' : applied.length === orders.length ? 'all' : 'some';
-  return { ...branch, newly_stuck: newly_stuck && { orders: newly_stuck.length, paise: sum(newly_stuck.map(o => o.paise)), list: newly_stuck }, windows: windows.map(besideUsual), changed, recovered_paise: recovered, revenue: windows.length ? watchVerdict(windows) : null };
+  return { ...branch, newly_stuck: newly_stuck && { orders: newly_stuck.length, paise: sum(newly_stuck.map(o => o.paise)), list: newly_stuck }, windows: windows.map(besideUsual), days: followUpDays(windows, newly_stuck, history, alert, where), changed, recovered_paise: recovered, revenue: windows.length ? watchVerdict(windows) : null };
 }
 
 // The incident a screen shows: `raw` with its disclosure, each finding's standing, how much of the gap is
@@ -353,7 +370,7 @@ export function readIncident(raw) {
   const placed = id => raw.evidence.records.find(r => r.id === `order:${id}`).observations.at(-1).fields.created_at;
   const history = readHistory(raw.history, raw.alert, (proposal?.orders ?? []).map(o => ({ ...o, placed: placed(o.id) })), simulated);
   fields(raw.branches, proposal ? ['approve', 'reject'] : ['monitor'], 'branches');
-  const at = { orders: proposal?.orders ?? [], listed: history?.orders, now: raw.alert.now, repairs: Boolean(proposal?.actions.includes('repair_connection')),
+  const at = { orders: proposal?.orders ?? [], history, alert: raw.alert, repairs: Boolean(proposal?.actions.includes('repair_connection')),
     follows: simulated ? raw.source.investigation.log_sha256 : null };
   const branches = Object.fromEntries(Object.entries(raw.branches).map(([name, branch]) => [name, readBranch(branch, name, at)]));
   return { ...raw, disclosure, findings, gap: splitGap(raw.alert.gap_paise, paid), history, proposal, branches };

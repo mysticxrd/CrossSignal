@@ -3,11 +3,11 @@
 import { PAINT } from './style.mjs';
 
 export const DASHBOARD_STYLE = `${PAINT}
-html{scroll-padding-top:72px}
+html{scroll-padding:72px 0 16px}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.4 Anek,system-ui,sans-serif;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-h1,h2,p,dl,dd,ul{margin:0;padding:0}ul{list-style:none}button{font:inherit;color:inherit;cursor:pointer}
+h1,h2,p,dl,dd,ul,ol{margin:0;padding:0}ul,ol{list-style:none}button{font:inherit;color:inherit;cursor:pointer}
 h1{font-size:34px;line-height:1.05;font-weight:700;font-stretch:82%;letter-spacing:-.01em}h2{font-size:18px;line-height:1.25;font-weight:600}
-:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}:is(h1,h2):focus{outline:none}.unseen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .note{font-size:14.5px;color:var(--muted);max-width:75ch}
 summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
 
@@ -17,10 +17,19 @@ summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:n
 
 .app{display:grid;grid-template-columns:208px minmax(0,1fr);min-height:calc(100dvh - 44px)}
 nav{background:var(--field);padding:20px 0}.brand{font-weight:700;font-size:21px;font-stretch:85%;padding:0 18px 18px}
-nav button{display:grid;gap:1px;width:100%;text-align:left;padding:12px 18px 13px;border:0;background:none;line-height:1.3}nav b{font-size:17px;font-weight:600}
+nav button{display:grid;gap:1px;width:100%;text-align:left;padding:12px 18px 13px;border:0;background:none;line-height:1.3}nav b{font-size:17px;font-weight:600}nav em{font-style:normal;font-weight:600;font-size:15px}
 nav [aria-current=true]{background:var(--paper);box-shadow:inset 6px 0 var(--ink)}nav [aria-current=false]:hover{background:color-mix(in srgb,var(--paper) 35%,transparent)}nav :focus-visible{outline-offset:-4px}
-main{padding:20px 28px 60px;container-type:inline-size;max-width:1360px}header{margin-bottom:18px}header p{margin-top:4px}
-.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:28px 40px}@container (min-width:860px){.grid{grid-template-columns:minmax(0,1fr) 300px}}
+main{padding:20px 28px 60px;container-type:inline-size;max-width:1360px}header{margin-bottom:20px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px 40px}header p{margin-top:4px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:26px 40px}@container (min-width:860px){.grid{grid-template-columns:minmax(0,1fr) 350px;grid-template-rows:auto auto 1fr}.card{grid-area:1/2/4/3}}
+.when [role=group]{display:flex}.when button{padding:7px 14px;border:1.5px solid var(--ink);background:none;font-weight:600;line-height:1.25;text-align:left}.when button+button{border-left:0}.when small{display:block;margin:0;color:inherit}
+.when [aria-pressed=true]{background:var(--ink);color:var(--on-ink)}.when :disabled{color:var(--muted);border-style:dashed;cursor:not-allowed}.when :focus-visible{position:relative;z-index:1}
+
+.card{background:var(--soft);padding:20px;border-radius:6px;align-self:start}.card>div{display:grid;gap:14px}.card h2{font-size:23px;line-height:1.12;font-stretch:88%}
+.limits{display:grid;gap:10px}.limits li{border-left:3px solid var(--ink);padding-left:11px}.limits b{display:block;font-weight:600;line-height:1.3}.muted{color:var(--muted);font-size:15px}
+.ways{display:flex;flex-wrap:wrap;gap:10px}.ways button{padding:10px 18px;border:1.5px solid var(--ink);border-radius:5px;background:none;font-weight:600}.ways .main{background:var(--ink);color:var(--on-ink)}.ways button:hover{text-decoration:underline;text-underline-offset:3px}
+.orders li{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--rule)}.orders li:last-child{border:0}
+.card table{white-space:normal}.card :is(th,td){padding:6px 0 6px 10px;vertical-align:top;line-height:1.25}.card :is(th,td):first-child{padding-left:0}.card td{white-space:nowrap;font-weight:600}.card small{display:block;margin:0}
+.activity{margin-top:34px;max-width:75ch}.activity ol{margin-top:8px}.activity li{display:grid;grid-template-columns:112px minmax(0,1fr);gap:16px;padding:10px 0;border-top:1px solid var(--rule)}.activity b{font-weight:600}.activity :is(time,p){color:var(--muted);font-size:15px}
 .figures{display:flex;gap:8px 36px;flex-wrap:wrap}dt{font-size:15px}.figures dt{color:var(--muted)}.figures dd{font-size:26px;line-height:1.1;font-weight:600}small{margin-left:8px;font-size:14px;color:var(--muted);font-weight:400}
 
 /* Money, drawn to scale. Every bar in the chart has the same bottom and the same scale. */
@@ -29,8 +38,8 @@ main{padding:20px 28px 60px;container-type:inline-size;max-width:1360px}header{m
 .day{flex:1;min-width:0;position:relative;display:flex;justify-content:center;border-radius:4px}.day:hover{background:color-mix(in srgb,var(--field) 35%,transparent)}
 .day>span{position:absolute;top:100%;margin-top:6px;font-size:13.5px;color:var(--muted);white-space:nowrap}.alerted>span{color:var(--ink);font-weight:700}
 .tube{position:relative;width:30px;height:100%}.tube i{position:absolute;left:0;right:0;bottom:0}
-.counted{background:var(--ink)}.uncounted{background:var(--slip)}.untimed{background:repeating-linear-gradient(45deg,var(--slip) 0 5px,transparent 5px 10px)}.missing{border:1.5px dashed var(--ink)}
-.tube .uncounted{outline:1px solid var(--paper)}.tube .missing{border-block:0}
+.counted{background:var(--ink)}.uncounted{background:var(--slip)}.untimed{background:repeating-linear-gradient(45deg,var(--slip) 0 5px,transparent 5px 10px)}.corrected{background:repeating-linear-gradient(45deg,var(--ink) 0 3px,var(--field) 3px 7px)}.missing{border:1.5px dashed var(--ink)}
+.tube :is(.uncounted,.corrected){outline:1px solid var(--paper)}.tube .missing{border-block:0}
 .tube .before{left:-7px;right:-7px;height:3px;background:var(--ink);translate:0 50%;outline:1.5px solid var(--paper)}
 .tube em{position:absolute;left:50%;translate:-50% 0;margin-bottom:5px;padding:0 3px;line-height:1.15;background:var(--paper);font-style:normal;font-weight:600;font-size:15px;white-space:nowrap}.alerted em{font-weight:700;font-size:18px}
 .legend{display:flex;flex-wrap:wrap;gap:4px 18px;margin:38px 0 6px;font-size:14.5px}:is(.legend,dt) i{display:inline-block;width:12px;height:12px;margin-right:7px;vertical-align:-1px}.legend .before{height:3px;width:16px;background:var(--ink);vertical-align:4px}
@@ -45,7 +54,8 @@ main summary{width:max-content;padding:10px 0;font-size:15px;text-decoration:und
 @media (max-width:820px){.app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}nav{display:grid;grid-template-columns:1fr 1fr;padding:12px 0 0}.brand{grid-column:1/-1;padding:0 16px 8px}nav button{padding:12px 16px;align-content:start}nav [aria-current=true]{box-shadow:inset 0 5px var(--ink)}
 main{padding:18px 16px 48px}.strip summary{padding:8px 16px;line-height:20px}.real{padding-inline:16px}h1{font-size:30px}.figures{gap:8px 24px}.figures dd{font-size:22px}.tube{width:clamp(14px,5vw,30px)}.tube .before{left:-4px;right:-4px}}
 /* With no room for every date, a marked day keeps its own. */
-@container (max-width:460px){.day>span{font-size:12.5px}.day:not(.crossed):is(:nth-of-type(even),:has(+.crossed),.crossed+.day)>span{visibility:hidden}table{font-size:14px}:is(th,td){padding-left:8px}thead th{white-space:normal}}
+@container (max-width:460px){.day>span{font-size:12.5px}.quiet>span{visibility:hidden}table{font-size:14px}:is(th,td){padding-left:8px}thead th{white-space:normal}}
+@container (max-width:340px){.tube em,.alerted em{font-size:13px;padding:0}}
 /* Where the reader's own colours replace the page's, what is only a fill keeps one. */
-@media (forced-colors:active){.counted,.before{forced-color-adjust:none;background:CanvasText!important;outline-color:Canvas!important}.uncounted,.untimed{forced-color-adjust:none}nav [aria-current=true]{border-left:6px solid}}
+@media (forced-colors:active){.counted,.before{forced-color-adjust:none;background:CanvasText!important;outline-color:Canvas!important}.uncounted,.untimed,.corrected{forced-color-adjust:none}.when [aria-pressed=true]{outline:3px solid;outline-offset:-5px}nav [aria-current=true]{border-left:6px solid}}
 `;

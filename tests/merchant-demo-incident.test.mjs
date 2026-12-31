@@ -21,6 +21,8 @@ const simulated = raw => {
   raw.history = { days: [7, 6, 5, 4, 3, 2, 1].map(back => ({ from: now - back * 86400, to: now - (back - 1) * 86400, ...day })),
     orders: [...Array.from({ length: 34 }, (_, i) => ({ id: 1001 + i, placed_at: now - 86400 + i, paise: 200000, status: 'processing', payment: 'captured' })),
       ...raw.proposal.orders.map(({ id, paise }) => ({ id, placed_at: placed(id), paise, status: 'pending', payment: 'captured' }))] };
+  // The follow-up's own week before is the history's first two days.
+  if (raw.branches.approve) for (const i of [0, 1]) raw.history.days[i].revenue_paise = raw.branches.approve.windows[i].weeks[0].revenue_paise;
 };
 const deliveries = raw => raw.evidence.claims.find(c => c.id === 'c4');
 const paymentOf = raw => raw.evidence.records.find(r => r.id === 'pay_Example0000001').observations[0].fields;

@@ -4,12 +4,12 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Approving asks once, naming the orders and their worth. Rejecting changes nothing.
-- [ ] After a decision the figures and activity say what changed, and a person can start again.
-- [ ] The 48-hour view opens only when there is a follow-up, and adds two days to the chart.
-- [ ] That view leads with the paid orders that are stuck, and shows both comparisons.
-- [ ] Each store keeps its own decision and time while the other is looked at.
-- [ ] No limit of the fix is hidden, and nothing says the fix is why revenue is back.
-- [ ] The whole journey works by keyboard, and each change is announced.
+- [x] Approving asks once, naming the orders and their worth. Rejecting changes nothing.
+- [x] After a decision the figures and activity say what changed, and a person can start again.
+- [x] The 48-hour view opens only when there is a follow-up, and adds two days to the chart.
+- [x] That view leads with the paid orders that are stuck, and shows both comparisons.
+- [x] Each store keeps its own decision and time while the other is looked at.
+- [x] No limit of the fix is hidden, and nothing says the fix is why revenue is back.
+- [x] The whole journey works by keyboard, and each change is announced.
