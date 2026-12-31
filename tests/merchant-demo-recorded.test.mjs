@@ -100,7 +100,22 @@ test('the week before each alert is the store\'s own, and ends at the alert', ()
 
 test('an order that was unpaid at the alert can be stuck after it', () => {
   const late = raw => newlyStuck(raw, raw.history.orders.find(o => o.status === 'failed'));
-  assert.equal(read(late).branches.approve.newly_stuck.orders, 60);
+  const { newly_stuck, days } = read(late).branches.approve;
+  assert.deepEqual([newly_stuck.orders, days.map(day => day.stuck.orders)], [60, [33, 27]]);
+});
+
+test('the two days after the alert carry on from it: the week before is the history\'s, and every new stuck order is in the day it was placed', () => {
+  const { alert, history, branches: { approve, reject } } = read(), { monitor } = readIncident(JSON.parse(next)).branches;
+  assert.deepEqual([approve.days[0].from, approve.days[1].from], [alert.now, approve.days[0].to]);
+  assert.deepEqual(approve.days.map(d => d.week_before.revenue_paise), history.days.slice(0, 2).map(d => d.revenue_paise));
+  // Counted apart from this code on 2026-12-31. The first store's second day is 23.51% down, so the alert's rule does not hold for it.
+  assert.deepEqual(approve.days.map(d => [d.revenue_paise, d.below_pct, d.crossed, d.stuck.orders, d.stuck.paise]), [[22344716, 15.95, false, 32, 34195650], [33625704, 23.51, false, 27, 30432037]]);
+  assert.deepEqual(monitor.days.map(d => [d.revenue_paise, d.below_pct, d.crossed, d.stuck.orders]), [[30204687, -2.49, false, 0], [45717485, 10.9, false, 0]]);
+  assert.equal(approve.days[0].stuck.paise + approve.days[1].stuck.paise, approve.newly_stuck.paise);
+  assert.equal(reject.days, null);
+  // A follow-up that starts later cannot carry on from the alert, so there are no days to draw.
+  const later = read(raw => { for (const w of raw.branches.approve.windows) { w.from += 3600; w.to += 3600; for (const week of w.weeks) week.from += 3600; } });
+  assert.equal(later.branches.approve.days, null);
 });
 
 test('the orders of the last day are grouped by what the store and Razorpay say, and the stuck ones are those proposed', () => {
@@ -133,6 +148,7 @@ for (const [name, edit, reason] of [
   ['a proposed order shown as unpaid', raw => { order(raw, 10836).payment = 'failed'; }, /10836 is not the stuck order the proposal names/],
   ['a proposed order worth something else', raw => { order(raw, 10836).paise += 1; }, /10836 is not the stuck order the proposal names/],
   ['a state no screen knows', raw => { order(raw, 10836).payment = 'refunded'; }, /10836 is pending with payment refunded, which the demo cannot show/],
+  ['a follow-up that says something else of the week before', raw => { raw.branches.approve.windows[1].weeks[0].revenue_paise += 1; }, /window 2 and the history disagree about the week before/],
   ['a customer in the list', raw => { raw.history.orders[0].email = 'someone@example.com'; }, /unknown field email/],
 ]) test(`refused: ${name}`, () => assert.throws(() => read(edit), reason));
 
