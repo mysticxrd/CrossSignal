@@ -15,12 +15,14 @@ summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:n
 .strip{position:sticky;top:0;z-index:2;background:var(--ink);color:var(--on-ink);font-size:14.5px}.strip summary{padding:11px 20px;line-height:22px}.strip span{text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
 .real{padding:2px 20px 16px;max-height:60dvh;overflow:auto;display:grid;gap:10px}.real p{max-width:80ch}.strip :focus-visible{outline-color:var(--on-ink);outline-offset:-4px}
 
+/* The room the page has, which is less while evidence is open beside it. Main measures its own the same way. */
+.page{container:page/inline-size}
 .app{display:grid;grid-template-columns:208px minmax(0,1fr);min-height:calc(100dvh - 44px)}
 nav{background:var(--field);padding:20px 0}.brand{font-weight:700;font-size:21px;font-stretch:85%;padding:0 18px 18px}
 nav button{display:grid;gap:1px;width:100%;text-align:left;padding:12px 18px 13px;border:0;background:none;line-height:1.3}nav b{font-size:17px;font-weight:600}nav em{font-style:normal;font-weight:600;font-size:15px}
 nav [aria-current=true]{background:var(--paper);box-shadow:inset 6px 0 var(--ink)}nav [aria-current=false]:hover{background:color-mix(in srgb,var(--paper) 35%,transparent)}nav :focus-visible{outline-offset:-4px}
 main{padding:20px 28px 60px;container-type:inline-size;max-width:1360px}header{margin-bottom:20px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px 40px}header p{margin-top:4px}
-.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:26px 40px}@container (min-width:860px){.grid{grid-template-columns:minmax(0,1fr) 350px;grid-template-rows:auto auto 1fr}.card{grid-area:1/2/4/3}}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:26px 40px}@container (min-width:860px){.grid{grid-template-columns:minmax(0,1fr) 350px;grid-template-rows:auto auto auto 1fr}.card{grid-area:1/2/5/3}}
 .when [role=group]{display:flex}.when button{padding:7px 14px;border:1.5px solid var(--ink);background:none;font-weight:600;line-height:1.25;text-align:left}.when button+button{border-left:0}.when small{display:block;margin:0;color:inherit}
 .when [aria-pressed=true]{background:var(--ink);color:var(--on-ink)}.when :disabled{color:var(--muted);border-style:dashed;cursor:not-allowed}.when :focus-visible{position:relative;z-index:1}
 
@@ -29,7 +31,7 @@ main{padding:20px 28px 60px;container-type:inline-size;max-width:1360px}header{m
 .ways{display:flex;flex-wrap:wrap;gap:10px}.ways button{padding:10px 18px;border:1.5px solid var(--ink);border-radius:5px;background:none;font-weight:600}.ways .main{background:var(--ink);color:var(--on-ink)}.ways button:hover{text-decoration:underline;text-underline-offset:3px}
 .orders li{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--rule)}.orders li:last-child{border:0}
 .card table{white-space:normal}.card :is(th,td){padding:6px 0 6px 10px;vertical-align:top;line-height:1.25}.card :is(th,td):first-child{padding-left:0}.card td{white-space:nowrap;font-weight:600}.card small{display:block;margin:0}
-.activity{margin-top:34px;max-width:75ch}.activity ol{margin-top:8px}.activity li{display:grid;grid-template-columns:112px minmax(0,1fr);gap:16px;padding:10px 0;border-top:1px solid var(--rule)}.activity b{font-weight:600}.activity :is(time,p){color:var(--muted);font-size:15px}
+.activity li{display:grid;grid-template-columns:112px minmax(0,1fr);gap:16px;padding:10px 0;border-bottom:1px solid var(--rule)}.activity b{font-weight:600}.activity :is(time,p){color:var(--muted);font-size:15px}
 .figures{display:flex;gap:8px 36px;flex-wrap:wrap}dt{font-size:15px}.figures dt{color:var(--muted)}.figures dd{font-size:26px;line-height:1.1;font-weight:600}small{margin-left:8px;font-size:14px;color:var(--muted);font-weight:400}
 
 /* Money, drawn to scale. Every bar in the chart has the same bottom and the same scale. */
@@ -49,13 +51,27 @@ main summary{width:max-content;padding:10px 0;font-size:15px;text-decoration:und
 .scroll{overflow:auto;max-width:640px}table{border-collapse:collapse;width:100%;font-size:15px;white-space:nowrap}th,td{padding:7px 0 7px 14px;text-align:right;font-weight:400}:is(th,td):first-child{text-align:left;padding-left:0}thead{color:var(--muted)}tbody tr{border-top:1px solid var(--rule)}
 
 .split{display:flex;gap:2px;height:28px;margin:14px 0}.gap dl{display:flex;flex-wrap:wrap;gap:14px 40px}.gap dd b{font-size:22px;font-weight:600;margin-right:10px}
-.standing{display:inline-block;font-size:13.5px;line-height:1.2;padding:3px 8px;border-radius:4px;border:1.5px solid var(--ink);vertical-align:2px}.confirmed{background:var(--ink);color:var(--on-ink)}.unknown{border-style:dashed}
+.standing{display:inline-block;font-size:13.5px;line-height:1.2;padding:3px 8px;border-radius:4px;border:1.5px solid var(--ink);vertical-align:2px}.confirmed{background:var(--ink);color:var(--on-ink)}.likely{background:var(--field)}.unknown{border-style:dashed}
 
-@media (max-width:820px){.app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}nav{display:grid;grid-template-columns:1fr 1fr;padding:12px 0 0}.brand{grid-column:1/-1;padding:0 16px 8px}nav button{padding:12px 16px;align-content:start}nav [aria-current=true]{box-shadow:inset 0 5px var(--ink)}
-main{padding:18px 16px 48px}.strip summary{padding:8px 16px;line-height:20px}.real{padding-inline:16px}h1{font-size:30px}.figures{gap:8px 24px}.figures dd{font-size:22px}.tube{width:clamp(14px,5vw,30px)}.tube .before{left:-4px;right:-4px}}
+/* The tabs keep their height, so that a short one does not move the page under the reader. */
+.detail{min-width:0;max-width:760px}[role=tablist]{display:flex;gap:0 10px;border-bottom:1.5px solid var(--ink);overflow-x:auto}[role=tab]{min-height:44px;padding:6px 8px 3px;border:0;border-bottom:5px solid transparent;background:none;font-size:17px;font-weight:600;white-space:nowrap}[role=tab] small,.filters small{margin-left:3px;color:inherit}
+[role=tab][aria-selected=true]{border-color:var(--ink)}[role=tab][aria-selected=false]{color:var(--muted)}[role=tab]:hover{color:var(--ink)}[role=tab]:focus-visible{outline-offset:-3px}.panel{min-height:480px;padding-top:12px}
+.rows li{padding:12px 0;border-bottom:1px solid var(--rule)}.rows:not(.checks) li{display:grid;grid-template-columns:104px minmax(0,1fr) auto;gap:4px 16px;align-items:start}.rows .standing{justify-self:start}h3{margin:0;font-size:16px;font-weight:600}.checks p{margin-top:3px}
+[data-open],.link{min-height:44px;margin:-11px 0;padding:0;border:0;background:none;font-weight:600;text-align:left;text-decoration:underline;text-underline-offset:3px}:is([data-open],.link):hover{text-decoration-thickness:2px}.behind{display:flex;flex-wrap:wrap;gap:0 16px;align-items:center;margin-top:2px}.behind [data-open]{margin:0;font-weight:400}.behind span{color:var(--muted)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.filters button{min-height:44px;padding:4px 14px;border:1.5px solid var(--ink);border-radius:5px;background:none;font-weight:600}.filters [aria-pressed=true]{background:var(--ink);color:var(--on-ink)}.none{padding:16px 0}
+.tall{max-height:480px;margin-top:10px}.tall thead th{position:sticky;top:0;background:var(--paper)}.tall :is(th,td):last-child{text-align:left;padding-left:20px}.tall td i{display:inline-block;width:12px;height:12px;margin-right:7px;vertical-align:-1px}
+.credit{margin-top:40px;color:var(--muted);font-size:15px}.credit a{display:inline-block;padding:11px 0;color:var(--ink)}
+
+/* The evidence, led by the words it stands behind. */
+.evidence-panel{font:16px/1.45 Anek,system-ui,sans-serif}.evidence-bar button{border-width:1.5px;font-weight:600}.evidence-note{color:var(--ink)}.evidence-panel :focus-visible{outline-color:var(--ink)}.evidence-panel h2:focus-visible{outline:none}
+.evidence-body p{margin:8px 0}.evidence-body ul{padding-left:20px;list-style:disc}.evidence-body dt{font-weight:600}.lead{padding:10px 0 14px;border-bottom:1.5px solid var(--ink)}.lead h2{font-size:22px;line-height:1.2;margin:0 0 8px}
+
+@container page (max-width:820px){.app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}nav{display:grid;grid-template-columns:1fr 1fr;padding:12px 0 0}.brand{grid-column:1/-1;padding:0 16px 8px}nav button{padding:12px 16px;align-content:start}nav [aria-current=true]{box-shadow:inset 0 5px var(--ink)}
+main{padding:18px 16px 48px}h1{font-size:30px}.figures{gap:8px 24px}.figures dd{font-size:22px}.tube{width:clamp(14px,5vw,30px)}.tube .before{left:-4px;right:-4px}}
+@media (max-width:820px){.strip summary{padding:8px 16px;line-height:20px}.real{padding-inline:16px}}
 /* With no room for every date, a marked day keeps its own. */
-@container (max-width:460px){.day>span{font-size:12.5px}.quiet>span{visibility:hidden}table{font-size:14px}:is(th,td){padding-left:8px}thead th{white-space:normal}}
+@container (max-width:460px){.day>span{font-size:12.5px}.quiet>span{visibility:hidden}table{font-size:14px}:is(th,td){padding-left:8px}thead th{white-space:normal}[role=tablist]{gap:0 2px}[role=tab] small{display:none}.rows:not(.checks) li{grid-template-columns:minmax(0,1fr)}}
 @container (max-width:340px){.tube em,.alerted em{font-size:13px;padding:0}}
 /* Where the reader's own colours replace the page's, what is only a fill keeps one. */
-@media (forced-colors:active){.counted,.before{forced-color-adjust:none;background:CanvasText!important;outline-color:Canvas!important}.uncounted,.untimed,.corrected{forced-color-adjust:none}.when [aria-pressed=true]{outline:3px solid;outline-offset:-5px}nav [aria-current=true]{border-left:6px solid}}
+@media (forced-colors:active){.counted,.before{forced-color-adjust:none;background:CanvasText!important;outline-color:Canvas!important}.uncounted,.untimed,.corrected{forced-color-adjust:none}:is(.when,.filters) [aria-pressed=true]{outline:3px solid;outline-offset:-5px}[role=tab][aria-selected=false]{border-color:Canvas}nav [aria-current=true]{border-left:6px solid}}
 `;

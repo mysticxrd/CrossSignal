@@ -50,6 +50,14 @@ test('the no-change incident reads as designed, and its committed file is what t
   for (const secret of PRIVATE) assert.ok(!text.includes(secret), secret);
 });
 
+test('each order has its group at the alert, after the fix and 48 hours later, and an incident with no history has none', () => {
+  const { orders, proposal: { orders: fixed }, branches: { approve } } = read(simulated), at = (when, group) => orders.filter(o => o.groups[when] === group).map(o => o.id).sort();
+  const ids = list => list.map(o => o.id).sort();
+  assert.deepEqual([at('alert', 'stuck'), at('fixed', 'stuck'), at('later', 'stuck')], [ids(fixed), [], ids(approve.newly_stuck.list)]);
+  assert.deepEqual([at('alert', 'counted').length, at('fixed', 'counted').length, at('alert', null)], [34, 34 + fixed.length, ids(approve.newly_stuck.list)]);
+  assert.equal(read().orders, null);
+});
+
 test('a finding is only as certain as the claim behind it', () => {
   for (const [label, standing] of [['recorded', 'confirmed'], ['calculated', 'confirmed'], ['inferred', 'likely'], ['unchecked', 'unknown'], ['unknown', 'unknown']]) {
     assert.equal(read(raw => { raw.evidence.claims.find(c => c.id === 'c2').label = label; }).findings[0].standing, standing);

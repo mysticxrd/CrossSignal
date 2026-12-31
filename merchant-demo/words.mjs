@@ -1,10 +1,19 @@
-// What the merchant demo says of a fix, its limits and its result. The dashboard and the pages it will replace share these
-// words, so the two can never put one decision in different ways.
+// What the parts of the merchant dashboard share: the states a store can be in, its dates, and the words for a fix, its limits
+// and its result.
 import { escapeHtml as h } from '../e1/view-html.mjs';
 import { inr } from '../e1/notices.mjs';
 import { WATCH } from '../e1/watch.mjs';
 
-// The figure a screen leads with, to the rupee. The exact one is folded on the same screen, or on the answer's.
+// Each store is in one state: at the alert it is open, asking, approved or rejected, and `later` is 48 hours after it. What
+// belongs to some states only names them, and the browser shows what names the state it is in.
+export const NOW = 'open asking approve reject', FIXED = 'approve later', UNFIXED = 'open asking reject';
+export const on = states => ` data-in="${states}"${states.split(' ').includes('open') ? '' : ' hidden'}`;
+const time = (unix, options) => new Date(unix * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', ...options });
+export const date = unix => time(unix, { day: 'numeric', month: 'short' });
+export const hour = unix => time(unix, { hour: '2-digit', minute: '2-digit' });
+export const moment = unix => `${date(unix)}, ${hour(unix)}`;
+
+// The figure a part leads with, to the rupee. The exact ones are in the tables.
 export const rupees = paise => inr(Math.round(paise / 100) * 100 || paise);
 
 export const count = n => `${n} order${n === 1 ? '' : 's'}`;
@@ -22,7 +31,7 @@ export const limits = ({ matched_by, leaves_connection, recoverable_paise }, { e
   matched_by === 'report' && ['The proof is a report', 'The payment records were not opened.'],
 ];
 
-export const worth = orders => orders.reduce((sum, o) => sum + o.paise, 0);
+const worth = orders => orders.reduce((sum, o) => sum + o.paise, 0);
 export const them = orders => orders.length === 1 ? 'it' : 'them';
 
 // What a fix left undone. Whatever failed is said at once, and what worked is only in the headline or a fold.
@@ -33,7 +42,6 @@ export const unrepaired = ({ actions, leaves_connection }, { connection_repaired
 export const changedTitle = ({ orders }, { applied: { length: n }, changed }) => ({ all: `${count(n)} ${n === 1 ? 'is' : 'are'} now marked as paid`,
   some: `Only ${n} of ${count(orders.length)} ${n === 1 ? 'was' : 'were'} marked as paid`, none: 'The fix did not change any order' })[changed];
 export const REPAIRED = 'The connection to Razorpay was repaired.';
-export const split = ({ orders }, { applied }) => [true, false].map(changed => orders.filter(o => applied.includes(o.id) === changed));
 
 const UNCLEAR = 'it is unclear if revenue is back';
 export const RECOVERED = {

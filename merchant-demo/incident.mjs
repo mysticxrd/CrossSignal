@@ -334,6 +334,14 @@ function readBranch(branch, name, { orders, history, alert, repairs, follows }) 
   return { ...branch, newly_stuck: newly_stuck && { orders: newly_stuck.length, paise: sum(newly_stuck.map(o => o.paise)), list: newly_stuck }, windows: windows.map(besideUsual), days: followUpDays(windows, newly_stuck, history, alert, where), changed, recovered_paise: recovered, revenue: windows.length ? watchVerdict(windows) : null };
 }
 
+// Every order the demo can list, newest first, with the group it is in at the alert, once the fix is approved, and 48 hours
+// later. Of the orders placed after the alert only the stuck ones are known, so they are in a group only then.
+function ordersOver(orders, { applied, newly_stuck }) {
+  const stuck = new Map(newly_stuck.list.map(o => [o.id, o])), known = new Set(orders.map(o => o.id));
+  return [...orders.map(({ group, ...o }) => { const fixed = applied.includes(o.id) ? 'counted' : group; return { ...o, groups: { alert: group, fixed, later: stuck.has(o.id) ? 'stuck' : fixed } }; }),
+    ...newly_stuck.list.filter(o => !known.has(o.id)).map(o => ({ ...o, groups: { alert: null, fixed: null, later: 'stuck' } }))].sort((a, b) => b.placed_at - a.placed_at || b.id - a.id);
+}
+
 // The incident a screen shows: `raw` with its disclosure, each finding's standing, how much of the gap is
 // explained, the proposal's total and each branch's results. Throws, naming the first thing wrong.
 export function readIncident(raw) {
@@ -373,5 +381,6 @@ export function readIncident(raw) {
   const at = { orders: proposal?.orders ?? [], history, alert: raw.alert, repairs: Boolean(proposal?.actions.includes('repair_connection')),
     follows: simulated ? raw.source.investigation.log_sha256 : null };
   const branches = Object.fromEntries(Object.entries(raw.branches).map(([name, branch]) => [name, readBranch(branch, name, at)]));
-  return { ...raw, disclosure, findings, gap: splitGap(raw.alert.gap_paise, paid), history, proposal, branches };
+  const after = branches.approve ?? branches.monitor;
+  return { ...raw, disclosure, findings, gap: splitGap(raw.alert.gap_paise, paid), history, proposal, branches, orders: history && after ? ordersOver(history.orders, after) : null };
 }

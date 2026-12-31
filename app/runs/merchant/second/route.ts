@@ -1,10 +1,9 @@
 import first from "../../../../merchant-demo/incidents/paid-but-pending-recorded.json" with { type: "json" };
-import incident from "../../../../merchant-demo/incidents/no-change-recorded.json" with { type: "json" };
+import second from "../../../../merchant-demo/incidents/no-change-recorded.json" with { type: "json" };
 import { readIncident } from "../../../../merchant-demo/incident.mjs";
-import { demoHtml } from "../../../../merchant-demo/page.mjs";
+import { dashboardHtml } from "../../../../merchant-demo/dashboard.mjs";
 
-// The merchant demo's second incident, offered when the first is finished. Made the same way (../route.ts).
-// It ends with what the two show together, so it reads the first one's figures too.
+// The same page (../route.ts), opened on the second store, for a link that goes straight to it.
 export function GET() {
-  return new Response(demoHtml(readIncident(incident), { before: { incident: readIncident(first), href: "/runs/merchant" } }), { headers: { "content-type": "text/html; charset=utf-8" } });
+  return new Response(dashboardHtml([readIncident(first), readIncident(second)], 1), { headers: { "content-type": "text/html; charset=utf-8" } });
 }
