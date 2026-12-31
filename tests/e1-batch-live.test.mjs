@@ -162,7 +162,7 @@ test('a batch under the wide output limit sends, pins and replays it, and its op
 
   const estimated = async (...more) => (await batchCommand(live('W1', 'dev-01', '6', '--estimate', ...more), { ...options, env: {} })).refused;
   assert.equal(await estimated(...wide), undefined);
-  assert.match(await estimated(), /^batch_pin_changed/, 'the default limit cannot join it');
+  assert.match(await estimated(), /^batch_pin_changed.* output limit/, 'the default limit cannot join it');
   for (const output_limit of [8192, undefined]) {
     writeFileSync(pinned, JSON.stringify({ ...pin, output_limit }));
     assert.equal((await checkLog(path)).status, 'harness_changed', 'a replay under another limit never reads as reproduced');
@@ -172,9 +172,17 @@ test('a batch under the wide output limit sends, pins and replays it, and its op
   writeFileSync(pinned, JSON.stringify(pin));
 
   assert.deepEqual([batchOps(folder).output_limit, batchOps(folder).sends.timed_out], [32768, 0]);
-  const timedOut = createRunLog(join(folder, `${restartId(run.run_id)}.jsonl`), { run_id: restartId(run.run_id) });
-  closeNotRun(timedOut, 'provider_unavailable', { error: 'request_timeout' });
-  assert.equal(batchOps(folder).sends.timed_out, 1);
+  const restart = join(folder, `${restartId(run.run_id)}.jsonl`), counted = (purpose, attempts) => {
+    rmSync(restart, { force: true });
+    const log = createRunLog(restart, { run_id: restartId(run.run_id) }), { seq } = log.append('send_intent', { send: 1, ...purpose });
+    for (let attempt = 1; attempt <= attempts; attempt += 1) log.append('send_attempt', { intent: seq, attempt, http_status: null, reserved_micros: 1, settled_micros: null });
+    closeNotRun(log, 'provider_unavailable', { error: 'request_timeout' });
+    const { timed_out, timed_out_after_retry } = batchOps(folder).sends;
+    return [timed_out, timed_out_after_retry];
+  };
+  assert.deepEqual(counted({}, 1), [1, 0]);
+  assert.deepEqual(counted({}, 2), [1, 1], 'a timeout after a retry still counts, and is named');
+  assert.deepEqual(counted({ purpose: 'shorten_summary' }, 1), [0, 0], 'the shortener is not the agent');
 });
 
 test('the operational summary counts a torn restart as not scored and a send killed mid-request as unpriced', { timeout: 120_000 }, async t => {

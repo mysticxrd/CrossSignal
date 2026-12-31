@@ -35,6 +35,11 @@ export function batchOps(folder) {
   // A send with no attempt line was killed mid-request: the ledger holds its reservation and the log cannot price it.
   const logged = new Set(attempts.map(a => `${a.run} ${a.intent}`)), unpriced = intents.filter(e => !logged.has(`${e.run} ${e.seq}`)).length;
   const cut = agent.filter(e => e.response.choices?.[0]?.finish_reason === 'length').length;
+  // Agent sends that got no answer inside the loop's own limit (e1/loop.mjs send_ms), each of which voids its run. The
+  // limit covers a send's retries and their waits too, so a timeout after a retry may owe nothing to a long reply.
+  const timedOut = logs.filter(l => l.events.at(-1)?.type === 'closed' && l.events.at(-1).error === 'request_timeout')
+    .map(l => ({ intent: l.events.findLast(e => e.type === 'send_intent'), attempts: l.events.filter(e => e.type === 'send_attempt') }))
+    .filter(t => t.intent && !t.intent.purpose).map(t => t.attempts.filter(a => a.intent === t.intent.seq).length);
   const usage = pick => sum(answered.map(e => pick(e.response.usage) ?? 0));
   const settled = sum(attempts.map(a => a.settled_micros ?? 0)), held = sum(attempts.map(a => a.settled_micros == null ? a.reserved_micros : 0));
   return {
@@ -42,8 +47,7 @@ export function batchOps(folder) {
     runs: { planned, closed: count('closed'), not_scored: count('not_scored'), unfinished: count('unfinished'), not_started: planned - runs.length },
     logs: { total: logs.length, void: logs.filter(l => l.end === 'void').length, crashed: logs.filter(l => l.end === 'crashed').length },
     sends: { total: intents.length, answered: answered.length, unanswered: intents.length - answered.length, unpriced,
-      // Sends with no answer inside the loop's own limit (e1/loop.mjs send_ms): each voids its run.
-      timed_out: logs.filter(l => l.events.at(-1)?.type === 'closed' && l.events.at(-1).error === 'request_timeout').length, attempts: attempts.length,
+      timed_out: timedOut.length, timed_out_after_retry: timedOut.filter(n => n > 1).length, attempts: attempts.length,
       // A 200 with nothing settled had a body cut short, unreadable or without usage.
       http_failures: tally(attempts.filter(a => a.http_status !== 200 || a.settled_micros == null)
         .map(a => a.http_status === 200 ? '200 unusable' : String(a.http_status ?? 'no answer'))) },

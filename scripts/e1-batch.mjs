@@ -240,7 +240,7 @@ function startRefusal(plan, card) {
     worldVersion: plan.cases[0].key.world_version, card, effort: plan.effort, caps: plan.caps, cases: plan.cases, repeats: plan.repeats });
   let have = null;
   try { have = JSON.parse(readFileSync(pinned, 'utf8')); } catch { /* an unreadable pin refuses too */ }
-  return samePin(have, want) ? null : `batch_pin_changed: ${pinned} holds another harness, prompt, world, card, effort, case list or repeat count`;
+  return samePin(have, want) ? null : `batch_pin_changed: ${pinned} holds another harness, prompt, world, card, effort, output limit, case list or repeat count`;
 }
 
 function estimate({ plan, budget, capMicros, card, log }) {

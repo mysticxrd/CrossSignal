@@ -233,8 +233,11 @@ names, the batch caps and the decision rule above stay as they were. No limit at
 worst case, and a full 1,048,576-token reply is $1.26 against a run's $0.50.
 
 - **New probes:** `probe-1017-high-wide` and `probe-1214-high-wide`, the same four cases once each, at most $2.50 each.
-- **The cut-off rule is now:** the arm waits for the owner if more than one agent reply is cut off or send times out. It
+- **The cut-off rule is now:** the arm waits for the owner if more than one agent reply is cut off or agent send times out. It
   replaces the 10% rule. The other three rules stand.
+- **Other causes the wide limit adds, reported per arm:** a send's retries share its 270 s, so a long reply after a retry can
+  time out; and each send holds about $0.039 for output, not $0.010, so failed attempts use up a run's $0.50 sooner and can
+  force its proposal early (`forced_by: money` in the run log).
 - **Spend:** the $14 still covers everything, the first three probes' $0.493849 included.
 - **Fix 4's check:** `dev-3` now differs from dev-2 by the output limit too. At low effort the old limit reached under 1% of
   replies in dev-1, so its effect there should be small, but it is one more difference to name in the result.

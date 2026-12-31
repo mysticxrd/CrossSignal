@@ -19,7 +19,8 @@ The owner approved this on 2026-12-31 ("build"). Two questions, asked of the inv
 
 ## Batches
 
-Prompt version 3, harness `6c948dc45ba6`, one at a time, $14 in total, never past the ledger's ceiling.
+Prompt version 3, one at a time, $14 in total, never past the ledger's ceiling. The first two probes ran at 8,192 tokens on
+harness `6c948dc45ba6`; every other row needs `--output-limit 32768` and runs on harness `892fda65be34`.
 
 | Batch | Model and effort | Runs | Cap |
 |---|---|---|---|
@@ -27,9 +28,9 @@ Prompt version 3, harness `6c948dc45ba6`, one at a time, $14 in total, never pas
 | `probe-1214-high` | 1214 high | the same four | $2.50 |
 | `probe-1017-high-wide` | 1017 high, 32,768 tokens | the same four | $2.50 |
 | `probe-1214-high-wide` | 1214 high, 32,768 tokens | the same four | $2.50 |
-| `dev-3` | 1017 low (also Fix 4's check) | 16 cases x 3 | $5.00 |
-| `dev-3-high` | 1017 high | 16 cases x 3 | $6.50 |
-| `dev-3-1214-high` | 1214 high | 16 cases x 3 | $6.50 |
+| `dev-3` | 1017 low, 32,768 tokens (also Fix 4's check) | 16 cases x 3 | $5.00 |
+| `dev-3-high` | 1017 high, 32,768 tokens | 16 cases x 3 | $6.50 |
+| `dev-3-1214-high` | 1214 high, 32,768 tokens | 16 cases x 3 | $6.50 |
 
 The probe runs before the merge, the batches after it from main. The probe's stopping rules and the comparison's
 decision rule are in `reports/e1/experiment-log.md`, "Effort and model comparison", committed before any run.
