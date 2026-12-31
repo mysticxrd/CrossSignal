@@ -13,9 +13,16 @@ const evidence = (claim, text, about) => `<button type="button" data-open="${h(c
 // How certain a finding is says no more than its claim's label supports (e1/merchant-claims.mjs). Confirmed is about the
 // record or report, never the cause of the drop. Unknown also holds what nobody checked, so it does not say checking failed.
 const STANDING = { confirmed: 'Confirmed', likely: 'Likely', unknown: 'Unknown' };
-const isCause = f => f.claim === 'cause', ORDER = [f => isCause(f), f => f.standing === 'likely', f => f.standing === 'confirmed', f => f.standing === 'unknown'];
-const findings = ({ findings: all }) => `<p class="note">Confirmed: a record or report shows it. Likely: no record confirms it. Unknown: no evidence settles it.</p>
-<ul class="rows" role="list">${all.toSorted((a, b) => ORDER.findIndex(is => is(a)) - ORDER.findIndex(is => is(b))).map(f => `<li data-about><span class="standing ${f.standing}">${STANDING[f.standing]}${isCause(f) ? ' cause' : ''}</span><p data-lead>${h(f.text)}</p>${f.claim ? evidence(f.claim, 'Evidence', f.text) : ''}</li>`).join('\n')}</ul>`;
+const MEANS = { confirmed: 'A record or report shows it.', likely: 'No record confirms it.', unknown: 'No evidence settles it.' };
+const isCause = f => f.claim === 'cause', standing = f => `${STANDING[f.standing]}${isCause(f) ? ' cause' : ''}`;
+// The cause leads, and the rest are grouped by how certain they are. A group's heading says the standing of all it holds, so
+// each finding's own is only for the evidence it opens.
+const findings = ({ findings: all }) => {
+  const cause = all.filter(isCause), rest = all.filter(f => !isCause(f)), also = s => cause.some(f => f.standing === s) ? `Also ${s}` : STANDING[s];
+  const group = (is, name, list) => list.length ? `<section class="${is}"><div><h3>${name}</h3><p class="note">${MEANS[list[0].standing]}</p></div>
+<ul role="list">${list.map(f => `<li data-about><p data-lead>${h(f.text)}</p><span class="standing" hidden>${standing(f)}</span>${f.claim ? evidence(f.claim, 'Evidence', f.text) : ''}</li>`).join('\n')}</ul></section>` : '';
+  return group('cause', cause.length && standing(cause[0]), cause) + ['likely', 'confirmed', 'unknown'].map(s => group('said', also(s), rest.filter(f => f.standing === s))).join('');
+};
 
 // A check can rest on several claims, so each button says which: the figure as the evidence has it, the order, the day, or
 // when a customer's message or a change to the website was made.
@@ -33,7 +40,7 @@ const claimName = ({ ref, text, working }, records) => {
   const moved = working.operation === 'change' && /(?:fell|rose) (?:less than )?[\d.]+%|held level/.exec(text)?.[0];
   return `${amount}${moved ? `, ${moved}` : working.periods[0].name === 'week_before' ? ' a week earlier' : ''}`;
 };
-const checks = ({ steps, evidence: { claims, records } }) => `<ol class="rows checks" role="list">${steps.map(s => `<li data-about><h3>${h(s.checked)}</h3><p class="muted">Why: ${h(s.why)}</p><p data-lead>${h(s.learned)}</p>
+const checks = ({ steps, evidence: { claims, records } }) => `<ol class="checks" role="list">${steps.map(s => `<li data-about><h3>${h(s.checked)}</h3><p class="muted">Why: ${h(s.why)}</p><p data-lead>${h(s.learned)}</p>
 <p class="behind"><span>Evidence:</span> ${s.claims.map(id => evidence(id, claimName(claims.find(c => c.id === id), records), s.checked)).join(' ')}</p></li>`).join('\n')}</ol>`;
 
 // What the store and Razorpay say of an order in each group. One the fix corrected is counted, and says since when.

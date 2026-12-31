@@ -95,7 +95,7 @@ test('a day with no week before it to compare with says so, and is not a drop', 
   assert.equal(rows(store(0, dashboardHtml([{ ...first, history: { ...first.history, days } }, second])))[0][3], 'none');
 });
 
-const FIRST_LIMITS = 'More orders could get stuck The connection to Razorpay is not repaired. It does not prove the drop is solved Most of it stays unexplained. The proof is a report The payment records were not opened.';
+const FIRST_LIMITS = 'Before you decide More orders could get stuck The connection to Razorpay is not repaired. It does not prove the drop is solved Most of it stays unexplained. The proof is a report The payment records were not opened.';
 const card = (n, state, page) => words(part(store(n, page, state), 'section class="card"'));
 test('approving asks once more with every order and its worth, and no limit of the fix is hidden before it or after', () => {
   assert.equal(card(0, 'open'), `Mark 7 orders as paid? Customers have already paid ₹27,247 for them. Nobody is charged again. See the 7 orders ${FIRST_LIMITS} Approve Reject`);
@@ -214,9 +214,20 @@ test('every finding shows its standing and offers its own claim, and one with no
     const byText = (a, b) => a.text < b.text ? -1 : 1;
     assert.deepEqual(shown.toSorted(byText), wanted.toSorted(byText));
     assert.equal(shown[0].standing, 'likely cause');
+    // A heading says the standing of all that is under it, so each finding's own is not said twice.
+    assert.equal(panel(n, 'findings').match(/<span class="standing" hidden>/g).length, findings.length);
     for (const state of ['approve', 'reject', 'later']) assert.equal(panel(n, 'findings', state), panel(n, 'findings'), 'no decision changes a finding');
   });
-  assert.match(words(panel(1, 'findings')), /Likely Your checkout may be refusing coupon codes .* Unknown Whether those coupon codes were meant to work/);
+});
+
+const groups = (n, page) => [...panel(n, 'findings', 'open', page).matchAll(/<section.*?<\/section>/gs)].map(([group]) => [words(part(group, 'h3')), words(part(group, 'p class="note"')), [...group.matchAll(/<li /g)].length]);
+test('the likely cause leads the findings, and each group says what its standing means', () => {
+  const LIKELY = 'No record confirms it.', CONFIRMED = 'A record or report shows it.', UNKNOWN = 'No evidence settles it.';
+  assert.deepEqual(groups(0), [['Likely cause', LIKELY, 1], ['Confirmed', CONFIRMED, 3], ['Unknown', UNKNOWN, 2]]);
+  assert.deepEqual(groups(1), [['Likely cause', LIKELY, 1], ['Also likely', LIKELY, 1], ['Confirmed', CONFIRMED, 4], ['Unknown', UNKNOWN, 2]]);
+  // Nothing leads where no cause was found, and "also" is said of nothing.
+  const [first, second] = stores();
+  assert.deepEqual(groups(1, dashboardHtml([first, { ...second, findings: second.findings.filter(f => f.claim !== 'cause') }])).map(([name]) => name), ['Likely', 'Confirmed', 'Unknown']);
 });
 
 test('every check says what was looked at, why and what it showed, and names each piece of its evidence', () => {

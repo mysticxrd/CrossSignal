@@ -10,7 +10,7 @@ const light = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
 const contrast = (a, b) => { const [low, high] = [light(a), light(b)].sort((x, y) => x - y); return (high + 0.05) / (low + 0.05); };
 // Each colour, and every ground it is put on.
 const WORDS = { ink: ['page', 'paper', 'rule', 'action-soft'], muted: ['page', 'paper', 'rule', 'action-soft'], action: ['page', 'paper', 'action-soft'], 'on-action': ['action'], 'on-strip': ['strip'] };
-const DRAWN = { counted: ['page', 'paper', 'action-soft'], took: ['paper'], slip: ['page', 'paper'] };
+const DRAWN = { counted: ['page', 'paper'], took: ['paper'], slip: ['page', 'paper'] };
 
 test('contrast is measured as WCAG defines it', () => {
   assert.equal(contrast('#ffffff', '#000000'), 21);
@@ -27,4 +27,13 @@ test('the page takes its colours from the palette, by names the palette has', ()
   const rules = DASHBOARD_STYLE.slice(PAINT.length), known = new Set([...PAINT.matchAll(/--([a-z-]+):/g)].map(m => m[1]));
   assert.deepEqual([...new Set([...rules.matchAll(/var\(--([a-z-]+)/g)].map(m => m[1]))].filter(name => !known.has(name) && name !== 'end'), []); // --end is a length, set on each row
   assert.deepEqual(rules.match(/#[0-9a-f]{3,8}\b/gi), null);
+});
+
+// The browser check asks the same of what is really painted, the evidence panel's own rules included.
+test('indigo marks only what can be pressed or is chosen, and type comes in six sizes', () => {
+  const rules = [...DASHBOARD_STYLE.slice(PAINT.length).matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector.trim(), body]);
+  const indigo = rules.filter(([, body]) => /var\(--action/.test(body)).map(([selector]) => selector), control = /:focus-visible|\[aria-(current|pressed|selected)=true\]|\.ways \.main|summary|\ba\b|\[data-(open|claim)\]|\.link/;
+  assert.ok(indigo.length > 5);
+  assert.deepEqual(indigo.flatMap(selector => selector.split(',')).filter(selector => !control.test(selector)), []);
+  assert.deepEqual([...new Set(rules.flatMap(([, body]) => [...body.matchAll(/font(?:-size)?:(\d[\d.]*)px/g)].map(m => Number(m[1]))))].sort((a, b) => a - b), [14, 16, 18, 22, 30, 44]);
 });

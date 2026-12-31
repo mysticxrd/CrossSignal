@@ -22,7 +22,7 @@ export const asked = proposal => proposal.actions.map(action => ACTION[action](p
 
 // What the fix leaves out, whenever that is less than a reader would assume. Each one could change the decision, so none is
 // ever folded away.
-export const limitList = (limits, label = '') => limits.some(Boolean) ? `<ul class="limits" role="list"${label && ` aria-label="${label}"`}>${limits.filter(Boolean).map(([limit, detail]) => `<li><b>${h(limit)}</b>${detail ? `<span class="muted">${h(detail)}</span>` : ''}</li>`).join('\n')}</ul>` : '';
+export const limitList = (limits, label = '') => limits.some(Boolean) ? `${label && `<h3>${label}</h3>\n`}<ul class="limits" role="list">${limits.filter(Boolean).map(([limit, detail]) => `<li><b>${h(limit)}</b>${detail ? `<span class="muted">${h(detail)}</span>` : ''}</li>`).join('\n')}</ul>` : '';
 export const limits = ({ matched_by, leaves_connection, recoverable_paise }, { explained_paise, untimed_paise, unexplained_paise }) => [
   leaves_connection && ['More orders could get stuck', 'The connection to Razorpay is not repaired.'],
   untimed_paise + unexplained_paise > 0 && ['It does not prove the drop is solved', [unexplained_paise > 0 && `${!(explained_paise + untimed_paise) ? 'All of it' : unexplained_paise > explained_paise + untimed_paise ? 'Most of it' : rupees(unexplained_paise)} stays unexplained.`,
