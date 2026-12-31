@@ -19,10 +19,11 @@ export function reviewsOpen(file, runs) {
   } catch { return null; } finally { db?.close(); }
 }
 
-export function openNotes(file, receipt = null) {
-  mkdirSync(dirname(file), { recursive: true });
-  const db = new DatabaseSync(file);
-  db.exec(`PRAGMA synchronous = FULL;
+// readOnly opens a finished review for comparison: SQLite itself then refuses every write, and a missing file is not created.
+export function openNotes(file, receipt = null, { readOnly = false } = {}) {
+  if (!readOnly) mkdirSync(dirname(file), { recursive: true });
+  const db = new DatabaseSync(file, { readOnly });
+  if (!readOnly) db.exec(`PRAGMA synchronous = FULL;
     CREATE TABLE IF NOT EXISTS notes_v1 (
       run_id TEXT, head TEXT, revision INTEGER, data TEXT NOT NULL, saved_at TEXT DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY(run_id, head, revision)) STRICT;
@@ -78,9 +79,9 @@ export function openNotes(file, receipt = null) {
   const notes = { history, save, deferrals, defer, close: () => db.close() };
   if (!receipt) return notes;
   try {
-    db.exec(`CREATE TABLE IF NOT EXISTS owner_pass (
+    if (!readOnly) db.exec(`CREATE TABLE IF NOT EXISTS owner_pass (
       id INTEGER PRIMARY KEY CHECK(id=1), receipt TEXT NOT NULL, finished TEXT) STRICT`);
-    db.prepare(`INSERT OR IGNORE INTO owner_pass(id,receipt) SELECT 1,?
+    if (!readOnly) db.prepare(`INSERT OR IGNORE INTO owner_pass(id,receipt) SELECT 1,?
       WHERE NOT EXISTS (SELECT 1 FROM notes_v1) AND NOT EXISTS (SELECT 1 FROM deferrals_v1)`).run(receipt);
     const state = db.prepare('SELECT finished FROM owner_pass WHERE id=1 AND receipt=?');
     const finalized = runs => {
@@ -91,7 +92,7 @@ export function openNotes(file, receipt = null) {
     };
     finalized();
     // Protect against a stale page or another reader process racing the finish.
-    for (const table of ['notes_v1', 'deferrals_v1']) db.exec(`
+    if (!readOnly) for (const table of ['notes_v1', 'deferrals_v1']) db.exec(`
       CREATE TRIGGER IF NOT EXISTS lock_${table} BEFORE INSERT ON ${table}
       WHEN EXISTS (SELECT 1 FROM owner_pass WHERE finished IS NOT NULL)
       BEGIN SELECT RAISE(ABORT, 'Independent review finalized'); END`);
