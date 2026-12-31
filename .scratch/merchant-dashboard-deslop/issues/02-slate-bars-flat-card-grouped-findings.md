@@ -11,4 +11,4 @@
 - [x] Every limit is still in view beside the decision, under a visible heading.
 - [x] The page uses six type sizes.
 - [x] The browser check passes in light and dark, from 320 to 1920 pixels wide.
-- [ ] The owner has had the walkthrough, with screenshots before and after.
+- [x] The owner has had the walkthrough, with screenshots before and after.
