@@ -1,20 +1,15 @@
 // The merchant dashboard: one page that holds both stores (.scratch/merchant-dashboard/). It takes each store's incident from
 // readIncident and works out nothing itself but its rounding and the height of a bar. Everything is in the page, so picking a
 // store, deciding and looking 48 hours later ask for nothing, and a refresh starts again.
+import { EXPLORER_CSS, explorerHtml } from '../e1/merchant-explorer.mjs';
 import { escapeHtml as h } from '../e1/view-html.mjs';
 import { inr } from '../e1/notices.mjs';
 import { DASHBOARD_STYLE } from './dashboard-style.mjs';
-import { RECOVERED, REPAIRED, asked, changedTitle, count, limitList, limits, rupees, stillUnpaid, them, unrepaired } from './words.mjs';
+import explorerClient from './explorer-client.json' with { type: 'json' };
+import { investigation, tabs } from './tabs.mjs';
+import { FIXED, NOW, RECOVERED, REPAIRED, UNFIXED, asked, changedTitle, count, date, hour, limitList, limits, moment, on, rupees, stillUnpaid, them, unrepaired } from './words.mjs';
 
-const LAKH = 1e7, NAMES = ['First store', 'Second store'];
-// Each store is in one state: at the alert it is open, asking, approved or rejected, and `later` is 48 hours after it. What
-// belongs to some states only names them, and the browser shows what names the state it is in.
-const NOW = 'open asking approve reject', FIXED = 'approve later', UNFIXED = 'open asking reject';
-const on = states => ` data-in="${states}"${states.split(' ').includes('open') ? '' : ' hidden'}`;
-const time = (unix, options) => new Date(unix * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', ...options });
-const date = unix => time(unix, { day: 'numeric', month: 'short' });
-const hour = unix => time(unix, { hour: '2-digit', minute: '2-digit' });
-const moment = unix => `${date(unix)}, ${hour(unix)}`;
+const LAKH = 1e7, NAMES = ['First store', 'Second store'], REPO = 'https://github.com/mysticxrd/CrossSignal';
 const stamp = (unix, text) => `<time datetime="${new Date(unix * 1000).toISOString()}">${text(unix)}</time>`;
 // A day is 24 hours that end at the alert's hour. It has the date it ends on, and one that ends at midnight the date before.
 const named = day => date(day.to - 1);
@@ -79,13 +74,15 @@ ${bothWays(incident, (parts, shown) => `<div${shown}><div class="split" aria-hid
 
 const down = ({ alert }) => `${Math.round(alert.gap_pct)}%`;
 const stuckTitle = ({ newly_stuck: { orders } }) => orders ? `${orders} paid order${orders === 1 ? ' is' : 's are'} stuck` : 'No paid orders are stuck';
+// Opens the orders tab at the stuck ones, from where the page counts them.
+const seeStuck = n => `<button type="button" class="link" data-tab="orders" data-show="stuck">See the ${count(n)}</button>`;
 const average = weeks => weeks === 1 ? 'one earlier week' : `the average of ${weeks} earlier weeks`;
 
 const header = (incident, n) => {
   const { alert, proposal } = incident, result = ahead(incident), { newly_stuck: { orders, paise }, windows } = result, { to } = windows.at(-1), { answer, back } = verdict(result);
   const at = (later, name, unix) => `<button type="button" data-time="${later}" aria-pressed="${!later}">${name}<small>${moment(unix)}</small></button>`;
   return `<header><div><div${on(NOW)}><h1 tabindex="-1">Store revenue is down ${down(incident)}</h1><p class="note">${NAMES[n]} at the alert, ${moment(alert.now)} IST</p></div>
-<div${on('later')}><h1 tabindex="-1">${stuckTitle(result)}${orders ? '' : `, ${back ? 'and' : 'but'} ${answer}`}</h1>${orders ? `<p>Customers paid ${rupees(paise)} for ${them({ length: orders })}, and your store does not count it.</p>` : ''}<p class="note">${NAMES[n]} 48 hours later, ${moment(to)} IST</p></div></div>
+<div${on('later')}><h1 tabindex="-1">${stuckTitle(result)}${orders ? '' : `, ${back ? 'and' : 'but'} ${answer}`}</h1>${orders ? `<p>Customers paid ${rupees(paise)} for ${them({ length: orders })}, and your store does not count it. ${seeStuck(orders)}</p>` : ''}<p class="note">${NAMES[n]} 48 hours later, ${moment(to)} IST</p></div></div>
 <div class="when"><div role="group" aria-label="When to look">${at(0, 'At the alert', alert.now)}${at(1, '48 hours later', to)}</div>${proposal ? `<p class="note"${on('open asking')}>48 hours later opens if you approve.</p><p class="note"${on('approve')}>48 hours later is open now.</p><p class="note"${on('reject')}>The incident is closed, so nobody looked again.</p>` : ''}</div></header>`;
 };
 
@@ -113,7 +110,7 @@ ${line(UNCOUNTED, ({ stuck }) => `${rupees(stuck.paise)}<small>${count(stuck.ord
 ${limitList([[`${rupees(gap.unexplained_paise)} of the drop stays unexplained`, 'No record proves what caused it.']])}`, later)}
 ${face('later', `Compared with usual, ${answer}`, `${checked('')}\n${limitList([back ? ['Nothing shows that the drop’s cause has gone', 'Nothing in your store was changed.'] : ['Nothing in your store was changed']])}`)}</section>`;
   const { orders } = proposal, total = rupees(proposal.recoverable_paise), repaired = result.connection_repaired ? `\n<p>${REPAIRED}</p>` : '';
-  return `<section class="card" aria-label="Your decision">${face('open', `${asked(proposal)}?`, `<p>Customers have already paid ${total} for ${them(orders)}. Nobody is charged again.</p>
+  return `<section class="card" aria-label="Your decision">${face('open', `${asked(proposal)}?`, `<p>Customers have already paid ${total} for ${them(orders)}. Nobody is charged again. ${seeStuck(orders.length)}</p>
 ${limitList(limits(proposal, gap), 'Before you decide')}`, go('asking', 'Approve', 'main') + go('reject', 'Reject'))}
 ${face('asking', `Approve ${orders.length === 1 ? 'this order' : `these ${count(orders.length)}`}, worth ${total}?`, `<ul class="orders">${orders.map(({ id, paise }) => `<li><span>Order ${id}</span><span>${inr(paise)}</span></li>`).join('')}<li><b>Total</b><b>${inr(proposal.recoverable_paise)}</b></li></ul>
 ${limitList(limits(proposal, gap), 'Before you decide')}`, go('approve', `Yes, ${asked(proposal).replace(/^./, first => first.toLowerCase())}`, 'main') + go('open', 'Go back'))}
@@ -137,37 +134,51 @@ const activity = incident => {
   }
   events.push(...result.days.map(({ to, revenue_paise, stuck }) => item('later', to, moment, `The store counted ${rupees(revenue_paise)} in 24 hours`, stuck.orders ? `${count(stuck.orders)} got stuck: customers paid ${rupees(stuck.paise)} that it does not count.` : 'No paid orders got stuck.')),
     item('later', result.windows.at(-1).to, moment, `The 48-hour check: ${stuckTitle(result).replace(/^No/, 'no')}`, `Compared with usual, ${verdict(result).answer}.`));
-  return `<section class="activity"><h2>Activity</h2><ol>${events.reverse().join('\n')}</ol></section>`;
+  return `<ol class="activity">${events.reverse().join('\n')}</ol>`;
 };
 
-const storePage = (incident, n) => `<article data-store="${n}" data-opens="${incident.proposal ? FIXED : 'open later'}" aria-label="${NAMES[n]}"${n ? ' hidden' : ''}>
+// `opens` is the store that shows first.
+const storePage = (incident, n, opens) => `<article data-store="${n}" data-opens="${incident.proposal ? FIXED : 'open later'}" aria-label="${NAMES[n]}"${n === opens ? '' : ' hidden'}>
 ${header(incident, n)}
 <div class="grid">${figures(incident)}
 ${card(incident)}
 <section aria-label="Store revenue">${chart(incident)}</section>
-${gapBar(incident)}</div>
-${activity(incident)}</article>`;
-const pick = (incident, n) => {
+${gapBar(incident)}
+${tabs(incident, n, activity(incident))}</div></article>`;
+const pick = (incident, n, opens) => {
   const tag = (states, text) => `<em${on(states)}>${text}</em>`;
-  return `<button type="button" data-pick="${n}" aria-current="${!n}"><b>${NAMES[n]}</b><span>Down ${down(incident)} on ${named(incident.history.days.at(-1))}</span>
+  return `<button type="button" data-pick="${n}" aria-current="${n === opens}"><b>${NAMES[n]}</b><span>Down ${down(incident)} on ${named(incident.history.days.at(-1))}</span>
 ${incident.proposal ? tag('open asking', 'Needs your decision') + tag('approve', 'Approved') + tag('reject', 'Rejected') : tag('open', 'Nothing to approve')}${tag('later', stuckTitle(ahead(incident)))}</button>`;
 };
 
 // What is real, in one line that never leaves the window, which opens to who did what. Its words are true only of recordings
 // whose 48 hours were simulated, so the page is made from nothing else.
 const disclosure = `<div class="strip" role="region" aria-label="What is real"><details><summary>Simulated stores. Recorded AI investigations. No real money moves. <span>What is real?</span></summary>
-<div class="real" tabindex="0" role="group" aria-label="Who did what"><p>An AI investigated each drop: it chose what to look up and explained the likely cause. No AI runs while you are here. Each drop was investigated three times, you see one of the three, and they did not all end the same way.</p>
-<p>Ordinary code raised the alerts and worked out every figure. What follows each decision was prepared beforehand in a simulator, and your choice only picks which result you see. Both stores, their customers, their orders and their payments are made up.</p></div></details></div>`;
+<div class="real" tabindex="0" role="group" aria-label="Who did what"><p>An AI investigated each drop: it chose what to look up and explained the likely cause. No AI runs while you are here. Each drop was investigated three times, you see one of the three, and they did not all end the same way. People worded the checks and findings you read.</p>
+<p>Ordinary code raised the alerts, worked out every figure, and sorted the findings into Confirmed, Likely and Unknown. What follows each decision was prepared beforehand in a simulator, and your choice only picks which result you see. Both stores, their customers, their orders and their payments are made up.</p></div></details></div>`;
 
 // The label of a day shows above it, or below where the notice leaves no room, and never over the notice. It goes
 // with its day when the page scrolls, which Tab can do after it moves the focus. Escape puts a label away. Leaving the opened
 // notice folds it, because it would lie over whatever has the focus next.
-const CLIENT = `const all = q => [...document.querySelectorAll(q)], tip = document.querySelector('.tip'), strip = document.querySelector('.strip');
-const news = document.querySelector('[role=status]'), stores = all('[data-store]').map(() => ({ choice: 'open', later: false }));
-let day = null, shown = 0;
+//
+// The evidence panel (e1/merchant-explorer-client.mjs) is in the same script, and the page's part is a block because both name
+// things alike. The page puts the finding's own words, or the check's, above the evidence it opens. The panel belongs to
+// what it was opened from, so any other press on the page closes it first. Where it covers the page, as on a phone, the
+// browser's Back only closes it. The second click of a double click never opens evidence, nor lands on whatever the opening
+// panel has moved under the pointer.
+const CLIENT = `${explorerClient}
+{
+const all = q => [...document.querySelectorAll(q)], tip = document.querySelector('.tip'), strip = document.querySelector('.strip');
+const news = document.querySelector('[role=status]'), stores = all('[data-store]').map(() => ({ choice: 'open', later: false, list: 'all' }));
+const evidence = document.querySelector('.evidence-panel');
+let day = null, shown = Number(document.querySelector('[data-pick][aria-current=true]').dataset.pick), opening = false;
 const paint = n => {
-  const store = document.querySelector('[data-store="' + n + '"]'), { choice, later } = stores[n], state = later ? 'later' : choice;
+  const store = document.querySelector('[data-store="' + n + '"]'), { choice, later, list } = stores[n], state = later ? 'later' : choice;
   for (const part of all('[data-store="' + n + '"] [data-in],[data-pick="' + n + '"] [data-in]')) part.hidden = !part.dataset.in.split(' ').includes(state);
+  for (const row of store.querySelectorAll('[data-group]')) row.hidden = 'in' in row.dataset && row.hidden || ![row.dataset.group, 'all'].includes(list);
+  for (const button of store.querySelectorAll('.filters button')) button.setAttribute('aria-pressed', button.dataset.show === list);
+  store.querySelector('.none').hidden = Boolean(store.querySelector('[data-group]:not([hidden])'));
+  store.querySelector('.tall').hidden = !store.querySelector('.none').hidden;
   for (const button of store.querySelectorAll('.when button')) {
     const is = button.dataset.time === '1';
     button.setAttribute('aria-pressed', is === later);
@@ -175,16 +186,50 @@ const paint = n => {
   }
 };
 const seen = q => all('[data-store="' + shown + '"] ' + q).find(part => part.offsetParent);
+const closeEvidence = () => { if (evidence.open) evidence.querySelector('[data-evidence=close]').click(); };
+const openTab = name => {
+  for (const tab of all('[data-store="' + shown + '"] [role=tab]')) { const is = tab.dataset.tab === name; tab.setAttribute('aria-selected', is); tab.tabIndex = is ? 0 : -1; }
+  for (const panel of all('[data-store="' + shown + '"] [data-panel]')) panel.hidden = panel.dataset.panel !== name;
+};
+const openFrom = button => {
+  const { investigation } = button.closest('[data-investigation]').dataset, about = button.closest('[data-about]'), lead = document.createElement('div');
+  openEvidence({ investigationId: investigation, claimId: button.dataset.open, returnTo: button });
+  lead.className = 'lead';
+  lead.innerHTML = '<h2 tabindex="-1"></h2>';
+  lead.firstChild.textContent = about.querySelector('[data-lead]').textContent;
+  const standing = about.querySelector('.standing');
+  if (standing) lead.append(standing.cloneNode(true));
+  evidence.querySelector('.evidence-body > div').prepend(lead);
+  lead.firstChild.focus({ preventScroll: true });
+  if (evidence.matches(':modal') && history.state !== 'evidence') history.pushState('evidence', '');
+};
+history.scrollRestoration = 'manual';
+addEventListener('popstate', closeEvidence);
+evidence.addEventListener('close', () => { if (!evidence.open && history.state === 'evidence') history.back(); });
 document.addEventListener('click', e => {
-  const button = e.target.closest('[data-pick],[data-go],[data-time]');
+  const opens = Boolean(e.target.closest('[data-open]'));
+  if (e.detail > 1 && (opens || opening)) e.stopPropagation(); else opening = opens;
+}, true);
+document.addEventListener('click', e => {
+  const button = e.target.closest('[data-pick],[data-go],[data-time],[data-tab],[data-show],[data-open]');
   // The second click of a double click would land on whatever the first one put there.
   if (!button || e.detail > 1) return;
-  const { pick, go, time } = button.dataset;
+  const { pick, go, time, tab, show } = button.dataset;
+  if (button.dataset.open) return openFrom(button);
+  if (evidence.open) { closeEvidence(); button.focus({ preventScroll: true }); }
+  if (tab || show) {
+    if (tab) openTab(tab);
+    if (show) { stores[shown].list = show; paint(shown); }
+    if (show) news.textContent = seen('.filters [aria-pressed=true]').innerText.replace(/\\s+/g, ' ') + (seen('.none') ? ': no orders' : ' orders');
+    // Another part of the page can open a tab, and then the reader is taken to it.
+    if (tab && button.getAttribute('role') !== 'tab') { const to = seen('[role=tab][aria-selected=true]'); to.focus({ preventScroll: true }); to.scrollIntoView(); }
+    return;
+  }
   if (pick) {
     shown = Number(pick);
     for (const store of all('[data-store]')) store.hidden = store.dataset.store !== pick;
     for (const other of all('[data-pick]')) other.setAttribute('aria-current', other === button);
-  } else stores[shown] = go ? { choice: go, later: false } : { ...stores[shown], later: time === '1' };
+  } else Object.assign(stores[shown], go ? { choice: go, later: false } : { later: time === '1' });
   paint(shown);
   say(null);
   // A pressed button that is gone hands the focus to the heading that took its place. One that stays has the change read out.
@@ -199,32 +244,45 @@ const say = next => {
   if (!day) return;
   tip.textContent = day.dataset.says;
   const at = day.getBoundingClientRect(), left = at.left + (at.width - tip.offsetWidth) / 2, above = at.top - tip.offsetHeight - 6;
-  tip.style.left = Math.max(8, Math.min(document.documentElement.clientWidth - tip.offsetWidth - 8, left)) + 'px';
+  tip.style.left = Math.max(8, Math.min(document.body.clientWidth - tip.offsetWidth - 8, left)) + 'px';
   tip.style.top = (above >= strip.getBoundingClientRect().bottom + 4 ? above : at.bottom + 30) + 'px';
 };
 document.addEventListener('pointerover', e => say(e.target.closest('.day')));
 document.addEventListener('focusin', e => { if (!strip.contains(e.target)) strip.firstChild.open = false; say(e.target.closest('.day')); });
 document.addEventListener('focusout', () => say(null));
 document.addEventListener('scroll', () => say(day), { passive: true });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') say(null); });
-stores.forEach((_, n) => paint(n));`;
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') say(null);
+  if (e.target.getAttribute('role') !== 'tab') return;
+  const own = [...e.target.parentElement.children], at = own.indexOf(e.target), next = { ArrowRight: own[(at + 1) % own.length], ArrowLeft: own.at(at - 1), Home: own[0], End: own.at(-1) }[e.key];
+  if (!next) return;
+  e.preventDefault();
+  next.click();
+  next.focus();
+});
+stores.forEach((_, n) => paint(n));
+}`;
 
 // `incidents` are the two stores', in the order of the list. One that is not a recording, or has no seven days before the alert
 // or no prepared result and comparable follow-up to carry on from it, is refused. So is an approval that left an order out, as
-// nothing here would say which money is still not counted.
-export const dashboardHtml = incidents => {
-  if (incidents.length !== NAMES.length || !incidents.every(({ source, history, branches }) => source.investigation.kind === 'recorded' && source.consequences.kind === 'simulated' && history
-    && Object.values(branches).every(Boolean) && [undefined, 'all'].includes(branches.approve?.changed)
+// nothing here would say which money is still not counted, and a fix for an order that the orders tab could not list. `opens` is the
+// store that shows first.
+export const dashboardHtml = (incidents, opens = 0) => {
+  if (incidents.length !== NAMES.length || !incidents.every(({ source, history, proposal, branches }) => source.investigation.kind === 'recorded' && source.consequences.kind === 'simulated' && history
+    && Object.values(branches).every(Boolean) && [undefined, 'all'].includes(branches.approve?.changed) && (proposal?.orders ?? []).every(({ id }) => history.orders.some(o => o.id === id))
     && ahead({ branches }).days && ahead({ branches }).windows.every(({ weeks }, _, all) => weeks.length && weeks.length === all[0].weeks.length))) {
     throw new Error('merchant dashboard: it needs two recorded incidents, each with its history and what follows each decision');
   }
+  // A table in the evidence scrolls sideways in a narrow panel, so it takes the focus that the arrow keys need.
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CrossSignal: merchant dashboard</title><style>${DASHBOARD_STYLE}</style></head>
+<title>CrossSignal: merchant dashboard</title><style>${EXPLORER_CSS}${DASHBOARD_STYLE}</style></head>
 <body>${disclosure}
-<div class="app"><nav aria-label="Stores"><p class="brand">CrossSignal</p>${incidents.map(pick).join('')}</nav>
-<main><noscript><p>This page needs JavaScript to decide, to look 48 hours later and to show the second store.</p></noscript>
-${incidents.map(storePage).join('\n')}</main></div>
+<div class="page"><div class="app"><nav aria-label="Stores"><p class="brand">CrossSignal</p>${incidents.map((incident, n) => pick(incident, n, opens)).join('')}</nav>
+<main><noscript><p>This page needs JavaScript to decide, to look 48 hours later, to open the evidence and to show the other store.</p></noscript>
+${incidents.map((incident, n) => storePage(incident, n, opens)).join('\n')}
+<p class="credit">Built by mysticxrd. <a href="${REPO}">See the code</a></p></main></div></div>
+${explorerHtml(incidents.map(({ evidence }, n) => ({ investigationId: investigation(n), evidence })), incidents[0].disclosure.store).replaceAll('<table>', '<table tabindex="0">')}
 <p class="unseen" role="status"></p><div class="tip" aria-hidden="true" hidden></div>
 <script type="module">${CLIENT}</script></body></html>
 `;

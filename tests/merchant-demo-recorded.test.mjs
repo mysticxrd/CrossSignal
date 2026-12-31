@@ -1,12 +1,17 @@
 // Tickets 10 and 13: the recorded incidents on the screens, checked against the masked logs of the runs that were chosen,
 // and worked out again in full where the original logs are kept.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { openCaseClock } from '../e1/clock.mjs';
 import { leaks } from '../e1/export.mjs';
 import { verifyChain } from '../e1/run-log.mjs';
+import { openSimulator } from '../e1/simulator.mjs';
+import { snapshotWorld } from '../e1/verifier.mjs';
 import { readIncident } from '../merchant-demo/incident.mjs';
-import { demoHtml } from '../merchant-demo/page.mjs';
+import { dashboardHtml } from '../merchant-demo/dashboard.mjs';
 import { runBranch } from '../merchant-demo/branches.mjs';
 import { demoStore } from '../merchant-demo/recording.mjs';
 import { INCIDENTS, recordedText, returned, unsupported } from '../scripts/merchant-demo-recorded.mjs';
@@ -57,9 +62,9 @@ test('it reads as recorded, with the report as the proof of payment and the conn
   assert.deepEqual(findings.map(f => f.standing), ['confirmed', 'confirmed', 'confirmed', 'likely', 'unknown', 'unknown']);
   assert.match(disclosure.investigation, /DeepSeek-V4\.1-Flash.*recorded 2026-12-25\.$/);
   assert.match(disclosure.consequences, /prepared in a simulator/);
-  const html = demoHtml(read());
+  const html = dashboardHtml([read(), readIncident(JSON.parse(next))]);
   for (const text of ['The payment records were not opened.', 'The connection to Razorpay is not repaired.', 'Mark 7 orders as paid?']) assert.ok(html.includes(text), text);
-  assert.doesNotMatch(html, /Not available yet|turn(ed)? back on|merchant-demo-1/);
+  assert.doesNotMatch(html, /turn(ed)? back on|merchant-demo-1/);
 });
 
 const { events } = verifyChain(readFileSync(LOG, 'utf8')), logged = type => events.filter(e => e.type === type);
@@ -116,6 +121,23 @@ test('the two days after the alert carry on from it: the week before is the hist
   // A follow-up that starts later cannot carry on from the alert, so there are no days to draw.
   const later = read(raw => { for (const w of raw.branches.approve.windows) { w.from += 3600; w.to += 3600; for (const week of w.weeks) week.from += 3600; } });
   assert.equal(later.branches.approve.days, null);
+});
+
+// The dashboard lists an unpaid order 48 hours later too, so nothing may have changed for one the follow-up does not name.
+test('an order that was unpaid at the alert is still unpaid 48 hours later, and each order has its group at each moment', async () => {
+  for (const [name, raw] of [['first', committed], ['second', next]]) {
+    const { alert, orders } = readIncident(JSON.parse(raw)), store = demoStore(INCIDENTS[name].store), dir = mkdtempSync(join(tmpdir(), 'merchant-demo-'));
+    const sim = openSimulator({ world: store.world, clock: openCaseClock({ world: store.world, now: alert.now + 2 * 86400 }).now, journal: join(dir, 'later.sim.jsonl'), rebuild: store.rebuild });
+    try {
+      const { orders: after, links, payments } = await snapshotWorld(sim.backend), paid = new Set(Object.values(payments).filter(p => p.status === 'captured').map(p => p.order_id));
+      const unpaid = orders.filter(o => o.groups.later === 'unpaid');
+      assert.ok(unpaid.length);
+      for (const { id } of unpaid) assert.ok(after[id].status === 'failed' && !paid.has(links[id]), `${name}: order ${id}`);
+    } finally { sim.close(); rmSync(dir, { recursive: true, force: true }); }
+  }
+  // One that customers paid for after the alert moves to the stuck ones, and is still one row.
+  const { orders } = read(raw => newlyStuck(raw, raw.history.orders.find(o => o.status === 'failed'))), moved = orders.filter(o => o.groups.alert === 'unpaid' && o.groups.later === 'stuck');
+  assert.deepEqual([moved.length, orders.length, new Set(orders.map(o => o.id)).size], [1, 130, 130]);
 });
 
 test('the orders of the last day are grouped by what the store and Razorpay say, and the stuck ones are those proposed', () => {

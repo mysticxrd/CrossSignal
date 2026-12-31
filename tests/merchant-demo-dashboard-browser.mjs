@@ -5,20 +5,21 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { GET } from '../app/runs/merchant/dashboard/route.ts';
+import { GET } from '../app/runs/merchant/route.ts';
+import { GET as GET_SECOND } from '../app/runs/merchant/second/route.ts';
 import { readIncident } from '../merchant-demo/incident.mjs';
 import { INCIDENTS } from '../scripts/merchant-demo-recorded.mjs';
 
 const require = createRequire(import.meta.url), { chromium } = require('playwright'), AXE = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-const html = await GET().text(), shots = process.argv[2], stores = ['first', 'second'].map(name => readIncident(JSON.parse(readFileSync(INCIDENTS[name].file, 'utf8'))));
+const html = await GET().text(), second = await GET_SECOND().text(), HOME = 'http://fictional.test/runs/merchant', shots = process.argv[2], stores = ['first', 'second'].map(name => readIncident(JSON.parse(readFileSync(INCIDENTS[name].file, 'utf8'))));
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const SIZES = [[320, 568], [390, 664], [768, 1024], [1024, 768], [1280, 640], [1920, 1080]].flatMap(size => ['light', 'dark'].map(scheme => [...size, scheme]));
 
 async function look(width, height, colorScheme) {
   const size = `${width} ${colorScheme}`, page = await browser.newPage({ viewport: { width, height }, colorScheme }), asked = [], errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.route('**/*', route => { asked.push(route.request().url()); return route.fulfill({ contentType: 'text/html', body: html }); });
-  await page.goto('http://fictional.test/runs/merchant/dashboard');
+  await page.route('**/*', route => { asked.push(route.request().url()); return route.fulfill({ contentType: 'text/html', body: route.request().url() === HOME ? html : second }); });
+  await page.goto(HOME);
   await page.evaluate(() => document.fonts.ready);
   const fits = async where => assert.deepEqual(await page.evaluate(() => { const { top, bottom } = document.querySelector('.strip summary').getBoundingClientRect();
     return { sideways: document.documentElement.scrollWidth > innerWidth, notice: top >= 0 && bottom <= innerHeight }; }), { sideways: false, notice: true }, `${size}: ${where}`);
@@ -167,11 +168,105 @@ async function look(width, height, colorScheme) {
   // The second click of a double click does not answer the question the first one asked.
   await page.getByRole('button', { name: 'Approve', exact: true }).dblclick();
   assert.equal(await page.getByRole('heading', { name: 'Approve these 7 orders, worth ₹27,247?' }).isVisible(), true, size);
-  assert.deepEqual([asked, errors], [Array(2).fill('http://fictional.test/runs/merchant/dashboard'), []], size);
+
+  // The tabs, from a fresh page. Two presses reach any store's findings or orders.
+  await page.reload();
+  const of = q => page.locator(`[data-store]:not([hidden]) ${q}`), tab = name => of('[role=tab]').filter({ hasText: name }), rows = () => of('tbody tr[data-group]').filter({ visible: true }).count();
+  await page.getByRole('button', { name: 'Second store' }).click();
+  assert.equal(await of('[data-panel=findings] li').filter({ visible: true }).count(), stores[1].findings.length, size);
+  await tab('Orders').click();
+  assert.equal(await rows(), 41, `${size}: the second store's orders`);
+  await of('.filters button').filter({ hasText: 'Stuck' }).click();
+  assert.equal(await page.getByText('There are no orders in this group.').filter({ visible: true }).count(), 1, size);
+  await led('Stuck 0: no orders', 'news');
+  await snap('no-orders');
+  await page.getByRole('button', { name: 'First store' }).click();
+  // The arrow keys, Home and End move between them, and each is checked.
+  await tab('Findings').focus();
+  for (const [key, name] of [['ArrowRight', 'checks'], ['ArrowRight', 'orders'], ['End', 'activity'], ['ArrowRight', 'findings'], ['ArrowLeft', 'activity'], ['Home', 'findings']]) {
+    await page.keyboard.press(key);
+    assert.deepEqual([await page.evaluate(() => document.activeElement.dataset.tab), await of('[data-panel]').filter({ visible: true }).evaluateAll(all => all.map(p => p.dataset.panel))], [name, [name]], `${size}: ${key}`);
+    await fits(name);
+    await accessible(name);
+    if (key === 'ArrowRight' || key === 'End') await snap(`tab-${name}`);
+  }
+  // The number on each filter is the number it lists, and the groups follow the decision and the time.
+  const narrowed = async (...wanted) => { for (const [i, name] of ['All', 'Counted', 'Stuck', 'Unpaid'].entries()) { await of('.filters button').filter({ hasText: name }).click(); assert.deepEqual([await rows(), await of('.filters [aria-pressed=true]').innerText()], [wanted[i], `${name} ${wanted[i]}`], `${size}: ${name}`); } };
+  await page.getByRole('button', { name: 'See the 7 orders' }).click();
+  assert.deepEqual([await rows(), await page.evaluate(() => document.activeElement.dataset.tab)], [7, 'orders'], `${size}: the way to the stuck orders`);
+  await fits('the stuck orders');
+  assert.ok(await page.evaluate(() => document.activeElement.getBoundingClientRect().top >= document.querySelector('.strip').getBoundingClientRect().bottom - 1), `${size}: the tab is under the notice`);
+  await narrowed(71, 58, 7, 6);
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await narrowed(71, 58, 7, 6);
+  await page.getByRole('button', { name: 'Yes, mark' }).click();
+  await narrowed(71, 65, 0, 6);
+  await of('.when button').last().click();
+  await narrowed(130, 65, 59, 6);
+  await accessible('the orders 48 hours later');
+  await snap('later-orders');
+
+  // Evidence opens at the side, led by the words it was opened from, and closing it returns the reader to their place.
+  const panel = page.locator('.evidence-panel'), modal = width < 900;
+  const place = () => page.evaluate(() => ({ y: Math.round(scrollY), open: [...document.querySelectorAll('.app details[open]')].length, focus: document.activeElement.getAttribute('aria-label'), steps: history.state }));
+  await of('summary').click();
+  for (const [name, close] of [['Findings', 'Close'], ['Checks', 'Escape']]) {
+    await tab(name).click();
+    const buttons = of('[data-open]').filter({ visible: true }), total = await buttons.count();
+    assert.deepEqual((await buttons.evaluateAll(all => all.map(b => b.getBoundingClientRect().height))).filter(height => height < 44), [], `${size}: ${name} buttons are large enough to touch`);
+    for (const i of [0, total - 1]) {
+      const button = buttons.nth(i), item = button.locator('xpath=ancestor::li'), words = await item.locator('[data-lead]').innerText();
+      await button.scrollIntoViewIfNeeded();
+      await button.focus();
+      const before = await place();
+      await page.keyboard.press('Enter');
+      assert.deepEqual([await page.evaluate(() => document.activeElement.innerText), await panel.locator('.lead h2').innerText(), await panel.locator('h2, h3').first().innerText()], [words, words, words], `${size}: ${name} ${i}`);
+      assert.deepEqual(await panel.locator('.lead .standing').allInnerTexts(), await item.locator('.standing').allInnerTexts(), size);
+      assert.equal(await panel.evaluate(p => p.matches(':modal')), modal, size);
+      assert.match(await panel.innerText(), /Simulated store/, size);
+      if (modal) assert.equal((await panel.boundingBox()).width, width, size);
+      else assert.ok((await page.locator('.page').boundingBox()).width <= (await panel.boundingBox()).x + 0.5, `${size}: the evidence is beside the page`);
+      await fits(`evidence of ${name}`);
+      await accessible(`evidence of ${name}`);
+      if (shots && !i) await page.screenshot({ path: join(shots, `${width}-${colorScheme}-panel-${name.toLowerCase()}.png`) });
+      await (close === 'Close' ? panel.getByRole('button', { name: 'Close' }).click() : page.keyboard.press('Escape'));
+      await page.waitForFunction(() => history.state !== 'evidence');
+      assert.deepEqual([await panel.isVisible(), await place()], [false, before], `${size}: closing gives the place back`);
+    }
+  }
+  // Following a record is inside the panel, and Back there returns to the finding's words.
+  await tab('Findings').click();
+  const first = of('[data-open]').filter({ visible: true }).first();
+  await first.click();
+  const lead = await panel.locator('.lead h2').innerText();
+  await panel.locator('.evidence-body [data-claim]').first().click();
+  assert.equal(await panel.locator('.lead').isVisible(), false, size);
+  await accessible('a record');
+  await panel.getByRole('button', { name: 'Back', exact: true }).click();
+  assert.equal(await panel.locator('.lead h2').filter({ visible: true }).innerText(), lead, size);
+  // Over the page, the browser's Back closes it and stays. Beside the page, any other press closes it.
+  if (modal) await page.goBack(); else await page.getByRole('button', { name: 'Second store' }).click();
+  assert.deepEqual([await panel.isVisible(), await page.locator('[data-store="1"]').isVisible(), page.url()], [false, !modal, HOME], size);
+  if (!modal) await page.getByRole('button', { name: 'First store' }).click();
+  // A double click opens the one claim it began on, whatever the panel brings under the pointer: here its Close, on purpose.
+  const under = await page.addStyleTag({ content: '.evidence-panel [data-evidence=close]{position:fixed;inset:0;width:100%}' });
+  await first.scrollIntoViewIfNeeded();
+  await first.dblclick();
+  assert.equal(await panel.isVisible(), true, `${size}: a double click`);
+  await under.evaluate(style => style.remove());
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await page.waitForFunction(() => history.state !== 'evidence');
+
+  // The second address opens on the second store.
+  await page.goto(`${HOME}/second`);
+  assert.deepEqual([await page.locator('[data-store]').evaluateAll(all => all.map(s => s.offsetHeight > 0)), await page.locator('[aria-current=true]').getAttribute('data-pick')], [[false, true], '1'], size);
+  await tab('Checks').click();
+  assert.equal(await of('[data-panel=checks]').isVisible(), true, size);
+  assert.deepEqual([asked, errors], [[HOME, HOME, HOME, `${HOME}/second`], []], size);
   await page.close();
   console.log(`${size}: ok`);
 }
-// Three windows at a time, so the checks do not crowd the computer.
+// Six windows at a time, so the checks do not crowd the computer.
 const waiting = [...SIZES];
-await Promise.all([0, 1, 2].map(async () => { while (waiting.length) await look(...waiting.shift()); }));
+await Promise.all(Array.from({ length: 6 }, async () => { while (waiting.length) await look(...waiting.shift()); }));
 await browser.close();
