@@ -45,11 +45,11 @@ async function look(width, height, colorScheme) {
     await fits(to);
     await accessible(to);
   };
-  // The painted boxes, as shares of the chart's height or of the gap's width.
+  // The painted boxes, as shares of the chart's height or of a row's width.
   const near = (drawn, wanted, where) => assert.ok(Math.abs(drawn - wanted) < 0.005, `${size}: ${where} is ${drawn}, not ${wanted}`);
   const tip = page.locator('.tip');
 
-  for (const [n, { alert, gap, history: { days } }] of stores.entries()) {
+  for (const [n, { alert, gap, took, history: { days } }] of stores.entries()) {
     if (n) await page.getByRole('button', { name: 'Second store' }).click();
     const store = page.locator(`[data-store="${n}"]`), where = `store ${n + 1}`;
     assert.deepEqual(await page.locator('[data-store]').evaluateAll(all => all.map(s => s.offsetHeight > 0)), [n === 0, n === 1], `${size}: ${where} alone shows`);
@@ -67,8 +67,12 @@ async function look(width, height, colorScheme) {
     near(missing.top, alert.comparison_revenue_paise / top, `${where} the top of the gap`);
     if (uncounted) { near(uncounted.size, gap.explained_paise / top, `${where} not counted`); near(uncounted.bottom, counted.top, `${where} not counted stands on counted`); }
     near(missing.bottom, (uncounted ?? counted).top, `${where} unexplained stands on the rest`);
-    const split = await store.locator('.split i').filter({ visible: true }).evaluateAll(all => all.map(i => i.getBoundingClientRect().width)), whole = split.reduce((a, b) => a + b);
-    [gap.explained_paise, gap.unexplained_paise].filter(Boolean).forEach((paise, i) => near(split[i] / whole, paise / alert.gap_paise, `${where} part ${i + 1} of the gap`));
+    // Each opening row is the one above it, less the part that is drawn as missing or not counted.
+    const row = await store.locator('.books .track').filter({ visible: true }).evaluateAll(all => all.map(track => [...track.children].map(i => i.getBoundingClientRect().width / track.getBoundingClientRect().width)));
+    const { comparison_revenue_paise: usual } = alert, before = days[6].week_before.paid_orders;
+    const wanted = took.paise === null ? [[1], [took.payments / before, 1 - took.payments / before], [days[6].paid_orders / before]] : [[1], [took.paise / usual, gap.unexplained_paise / usual], [alert.dip_revenue_paise / usual, gap.explained_paise / usual]];
+    assert.deepEqual(row.map(parts => parts.length), wanted.map(parts => parts.length), `${size}: ${where} rows`);
+    row.forEach((parts, i) => parts.forEach((part, k) => near(part, wanted[i][k], `${where} row ${i + 1} part ${k + 1}`)));
 
     // Every day is read by pointer and by keyboard, and its label is whole, inside the window and off the day it names.
     const day = store.locator('.day').filter({ visible: true }), said = await day.evaluateAll(all => all.map(d => d.dataset.says));

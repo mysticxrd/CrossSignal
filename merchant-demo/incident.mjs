@@ -109,7 +109,7 @@ function checkRevenue(alert, claims) {
     working.periods.forEach(({ name, from, to }, i) => {
       const [span, paise] = expected[name];
       if (from !== storeTime(span.from) || to !== storeTime(span.to)) return;
-      const shown = sum(rows.map(r => Math.round(Number(r.values[i].replace(/[₹,]/g, '')) * 100)));
+      const shown = sum(rows.map(r => inPaise(r.values[i])));
       need(whole ? shown === paise : shown <= paise, `alert revenue is not what evidence claim ${id} says`);
     });
   }
@@ -145,6 +145,12 @@ function missedMessage({ claims, records }, dip) {
 
 const paymentsOf = record => record?.related.filter(r => r.id.startsWith('pay_')) ?? [];
 
+const inPaise = text => Math.round(Number(text.replace(/[₹,]/g, '')) * 100);
+// What a report says of exactly these hours, read as they ended, for the rows that these filters and no others pick.
+const totalsOf = (claims, { from, to }, report, measure, filters) => claims.filter(({ label, report: name, working: w }) => label === 'calculated' && name === report
+  && w.measure === measure && w.as_of === storeTime(to) && w.filters.length === Object.keys(filters).length && w.filters.every(({ key, value }) => filters[key] === value))
+  .flatMap(({ working: w }) => w.periods.flatMap((p, i) => p.name === 'window' && p.from === storeTime(from) && p.to === storeTime(to) ? [w.totals[i]] : []));
+
 // Whether the report that compares the two systems proves, with no payment opened, that Razorpay captured the money for
 // every proposed order during the dip (the owner's choice for the first recording, ticket 10). The orders are pending,
 // were placed in the dip and were read when it ended, and the report of the same hours, made at that moment, counts
@@ -154,11 +160,9 @@ const paymentsOf = record => record?.related.filter(r => r.id.startsWith('pay_')
 function provenByReport(orders, { citations, claims, records }, dip) {
   if ([...citations, ...claims].some(c => c.state === 'no_payments')) return false;
   if (orders.some(({ id }) => paymentsOf(records.find(r => r.id === `order:${id}`)).length)) return false;
-  const start = storeTime(dip.from), end = storeTime(dip.to), stuck = { woocommerce_status: 'pending', razorpay_status: 'captured' };
-  const says = measure => claims.filter(({ label, report, working: w }) => label === 'calculated' && report === 'compare_records'
-    && w.measure === measure && w.as_of === end && w.filters.length === 2 && w.filters.every(({ key, value }) => stuck[key] === value))
-    .flatMap(({ working: w }) => w.periods.flatMap((p, i) => p.name === 'window' && p.from === start && p.to === end ? [w.totals[i]] : []));
-  const only = (totals, expected) => totals.length > 0 && totals.every(t => t !== null && Math.round(Number(t.replace(/[₹,]/g, '')) * 100) === expected);
+  const start = storeTime(dip.from), end = storeTime(dip.to);
+  const says = measure => totalsOf(claims, dip, 'compare_records', measure, { woocommerce_status: 'pending', razorpay_status: 'captured' });
+  const only = (totals, expected) => totals.length > 0 && totals.every(t => t !== null && inPaise(t) === expected);
   return only(says('count'), orders.length * 100) && only(says('inr'), sum(orders.map(o => o.paise))) && orders.every(({ id }) => {
     const { at, fields: seen } = records.find(r => r.id === `order:${id}`)?.observations.at(-1) ?? { fields: {} };
     return at === end && seen.status === 'pending' && seen.created_at >= start && seen.created_at < end;
@@ -275,6 +279,17 @@ function readHistory(history, alert, proposed, simulated) {
   return { days, orders: orders.map(o => ({ ...o, group: isPaid(o) ? 'counted' : isStuck(o) ? 'stuck' : 'unpaid' })) };
 }
 
+// What Razorpay took in the alert's 24 hours: how many payments, and their worth only where the investigation has Razorpay's
+// own total. That total must be what the paid orders of those hours add up to, counted by the store or not, so that the two
+// records can be drawn one under the other. A proposed order from an earlier day is not in the history, and may be in the total,
+// so with one of those there is nothing to compare.
+function readTook({ orders }, { claims }, dip, proposed) {
+  const paid = orders.filter(o => o.payment === 'captured'), worth = sum(paid.map(o => o.paise)), whole = proposed.every(({ id }) => orders.some(o => o.id === id));
+  const told = whole ? totalsOf(claims, dip, 'payment_outcomes', 'inr', { status: 'captured' }) : [];
+  need(told.every(t => t !== null && inPaise(t) === worth), 'Razorpay\'s total in the evidence is not what the paid orders in the history add up to');
+  return { payments: paid.length, paise: told.length ? worth : null };
+}
+
 // The follow-up's two days in the history's shape, so that a chart can carry on from the alert, or null when they do not
 // start at it. The week before is the history's own first two days. A newly stuck order is in the day it was placed, and one
 // placed before the alert is in the first.
@@ -382,5 +397,5 @@ export function readIncident(raw) {
     follows: simulated ? raw.source.investigation.log_sha256 : null };
   const branches = Object.fromEntries(Object.entries(raw.branches).map(([name, branch]) => [name, readBranch(branch, name, at)]));
   const after = branches.approve ?? branches.monitor;
-  return { ...raw, disclosure, findings, gap: splitGap(raw.alert.gap_paise, paid), history, proposal, branches, orders: history && after ? ordersOver(history.orders, after) : null };
+  return { ...raw, disclosure, findings, gap: splitGap(raw.alert.gap_paise, paid), took: history && readTook(history, raw.evidence, raw.alert.dip_window, proposal?.orders ?? []), history, proposal, branches, orders: history && after ? ordersOver(history.orders, after) : null };
 }

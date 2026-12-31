@@ -10,7 +10,7 @@ const light = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
 const contrast = (a, b) => { const [low, high] = [light(a), light(b)].sort((x, y) => x - y); return (high + 0.05) / (low + 0.05); };
 // Each colour, and every ground it is put on.
 const WORDS = { ink: ['page', 'paper', 'rule', 'action-soft'], muted: ['page', 'paper', 'rule', 'action-soft'], action: ['page', 'paper', 'action-soft'], 'on-action': ['action'], 'on-strip': ['strip'] };
-const DRAWN = { counted: ['page', 'paper', 'action-soft'], slip: ['page', 'paper'] };
+const DRAWN = { counted: ['page', 'paper', 'action-soft'], took: ['paper'], slip: ['page', 'paper'] };
 
 test('contrast is measured as WCAG defines it', () => {
   assert.equal(contrast('#ffffff', '#000000'), 21);
@@ -25,6 +25,6 @@ for (const [when, colours] of Object.entries(schemes)) test(`every colour can be
 
 test('the page takes its colours from the palette, by names the palette has', () => {
   const rules = DASHBOARD_STYLE.slice(PAINT.length), known = new Set([...PAINT.matchAll(/--([a-z-]+):/g)].map(m => m[1]));
-  assert.deepEqual([...new Set([...rules.matchAll(/var\(--([a-z-]+)/g)].map(m => m[1]))].filter(name => !known.has(name)), []);
+  assert.deepEqual([...new Set([...rules.matchAll(/var\(--([a-z-]+)/g)].map(m => m[1]))].filter(name => !known.has(name) && name !== 'end'), []); // --end is a length, set on each row
   assert.deepEqual(rules.match(/#[0-9a-f]{3,8}\b/gi), null);
 });

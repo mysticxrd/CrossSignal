@@ -58,6 +58,22 @@ test('each order has its group at the alert, after the fix and 48 hours later, a
   assert.equal(read().orders, null);
 });
 
+test('what Razorpay took is counted from the paid orders, and its worth is given only with Razorpay’s own total for those hours', () => {
+  const total = edit => read(raw => { simulated(raw); edit?.(raw.evidence.claims.find(c => c.report === 'payment_outcomes').working); }).took;
+  assert.deepEqual(total(), { payments: 40, paise: 8000000 });
+  assert.throws(() => total(w => { w.totals[0] = '₹80,000.01'; }), /Razorpay's total in the evidence is not/);
+  for (const edit of [w => { w.filters.push({ key: 'method', value: 'upi' }); }, w => { w.as_of = '2026-12-05 14:00:00'; }, w => { w.periods[0].from = '2026-12-03 13:00:00'; }, w => { w.measure = 'count'; }]) assert.deepEqual(total(edit), { payments: 40, paise: null });
+  // A stuck order placed on an earlier day is not in the history, but may be in Razorpay's total, so the two are not compared.
+  const older = read(raw => {
+    simulated(raw);
+    const [{ id }] = raw.proposal.orders;
+    raw.evidence.records.find(r => r.id === `order:${id}`).observations.forEach(o => { o.fields.created_at = '2026-12-03 13:00:00'; });
+    raw.history.orders = raw.history.orders.filter(o => o.id !== id);
+  });
+  assert.deepEqual(older.took, { payments: 39, paise: null });
+  assert.equal(read().took, null);
+});
+
 test('a finding is only as certain as the claim behind it', () => {
   for (const [label, standing] of [['recorded', 'confirmed'], ['calculated', 'confirmed'], ['inferred', 'likely'], ['unchecked', 'unknown'], ['unknown', 'unknown']]) {
     assert.equal(read(raw => { raw.evidence.claims.find(c => c.id === 'c2').label = label; }).findings[0].standing, standing);
