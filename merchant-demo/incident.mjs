@@ -281,9 +281,11 @@ function readHistory(history, alert, proposed, simulated) {
 
 // What Razorpay took in the alert's 24 hours: how many payments, and their worth only where the investigation has Razorpay's
 // own total. That total must be what the paid orders of those hours add up to, counted by the store or not, so that the two
-// records can be drawn one under the other.
-function readTook({ orders }, { claims }, dip) {
-  const paid = orders.filter(o => o.payment === 'captured'), worth = sum(paid.map(o => o.paise)), told = totalsOf(claims, dip, 'payment_outcomes', 'inr', { status: 'captured' });
+// records can be drawn one under the other. A proposed order from an earlier day is not in the history, and may be in the total,
+// so with one of those there is nothing to compare.
+function readTook({ orders }, { claims }, dip, proposed) {
+  const paid = orders.filter(o => o.payment === 'captured'), worth = sum(paid.map(o => o.paise)), whole = proposed.every(({ id }) => orders.some(o => o.id === id));
+  const told = whole ? totalsOf(claims, dip, 'payment_outcomes', 'inr', { status: 'captured' }) : [];
   need(told.every(t => t !== null && inPaise(t) === worth), 'Razorpay\'s total in the evidence is not what the paid orders in the history add up to');
   return { payments: paid.length, paise: told.length ? worth : null };
 }
@@ -395,5 +397,5 @@ export function readIncident(raw) {
     follows: simulated ? raw.source.investigation.log_sha256 : null };
   const branches = Object.fromEntries(Object.entries(raw.branches).map(([name, branch]) => [name, readBranch(branch, name, at)]));
   const after = branches.approve ?? branches.monitor;
-  return { ...raw, disclosure, findings, gap: splitGap(raw.alert.gap_paise, paid), took: history && readTook(history, raw.evidence, raw.alert.dip_window), history, proposal, branches, orders: history && after ? ordersOver(history.orders, after) : null };
+  return { ...raw, disclosure, findings, gap: splitGap(raw.alert.gap_paise, paid), took: history && readTook(history, raw.evidence, raw.alert.dip_window, proposal?.orders ?? []), history, proposal, branches, orders: history && after ? ordersOver(history.orders, after) : null };
 }

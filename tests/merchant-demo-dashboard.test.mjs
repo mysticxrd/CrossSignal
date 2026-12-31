@@ -77,9 +77,14 @@ test('the page opens with a week earlier, what Razorpay took and what the store 
   assert.deepEqual(drawn(0), shares(usual, [['took', usual]], [['took', took.paise], ['missing', gap.unexplained_paise]], [['counted', alert.dip_revenue_paise], ['uncounted', gap.explained_paise]]));
   assert.deepEqual(drawn(1), shares(64, [['took', 64]], [['took', 39], ['missing', 25]], [['counted', 39]]));
   // Money that cannot be placed is a part of its own, and is not called unexplained.
-  const untimed = dashboardHtml([{ ...first, gap: { ...gap, untimed_paise: 1000000, unexplained_paise: gap.unexplained_paise - 1000000 } }, second]);
-  assert.match(books(0, 'open', untimed), /Razorpay took ₹3,60,079 ₹10,000 paid, but perhaps not on this day ₹77,994 less than a week earlier, unexplained /);
-  assert.deepEqual(drawn(0, 'open', untimed)[1].map(([name]) => name), ['took', 'untimed', 'missing']);
+  const untimed = dashboardHtml([{ ...first, gap: { ...gap, explained_paise: gap.explained_paise - 1000000, untimed_paise: 1000000 } }, second]);
+  assert.match(books(0, 'open', untimed), /₹87,994 less than a week earlier, unexplained Your store counted ₹3,32,831 58 orders ₹27,247 paid, but not counted: 7 orders ₹10,000 of it perhaps not paid on this day$/);
+  assert.deepEqual(drawn(0, 'open', untimed)[2].map(([name]) => name), ['counted', 'uncounted', 'untimed']);
+  // Stuck orders can be worth more than the drop. Razorpay then took more than a week earlier, and the scale is its own.
+  const extra = 10000000, dear = first.history.orders.find(o => o.group === 'stuck').id, more = took.paise + extra, orders = first.history.orders.map(o => o.id === dear ? { ...o, paise: o.paise + extra } : o);
+  const above = dashboardHtml([{ ...first, history: { ...first.history, orders }, took: { ...took, paise: more }, gap: { explained_paise: alert.gap_paise, untimed_paise: 0, unexplained_paise: 0 } }, second]);
+  assert.match(books(0, 'open', above), /Razorpay took ₹4,60,079 ₹12,006 more than a week earlier Your store counted ₹3,32,831 58 orders ₹1,27,247 paid, but not counted: 7 orders$/);
+  assert.deepEqual(drawn(0, 'open', above), shares(more, [['took', usual]], [['took', more]], [['counted', alert.dip_revenue_paise], ['uncounted', more - alert.dip_revenue_paise]]));
   // Rows that would not subtract are refused, and so is a fix with no total from Razorpay to set it beside.
   for (const wrong of [{ took: { ...took, paise: took.paise + 1 } }, { took: { ...took, paise: null } }]) assert.throws(() => dashboardHtml([{ ...first, ...wrong }, second]), /its history/);
   assert.throws(() => dashboardHtml([first, { ...second, took: { payments: 64, paise: null } }]), /its history/);
@@ -115,7 +120,7 @@ test('the rows say what a decision changed, and a rejection changes none', () =>
 test('48 hours later leads with the paid orders that are stuck, and shows both comparisons and no cause', () => {
   assert.match(says(0, 'later'), /^59 paid orders are stuck Customers paid ₹6,46,277 for them, and your store does not count it\. See the 59 orders First store 48 hours later, 20 Nov, 15:00 IST /);
   assert.equal(books(0, 'later'), 'A week earlier ₹4,39,591 71 orders Counted, last 24 hours ₹3,36,257 ₹3,04,320 paid, but not counted: 27 orders');
-  assert.match(books(1, 'later'), /^A week earlier ₹[\d,]+ \d+ orders Counted, last 24 hours ₹[\d,]+ No paid order is stuck$/);
+  assert.match(books(1, 'later'), /^A week earlier ₹[\d,]+ \d+ orders Counted, last 24 hours ₹[\d,]+ No paid order got stuck in these 24 hours$/);
   // Paid orders came to more than a week earlier, so the scale is theirs and no row runs past it.
   const { week_before: week, revenue_paise: counted, stuck } = stores()[0].branches.approve.days[1], whole = counted + stuck.paise;
   assert.deepEqual(drawn(0, 'later'), shares(whole, [['took', week.revenue_paise]], [['counted', counted], ['uncounted', stuck.paise]]));
@@ -256,8 +261,10 @@ test('the orders are listed newest first, in groups that follow the decision and
 
 test('a fix with two parts asks for both, and a repair that failed is said wherever its result shows', () => {
   const [first, second] = stores(), proposal = { ...first.proposal, actions: ['repair_connection', 'mark_orders_paid'], leaves_connection: false };
-  const page = dashboardHtml([{ ...first, proposal, took: { ...first.took, paise: first.alert.dip_revenue_paise + 1000000 }, gap: { ...first.gap, explained_paise: 1000000, unexplained_paise: first.alert.gap_paise - 1000000 } }, second]);
+  const page = dashboardHtml([{ ...first, proposal, gap: { ...first.gap, explained_paise: 1000000, unexplained_paise: first.alert.gap_paise - 1000000 } }, second]);
   assert.match(card(0, 'open', page), /^Repair the connection to Razorpay and mark 7 orders as paid\? .* Only ₹10,000 of the ₹27,247 is known to explain the drop/);
+  const none = dashboardHtml([{ ...first, gap: { explained_paise: 0, untimed_paise: 0, unexplained_paise: first.alert.gap_paise } }, second]);
+  assert.match(card(0, 'open', none), /All of it stays unexplained\. None of the ₹27,247 is known to explain the drop/);
   for (const state of ['approve', 'later']) assert.match(card(0, state, page), /The connection to Razorpay was not repaired That part of the fix failed\./);
 });
 

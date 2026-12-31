@@ -63,6 +63,14 @@ test('what Razorpay took is counted from the paid orders, and its worth is given
   assert.deepEqual(total(), { payments: 40, paise: 8000000 });
   assert.throws(() => total(w => { w.totals[0] = '₹80,000.01'; }), /Razorpay's total in the evidence is not/);
   for (const edit of [w => { w.filters.push({ key: 'method', value: 'upi' }); }, w => { w.as_of = '2026-12-05 14:00:00'; }, w => { w.periods[0].from = '2026-12-03 13:00:00'; }, w => { w.measure = 'count'; }]) assert.deepEqual(total(edit), { payments: 40, paise: null });
+  // A stuck order placed on an earlier day is not in the history, but may be in Razorpay's total, so the two are not compared.
+  const older = read(raw => {
+    simulated(raw);
+    const [{ id }] = raw.proposal.orders;
+    raw.evidence.records.find(r => r.id === `order:${id}`).observations.forEach(o => { o.fields.created_at = '2026-12-03 13:00:00'; });
+    raw.history.orders = raw.history.orders.filter(o => o.id !== id);
+  });
+  assert.deepEqual(older.took, { payments: 39, paise: null });
   assert.equal(read().took, null);
 });
 

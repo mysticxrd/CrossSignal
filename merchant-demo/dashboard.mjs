@@ -81,29 +81,33 @@ const header = (incident, n) => {
 <div class="when"><div role="group" aria-label="When to look">${at(0, 'At the alert', alert.now)}${at(1, '48 hours later', to)}</div>${proposal ? `<p class="note"${on('open asking')}>48 hours later opens if you approve.</p><p class="note"${on('approve')}>48 hours later is open now.</p><p class="note"${on('reject')}>The incident is closed, so nobody looked again.</p>` : ''}</div></header>`;
 };
 
-// The store's record beside Razorpay's, on one scale. Each row is the one above it, less a part that is drawn and named. Where the
-// evidence has no total from Razorpay in rupees, the rows compare orders.
+// The store's record beside Razorpay's, on one scale. Each row is the one above it, less a part that is drawn and named. The stuck
+// orders are drawn at their full worth, which can be more than the drop. Where the evidence has no total from Razorpay in rupees,
+// the rows compare orders.
+const stuckOf = ({ history: { orders } }) => orders.filter(o => o.group === 'stuck');
+const worth = orders => orders.reduce((sum, o) => sum + o.paise, 0);
 const books = incident => {
-  const { alert, took, gap, proposal, history: { days, orders } } = incident, last = days.at(-1), after = ahead(incident).days.at(-1), stuck = orders.filter(o => o.group === 'stuck').length;
+  const { alert, took, gap, proposal, history: { days } } = incident, last = days.at(-1), after = ahead(incident).days.at(-1), stuck = stuckOf(incident);
   const row = (name, amount, small, whole, parts, whys = []) => {
     const width = n => `${(n * 100 / whole).toFixed(2)}%`, drawn = parts.filter(([, n]) => n > 0);
     return `<li><p class="who">${name}</p><p class="sum"><b>${amount}</b>${small && `<small>${small}</small>`}</p><div class="track" aria-hidden="true">${drawn.map(([part, n]) => `<i class="${part}" style="width:${width(n)}"></i>`).join('')}</div>${whys.length ? `<p class="why" style="--end:${width(drawn.reduce((sum, [, n]) => sum + n, 0))}">${whys.map(why => `<span>${why}</span>`).join('')}</p>` : ''}</li>`;
   };
   const list = (states, rows) => `<ol class="books" role="list"${on(states)}>${rows.join('\n')}</ol>`;
   const before = last.week_before.paid_orders, usual = alert.comparison_revenue_paise, counted = alert.dip_revenue_paise, fewer = before - took.payments;
-  const same = `The same${proposal ? ' as Razorpay' : ', so no paid order is stuck'}`;
-  const inRupees = (part, why) => [row('A week earlier', rupees(usual), count(before), usual, [['took', usual]]),
-    row('Razorpay took', rupees(took.paise), '', usual, [['took', took.paise], ['untimed', gap.untimed_paise], ['missing', gap.unexplained_paise]],
-      [gap.untimed_paise && `<b>${rupees(gap.untimed_paise)}</b> paid, but perhaps not on this day`, gap.unexplained_paise && `<b>${rupees(gap.unexplained_paise)}</b> less than a week earlier, unexplained`].filter(Boolean)),
-    row('Your store counted', rupees(counted), count(last.paid_orders), usual, [['counted', counted], [part, gap.explained_paise]], [gap.explained_paise ? `<b>${rupees(gap.explained_paise)}</b> ${why}` : same])];
+  const short = usual - took.paise, top = Math.max(usual, took.paise);
+  const same = 'The same, so no paid order is stuck';
+  const inRupees = (part, why) => [row('A week earlier', rupees(usual), count(before), top, [['took', usual]]),
+    row('Razorpay took', rupees(took.paise), '', top, [['took', took.paise], ['missing', short]], [short > 0 ? `<b>${rupees(short)}</b> less than a week earlier, unexplained` : short ? `<b>${rupees(-short)}</b> more than a week earlier` : 'The same as a week earlier']),
+    row('Your store counted', rupees(counted), count(last.paid_orders), top, [['counted', counted], [part, worth(stuck) - gap.untimed_paise], ['untimed', gap.untimed_paise]],
+      stuck.length ? [`<b>${rupees(worth(stuck))}</b> ${why}`, gap.untimed_paise && `<b>${rupees(gap.untimed_paise)}</b> of it perhaps not paid on this day`].filter(Boolean) : [same])];
   const inOrders = () => [row('A week earlier', count(before), rupees(usual), before, [['took', before]]),
     row('Razorpay took', `${took.payments} payment${took.payments === 1 ? '' : 's'}`, '', before, [['took', took.payments], ['missing', fewer]], [`<b>${fewer} fewer</b> than a week earlier, unexplained`]),
     row('Your store counted', count(last.paid_orders), rupees(counted), before, [['counted', last.paid_orders]], [same])];
   const uncounted = n => `paid, but not counted: ${count(n)}`, whole = Math.max(after.week_before.revenue_paise, after.revenue_paise + after.stuck.paise);
   return `<section aria-label="What the store counted, compared">${took.paise === null ? list(NOW, inOrders())
-    : proposal ? list(UNFIXED, inRupees('uncounted', uncounted(stuck))) + list('approve', inRupees('corrected', 'counted since you approved')) : list(NOW, inRupees('uncounted', ''))}
+    : proposal ? list(UNFIXED, inRupees('uncounted', uncounted(stuck.length))) + list('approve', inRupees('corrected', 'counted since you approved')) : list(NOW, inRupees('uncounted', ''))}
 ${list('later', [row('A week earlier', rupees(after.week_before.revenue_paise), count(after.week_before.paid_orders), whole, [['took', after.week_before.revenue_paise]]),
-    row('Counted, last 24 hours', rupees(after.revenue_paise), '', whole, [['counted', after.revenue_paise], ['uncounted', after.stuck.paise]], [after.stuck.paise ? `<b>${rupees(after.stuck.paise)}</b> ${uncounted(after.stuck.orders)}` : 'No paid order is stuck'])])}</section>`;
+    row('Counted, last 24 hours', rupees(after.revenue_paise), '', whole, [['counted', after.revenue_paise], ['uncounted', after.stuck.paise]], [after.stuck.paise ? `<b>${rupees(after.stuck.paise)}</b> ${uncounted(after.stuck.orders)}` : 'No paid order got stuck in these 24 hours'])])}</section>`;
 };
 
 // The one place a person decides, and where the answer shows. Approving asks once more, with every order and its worth. No
@@ -274,12 +278,12 @@ stores.forEach((_, n) => paint(n));
 }`;
 
 // `incidents` are the two stores', in the order of the list. One that is not a recording, or has no seven days before the alert
-// or no prepared result and comparable follow-up to carry on from it, is refused. So is one whose rows would not subtract, and an approval that left an order out, as
-// nothing here would say which money is still not counted, and a fix for an order that the orders tab could not list. `opens` is the
-// store that shows first.
+// or no prepared result and comparable follow-up to carry on from it, is refused. So is one whose rows would not subtract, and an
+// approval that left an order out, as nothing here would say which money is still not counted, and a fix for an order that the
+// orders tab could not list. `opens` is the store that shows first.
 export const dashboardHtml = (incidents, opens = 0) => {
-  if (incidents.length !== NAMES.length || !incidents.every(({ source, alert, gap, took, history, proposal, branches }) => source.investigation.kind === 'recorded' && source.consequences.kind === 'simulated' && history
-    && (took.paise === null ? !proposal && took.payments < history.days.at(-1).week_before.paid_orders : took.paise === alert.dip_revenue_paise + gap.explained_paise)
+  if (incidents.length !== NAMES.length || !incidents.every(({ source, alert, took, history, proposal, branches }) => source.investigation.kind === 'recorded' && source.consequences.kind === 'simulated' && history
+    && (took.paise === null ? !proposal && took.payments < history.days.at(-1).week_before.paid_orders : took.paise === alert.dip_revenue_paise + worth(stuckOf({ history })))
     && Object.values(branches).every(Boolean) && [undefined, 'all'].includes(branches.approve?.changed) && (proposal?.orders ?? []).every(({ id }) => history.orders.some(o => o.id === id))
     && ahead({ branches }).days && ahead({ branches }).windows.every(({ weeks }, _, all) => weeks.length && weeks.length === all[0].weeks.length))) {
     throw new Error('merchant dashboard: it needs two recorded incidents, each with its history and what follows each decision');
