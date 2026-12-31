@@ -33,14 +33,17 @@ function openReviewer(file) {
   return { results, close: () => db.close() };
 }
 
-// Reveals and judgments saved so far must belong to these 12 runs and to the exact words the panel would show.
+// Reveals saved so far must belong to these 12 runs and to the exact words the panel would show.
+// Each judged run must start with its reveal, because the comparison panel saves nothing before one.
 function savedSoFar(file, receipts) {
   if (!existsSync(file)) throw placed('The judgment file is missing. Restore it, because a new one would lose the recorded reveals');
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     const reveals = db.prepare('SELECT run_id, head, opinions FROM reveals_v1').all();
     const last = new Map(db.prepare('SELECT run_id, head, stage FROM judgments_v1 ORDER BY revision').all().map(r => [runKey(r), r.stage]));
-    if (reveals.some(r => receipts.get(runKey(r)) !== r.opinions) || [...last.keys()].some(id => !receipts.has(id))
+    const unrevealed = db.prepare(`SELECT 1 FROM judgments_v1 LEFT JOIN reveals_v1 r USING (run_id, head)
+      WHERE r.revision IS NOT 0`).get();
+    if (reveals.some(r => receipts.get(runKey(r)) !== r.opinions) || unrevealed
         || db.prepare('SELECT 1 FROM outcomes_v1').get()) throw Error('Changed');
     return { revealed: reveals.length, final: [...last.values()].filter(stage => stage !== 'provisional').length };
   } finally { db.close(); }

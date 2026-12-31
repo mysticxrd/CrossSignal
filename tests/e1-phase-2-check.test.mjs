@@ -126,6 +126,13 @@ test('a changed or unfinished private file is refused by name', () => {
   refused(assignment, () => writeFileSync(assignment, readFileSync(assignment, 'utf8').replace('ai', 'me')), /^The frozen assignment did not pass/);
   refused(files.judgments, () => sql(files.judgments, "INSERT INTO outcomes_v1(digest,revisions) VALUES('x','[]')"), /^The judgment file did not pass/);
   refused(files.judgments, () => sql(files.judgments, "INSERT INTO judgments_v1(run_id,head,revision,stage,data) VALUES('other','x',0,'final','{}')"), /^The judgment file did not pass/);
+  // The comparison panel reveals first, so a judgment that skipped or came before its reveal was saved by another panel.
+  const [one, two] = runs;
+  refused(files.judgments, () => sql(files.judgments, `INSERT INTO judgments_v1(run_id,head,revision,stage,data)
+    VALUES('${two.run_id}','${two.head}',0,'final','{}')`), /^The judgment file did not pass/);
+  refused(files.judgments, () => sql(files.judgments, `DROP TRIGGER no_edit_reveal;
+    INSERT INTO judgments_v1(run_id,head,revision,stage,data) VALUES('${one.run_id}','${one.head}',1,'provisional','{}');
+    UPDATE reveals_v1 SET revision = 1`), /^The judgment file did not pass/);
 });
 
 test('a missing judgment file is refused and not created', () => {
