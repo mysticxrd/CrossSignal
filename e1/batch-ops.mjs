@@ -38,10 +38,12 @@ export function batchOps(folder) {
   const usage = pick => sum(answered.map(e => pick(e.response.usage) ?? 0));
   const settled = sum(attempts.map(a => a.settled_micros ?? 0)), held = sum(attempts.map(a => a.settled_micros == null ? a.reserved_micros : 0));
   return {
-    batch: pin.batch, model: pin.card.model, effort: pin.effort ?? 'low', harness_version: pin.harness_version,
+    batch: pin.batch, model: pin.card.model, effort: pin.effort ?? 'low', output_limit: pin.output_limit ?? 8192, harness_version: pin.harness_version,
     runs: { planned, closed: count('closed'), not_scored: count('not_scored'), unfinished: count('unfinished'), not_started: planned - runs.length },
     logs: { total: logs.length, void: logs.filter(l => l.end === 'void').length, crashed: logs.filter(l => l.end === 'crashed').length },
-    sends: { total: intents.length, answered: answered.length, unanswered: intents.length - answered.length, unpriced, attempts: attempts.length,
+    sends: { total: intents.length, answered: answered.length, unanswered: intents.length - answered.length, unpriced,
+      // Sends with no answer inside the loop's own limit (e1/loop.mjs send_ms): each voids its run.
+      timed_out: logs.filter(l => l.events.at(-1)?.type === 'closed' && l.events.at(-1).error === 'request_timeout').length, attempts: attempts.length,
       // A 200 with nothing settled had a body cut short, unreadable or without usage.
       http_failures: tally(attempts.filter(a => a.http_status !== 200 || a.settled_micros == null)
         .map(a => a.http_status === 200 ? '200 unusable' : String(a.http_status ?? 'no answer'))) },
@@ -64,7 +66,8 @@ export function probeStops(ops, { runs = 48, capMicros = 6_500_000, headroomMicr
   const projected = spend.per_started_run === null ? null : spend.per_started_run * runs + headroomMicros;
   return {
     refused: ['400', '413', '422'].some(status => sends.http_failures[status] > 0),
-    cut_off: cut_off.share !== null && cut_off.share > 0.1,
+    // One reply may be a model stuck in a loop; two mean the limit is shaping the arm (owner, 2026-12-31).
+    cut_off: cut_off.at_limit + sends.timed_out > 1,
     not_scored: r.not_scored > 1,
     over_cap: projected !== null && projected > capMicros,
     incomplete: r.unfinished + r.not_started + sends.unpriced > 0 || sends.answered === 0,

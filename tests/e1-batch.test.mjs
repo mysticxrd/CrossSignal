@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { batchPin, batchRunId, harnessVersion, planBatch, samePin, takeBatchLock } from '../e1/batch.mjs';
 import { codeCard } from '../e1/code-provider.mjs';
-import { LOOP_CAPS, LOOP_HASH, LOOP_NOTES, LOOP_SETTINGS } from '../e1/loop.mjs';
+import { LOOP_CAPS, LOOP_HASH, LOOP_NOTES, LOOP_SETTINGS, OUTPUT_LIMITS } from '../e1/loop.mjs';
 import { PROMPTS } from '../e1/prompt.mjs';
 import { restartId } from '../e1/run.mjs';
 import { VOID_STATUSES, ZERO, closeNotRun, createRunLog, sha256, verifyChain } from '../e1/run-log.mjs';
@@ -130,6 +130,19 @@ test('a pin from before efforts were named is a low one: it matches a low start 
   assert.equal(samePin(batchPin({ ...start, effort: 'high' }), batchPin(start)), false);
   // The effort is no part of the harness version, so these stay what the experiment log records.
   assert.deepEqual([PROMPTS.v3, PROMPTS.v4].map(system => harnessVersion({ system }).slice(0, 12)), ['6c948dc45ba6', 'd695a6ae0d15']);
+});
+
+test('a pin from before output limits were named ran at 8,192: it refuses the wide limit, which is its own harness version', () => {
+  const start = { batch: 'b1', harness: 'h', system: SYSTEM, worldVersion: 'w', card, cases: CASES.slice(0, 1), repeats: 1 };
+  const { output_limit: limit, ...older } = batchPin(start), wide = OUTPUT_LIMITS[32768];
+  assert.equal(limit, 8192);
+  assert.equal(samePin(older, batchPin(start)), true);
+  assert.equal(samePin(older, batchPin({ ...start, caps: wide })), false);
+  assert.equal(samePin(batchPin({ ...start, caps: wide }), batchPin(start)), false);
+  const changed = Object.keys(wide).filter(k => wide[k] !== LOOP_CAPS[k]);
+  assert.deepEqual(changed, ['output_tokens', 'send_ms'], 'every other cap is the same');
+  assert.ok(wide.send_ms < 300_000, 'a send ends before Node\'s fetch gives up on it');
+  assert.deepEqual(['v3', 'v4'].map(v => harnessVersion({ system: PROMPTS[v], caps: wide }).slice(0, 12)), ['892fda65be34', '5b7d83ba1b6d']);
 });
 
 // Ticket 20b: leaves one case's only run as a killed or ended writer would, then checks how a start settles it.

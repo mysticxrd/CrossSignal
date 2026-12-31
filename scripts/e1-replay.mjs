@@ -7,6 +7,7 @@ import { codeCard } from '../e1/code-provider.mjs';
 import { canonicalJson } from '../e1/canonical.mjs';
 import { loadPriceCard } from '../e1/price-card.mjs';
 import { harnessVersion } from '../e1/batch.mjs';
+import { OUTPUT_LIMITS } from '../e1/loop.mjs';
 import { AGENT_PROMPTS, PROMPT_V3, toolsetOf } from '../e1/prompt.mjs';
 import { readRecording, replayRecording } from '../e1/replay.mjs';
 import { checkRecordedWorld } from '../e1/replay-world.mjs';
@@ -47,12 +48,15 @@ export async function checkLog(path, { fixedTime = false } = {}) {
     batch.world_version !== c.key.world_version || header.world_version !== batch.world_version ||
     header.harness_version !== batch.harness_version || !known || canonicalJson(known.card) !== canonicalJson(batch.card))
     throw new Error(`unreproducible: ${header.run_id} missing or incompatible case, version or provider card`);
+  // A pin that names no output limit ran at 8,192 tokens, the only one there was.
+  const caps = OUTPUT_LIMITS[batch.output_limit ?? 8192];
+  if (!caps) throw new Error(`unreproducible: ${header.run_id} ran under an unknown output limit, ${batch.output_limit}`);
   const spec = { ...c.spec, rows: loadDaily() };
   delete spec.from;
   const world = buildCase(spec), rebuild = fix => buildCase({ ...spec, fix });
   if (world.hash !== c.key.world_hash || world.version.id !== header.world_version)
     throw new Error(`replay_mismatch: ${header.run_id} seq 0 regenerated world differs from ${c.id}'s pinned world`);
-  const result = await replayRecording(recording, { world, key: c.key, rebuild, card: batch.card, effort: batch.effort, system: known.system, fixedTime });
+  const result = await replayRecording(recording, { world, key: c.key, rebuild, card: batch.card, effort: batch.effort, caps, system: known.system, fixedTime });
   if (result.status !== 'reproduced') await checkRecordedWorld(recording.events, world, c.key, toolsetOf(known.system).toolset);
   return result;
 }

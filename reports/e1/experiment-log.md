@@ -219,4 +219,24 @@ accepted `high` on 1214, and nothing else about that arm is known. The rule stan
 
 The 1017 build here is a third one, after `e6e40bbc` and `9daa638d`, so the served build can also change between arms.
 
+**Repeat of the 1214 probe** (`probe-1214-high-2`, 2026-12-31, the same four cases, 8,192-token limit): 4 of 4 runs scored, 0
+refused, $0.135560 settled and $0 held, projected $3.63 of $6.50, 4 logs reproduced, 36 attempts match the ledger, build
+`…-tp2-ceac49bc`. **4 of 36 agent replies were cut off (11.1%), so it trips the 10% rule** and no full batch started. 1017 at
+high had 3 of 40; at low effort in dev-1 it was 4 of 568 (0.7%). Samples this small cannot tell 7.5% from 11.1%, so the limit
+weighs on both high arms.
+
+**Amendment: a wider output limit** (owner, 2026-12-31, before any full batch and with no result read). Reasoning counts
+towards the output limit, so high effort under 8,192 tokens tests the effort and the limit together. All three arms now run
+with `--output-limit 32768` (`e1/loop.mjs` OUTPUT_LIMITS): 32,768 tokens a reply and 270 s a send, up from 180 s. Both are
+loop settings, so the harness version moves to `892fda65be34`; prompt version 3, the toolset, every other cap, the batch
+names, the batch caps and the decision rule above stay as they were. No limit at all was rejected: each send reserves its
+worst case, and a full 1,048,576-token reply is $1.26 against a run's $0.50.
+
+- **New probes:** `probe-1017-high-wide` and `probe-1214-high-wide`, the same four cases once each, at most $2.50 each.
+- **The cut-off rule is now:** the arm waits for the owner if more than one agent reply is cut off or send times out. It
+  replaces the 10% rule. The other three rules stand.
+- **Spend:** the $14 still covers everything, the first three probes' $0.493849 included.
+- **Fix 4's check:** `dev-3` now differs from dev-2 by the output limit too. At low effort the old limit reached under 1% of
+  replies in dev-1, so its effect there should be small, but it is one more difference to name in the result.
+
 **Result:** the three batches have not run.

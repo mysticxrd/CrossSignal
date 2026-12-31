@@ -11,6 +11,7 @@ import { loadDaily } from '../db/benchmark/ga4-daily.mjs';
 import { batchRunId, harnessVersion } from '../e1/batch.mjs';
 import { canonicalJson } from '../e1/canonical.mjs';
 import { codeProvider } from '../e1/code-provider.mjs';
+import { OUTPUT_LIMITS } from '../e1/loop.mjs';
 import { loadPriceCard } from '../e1/price-card.mjs';
 import { AGENT_PROMPT, PROMPTS } from '../e1/prompt.mjs';
 import { decisionCard } from '../e1/discovery-card.mjs';
@@ -19,7 +20,7 @@ import { ledgerAttempt } from '../e1/provider.mjs';
 import { batchResults } from '../e1/results.mjs';
 import { batchOps, probeStops } from '../e1/batch-ops.mjs';
 import { restartId } from '../e1/run.mjs';
-import { STATUSES, ZERO, sha256, verifyChain } from '../e1/run-log.mjs';
+import { STATUSES, ZERO, closeNotRun, createRunLog, sha256, verifyChain } from '../e1/run-log.mjs';
 import { OrderBudget } from '../order-recovery/budget.mjs';
 import { LIVE_CARD, batchCommand } from '../scripts/e1-batch.mjs';
 import { LIVE_CARDS, checkLog } from '../scripts/e1-replay.mjs';
@@ -146,6 +147,36 @@ test('a batch at high effort on the newer model sends, pins and replays both', {
   assert.ok(![...STATUSES].some(s => s !== 'crashed' && text.includes(s)) && !text.includes('dev-01'), 'no run status and no case is named');
 });
 
+// The wide output limit is a loop setting, so it moves the harness version; the pin names it and a replay reads it there.
+test('a batch under the wide output limit sends, pins and replays it, and its ops count a send that timed out', { timeout: 120_000 }, async t => {
+  const bodies = [], code = codeProvider(card, methods(keys.get('dev-01')).checklist).fetchImpl, wide = ['--output-limit', '32768'];
+  const at = place(t), printed = [], { options } = stubs(at, { chat: async (url, init) => { bodies.push(JSON.parse(init.body)); return code(url, init); } });
+  const folder = join(at.dir, 'W1'), pinned = join(folder, 'batch.json');
+  const [run] = await batchCommand(live('W1', 'dev-01', '6', ...wide), { ...options, log: line => printed.push(line) });
+  const agent = bodies.filter(b => b.tools);
+  assert.ok(agent.length > 0 && agent.every(b => b.max_completion_tokens === 32768));
+  assert.ok(printed.some(l => l.includes('output limit 32768')));
+  const pin = JSON.parse(readFileSync(pinned, 'utf8')), path = join(folder, `${run.run_id}.jsonl`);
+  assert.deepEqual([pin.output_limit, pin.harness_version], [32768, harnessVersion({ system: PROMPTS.v3, caps: OUTPUT_LIMITS[32768] })]);
+  assert.equal((await checkLog(path)).status, 'reproduced');
+
+  const estimated = async (...more) => (await batchCommand(live('W1', 'dev-01', '6', '--estimate', ...more), { ...options, env: {} })).refused;
+  assert.equal(await estimated(...wide), undefined);
+  assert.match(await estimated(), /^batch_pin_changed/, 'the default limit cannot join it');
+  for (const output_limit of [8192, undefined]) {
+    writeFileSync(pinned, JSON.stringify({ ...pin, output_limit }));
+    assert.equal((await checkLog(path)).status, 'harness_changed', 'a replay under another limit never reads as reproduced');
+  }
+  writeFileSync(pinned, JSON.stringify({ ...pin, output_limit: 9000 }));
+  await assert.rejects(checkLog(path), /unreproducible: .* unknown output limit, 9000/);
+  writeFileSync(pinned, JSON.stringify(pin));
+
+  assert.deepEqual([batchOps(folder).output_limit, batchOps(folder).sends.timed_out], [32768, 0]);
+  const timedOut = createRunLog(join(folder, `${restartId(run.run_id)}.jsonl`), { run_id: restartId(run.run_id) });
+  closeNotRun(timedOut, 'provider_unavailable', { error: 'request_timeout' });
+  assert.equal(batchOps(folder).sends.timed_out, 1);
+});
+
 test('the operational summary counts a torn restart as not scored and a send killed mid-request as unpriced', { timeout: 120_000 }, async t => {
   const at = place(t), { options } = stubs(at), id = runIdOf('H3', 'dev-01'), folder = join(at.dir, 'H3'), path = join(folder, `${id}.jsonl`);
   await batchCommand(live('H3', 'dev-01', '6'), options);
@@ -157,22 +188,24 @@ test('the operational summary counts a torn restart as not scored and a send kil
   assert.deepEqual(batchOps(folder).runs, { planned: 1, closed: 0, not_scored: 1, unfinished: 0, not_started: 0 });
 });
 
-test('--model and --effort take only the known names, and only with --live', async t => {
+test('--model, --effort and --output-limit take only the known names, and only with --live', async t => {
   const { sent, options } = stubs(place(t));
   await assert.rejects(batchCommand(live('H2', 'dev-01', '6', '--effort', 'medium'), options), /--effort is low or high, not medium/);
   await assert.rejects(batchCommand(live('H2', 'dev-01', '6', '--model', 'gpt'), options), new RegExp(`--model is ${LIVE_CARDS.join(' or ')}, not gpt`));
-  await assert.rejects(batchCommand(['--batch', 'H2', '--effort', 'high'], options), /go with --live/);
+  await assert.rejects(batchCommand(live('H2', 'dev-01', '6', '--output-limit', '16384'), options), /--output-limit is 8192 or 32768, not 16384/);
+  for (const flag of [['--effort', 'high'], ['--output-limit', '32768']]) await assert.rejects(batchCommand(['--batch', 'H2', ...flag], options), /go with --live/);
   assert.deepEqual(sent, { catalog: 0, chat: 0 });
 });
 
-test('the probe stops on a refusal, on cut-offs over a tenth, on two runs not scored and on a projection past the cap', () => {
-  const ops = { spend_micros: { per_started_run: 93_750 }, cut_off: { share: 0.1 }, sends: { answered: 40, unpriced: 0, http_failures: { 529: 3 } },
+test('the probe stops on a refusal, on two replies cut off or timed out, on two runs not scored and on a projection past the cap', () => {
+  const ops = { spend_micros: { per_started_run: 93_750 }, cut_off: { at_limit: 1 }, sends: { answered: 40, unpriced: 0, timed_out: 0, http_failures: { 529: 3 } },
     runs: { not_scored: 1, unfinished: 0, not_started: 0 } };
   const stopped = more => Object.entries(probeStops({ ...ops, ...more })).filter(([, v]) => v === true).map(([k]) => k);
   assert.deepEqual(stopped({}), [], 'exactly at each limit still goes on');
   assert.deepEqual(stopped({ spend_micros: { per_started_run: 93_751 } }), ['over_cap']);
-  assert.deepEqual(stopped({ cut_off: { share: 0.101 } }), ['cut_off']);
-  assert.deepEqual(stopped({ sends: { answered: 1, unpriced: 0, http_failures: { 400: 1 } } }), ['refused']);
+  assert.deepEqual(stopped({ cut_off: { at_limit: 2 } }), ['cut_off']);
+  assert.deepEqual(stopped({ sends: { ...ops.sends, timed_out: 1 } }), ['cut_off'], 'one cut off and one timed out make two');
+  assert.deepEqual(stopped({ sends: { answered: 1, unpriced: 0, timed_out: 0, http_failures: { 400: 1 } } }), ['refused']);
   assert.deepEqual(stopped({ runs: { not_scored: 2, unfinished: 0, not_started: 0 } }), ['not_scored']);
   assert.deepEqual(stopped({ runs: { not_scored: 0, unfinished: 0, not_started: 1 } }), ['incomplete']);
 });

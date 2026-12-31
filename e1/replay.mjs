@@ -10,7 +10,7 @@ import { openCaseClock } from './clock.mjs';
 import { CODE_KEY } from './code-provider.mjs';
 import { NO_CONTROLS } from './controls.mjs';
 import { finishProposed } from './finish.mjs';
-import { runLoop } from './loop.mjs';
+import { LOOP_CAPS, runLoop } from './loop.mjs';
 import { toolsetOf } from './prompt.mjs';
 import { cardinality, createRunLog, sha256, verifyChain, VOID_STATUSES } from './run-log.mjs';
 import { openSimulator } from './simulator.mjs';
@@ -33,10 +33,10 @@ function describe(value) {
   return text.length < 96 ? text : `sha256=${sha256(text)}`;
 }
 
-export async function replayRecording({ events, bytes }, { world, key, rebuild, card, effort = 'low', system, fixedTime = false }) {
+export async function replayRecording({ events, bytes }, { world, key, rebuild, card, effort = 'low', caps = LOOP_CAPS, system, fixedTime = false }) {
   const header = Object.fromEntries(Object.entries(events[0]).filter(([key]) => !['seq', 'prev', 'type'].includes(key)));
   const last = events.at(-1);
-  const changed = harnessVersion({ system }) !== header.harness_version;
+  const changed = harnessVersion({ system, caps }) !== header.harness_version;
   const unsupported = events.find(e => e.type === 'resume' || e.type === 'stop' ||
     (e.type === 'decision' && /^(switch|stop)_/.test(e.reason)) ||
     (e.type === 'send_attempt' && e.http_status !== 200));
@@ -93,7 +93,7 @@ export async function replayRecording({ events, bytes }, { world, key, rebuild, 
       replies.delete(outcome.intent);
       return replyOf(outcome);
     };
-    const result = await runLoop({ log, runId: header.run_id, card, effort, key: CODE_KEY, budget, system,
+    const result = await runLoop({ log, runId: header.run_id, card, effort, caps, key: CODE_KEY, budget, system,
       trigger: { alert: 'store_revenue_dip', now: ist(key.now) }, toolset: toolsetOf(system).toolset, backend: sim.backend, clock,
       stateHash: sim.stateHash, fetchImpl, ms: () => 0, utc: () => '2000-01-01T00:00:00.000Z' });
     if (result.status === 'proposed') {
