@@ -260,7 +260,8 @@ test('only a decision with a prepared branch has a result screen, and each leads
 });
 
 // What the follow-up found: what each day earned, how many more orders got stuck, and any other change to the branch.
-const later = (paise, stuck, edit = () => {}) => raw => { const { approve } = raw.branches; approve.newly_stuck = { orders: stuck, paise: stuck * 200000 };
+const stuckOrders = (n, paise = 200000) => Array.from({ length: n }, (_, i) => ({ id: 2000 + i, placed_at: 1796373000, paise }));
+const later = (paise, stuck, edit = () => {}) => raw => { const { approve } = raw.branches; approve.newly_stuck = stuckOrders(stuck);
   approve.windows.forEach(w => { w.revenue_paise = paise; }); edit(approve); };
 
 test('each order is drawn as long as it is worth, and ticked only if the store now counts it', () => {
@@ -298,7 +299,7 @@ test('48 hours later, one headline says whether revenue is back and whether more
   const sale = b => { b.windows[0].sale_week = true; }, few = b => { b.windows[1].weeks.length = 1; };
   for (const [edit, revenue, some, none] of [[later(9800000, 4), 'revenue is back', 'but', 'and'], [later(7000000, 4), 'revenue is still down', 'and', 'but'],
     ...[later(8200000, 4), later(9800000, 4, sale), later(9800000, 4, few)].map(edit => [edit, 'it is unclear if revenue is back', 'and', 'but'])]) {
-    const says = (stuck, joined) => assert.ok(end('later', raw => { edit(raw); raw.branches.approve.newly_stuck = { orders: stuck, paise: stuck * 200000 }; })
+    const says = (stuck, joined) => assert.ok(end('later', raw => { edit(raw); raw.branches.approve.newly_stuck = stuckOrders(stuck); })
       .startsWith(`After 48 hours, ${revenue}, ${joined} ${stuck || 'no'} more order${stuck === 1 ? '' : 's'} got stuck `), `${revenue}, ${stuck}`);
     says(4, some); says(1, some); says(0, none);
   }
@@ -423,7 +424,7 @@ test('48 hours after changing nothing, revenue is back and why visits fell is st
   assert.match(words(monitor()), /^ ?After 48 hours, revenue is back, and no orders got stuck .*First day ₹4,18,500 7% below the usual ₹4,50,000.*Second day ₹4,41,000 2% below .*Still unknown .*They do not answer: Why fewer people visited your store on 9 December\./);
   // Whatever the revenue did, and only what the findings left unknown.
   assert.match(atFirst(monitor(earn(30000000))), /^After 48 hours, revenue is still down, but no orders got stuck Usual ₹3,00,000 First day ₹3,00,000 Second day Nothing in your store was changed See how this was worked out Still unknown/);
-  assert.match(atFirst(monitor(raw => { raw.branches.monitor.newly_stuck = { orders: 2, paise: 100000 }; })), /is back, but 2 orders got stuck .*₹1,000 Both days: paid, uncounted/);
+  assert.match(atFirst(monitor(raw => { raw.branches.monitor.newly_stuck = stuckOrders(2, 50000); })), /is back, but 2 orders got stuck .*₹1,000 Both days: paid, uncounted/);
   assert.doesNotMatch(words(monitor(raw => { raw.findings.pop(); })), /still unknown/i);
 });
 

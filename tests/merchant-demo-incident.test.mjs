@@ -16,6 +16,11 @@ const noChange = raw => { raw.proposal = null; raw.branches = { monitor: { ...ra
 const simulated = raw => {
   raw.source = { investigation: RECORDED, consequences: { kind: 'simulated', world_version: 'example-world' } };
   for (const branch of Object.values(raw.branches)) branch.follows = RECORDED.log_sha256;
+  const { now } = raw.alert, day = { revenue_paise: 6800000, paid_orders: 34, week_before: { revenue_paise: 10000000, paid_orders: 50 } };
+  const placed = id => Date.parse(`${raw.evidence.records.find(r => r.id === `order:${id}`).observations[0].fields.created_at.replace(' ', 'T')}+05:30`) / 1000;
+  raw.history = { days: [7, 6, 5, 4, 3, 2, 1].map(back => ({ from: now - back * 86400, to: now - (back - 1) * 86400, ...day })),
+    orders: [...Array.from({ length: 34 }, (_, i) => ({ id: 1001 + i, placed_at: now - 86400 + i, paise: 200000, status: 'processing', payment: 'captured' })),
+      ...raw.proposal.orders.map(({ id, paise }) => ({ id, placed_at: placed(id), paise, status: 'pending', payment: 'captured' }))] };
 };
 const deliveries = raw => raw.evidence.claims.find(c => c.id === 'c4');
 const paymentOf = raw => raw.evidence.records.find(r => r.id === 'pay_Example0000001').observations[0].fields;
@@ -212,8 +217,13 @@ const REFUSED = [
   ['a repair nobody proposed', raw => { raw.branches.approve.connection_repaired = true; }, /nobody approved repairing/],
   ['a rejection that repairs', raw => { raw.proposal.actions.push('repair_connection'); raw.branches.reject.connection_repaired = true; }, /reject repairs a connection/],
   ['a follow-up silent on new stuck orders', raw => { raw.branches.approve.newly_stuck = null; }, /does not say how many new orders got stuck/],
-  ['new stuck orders nobody looked for', raw => { raw.branches.reject.newly_stuck = { orders: 0, paise: 0 }; }, /with no follow-up/],
-  ['new stuck orders worth nothing', raw => { raw.branches.approve.newly_stuck.paise = 0; }, /not a number of orders and their worth/],
+  ['new stuck orders nobody looked for', raw => { raw.branches.reject.newly_stuck = []; }, /with no follow-up/],
+  ['a count of new stuck orders someone wrote', raw => { raw.branches.approve.newly_stuck = { orders: 4, paise: 800000 }; }, /newly_stuck needs 0 or more/],
+  ['a new stuck order worth nothing', raw => { raw.branches.approve.newly_stuck[0].paise = 0; }, /order 1051 has no number, time or worth/],
+  ['a new stuck order counted twice', raw => { raw.branches.approve.newly_stuck[1].id = 1051; }, /newly_stuck order is repeated/],
+  ['a new stuck order that was in the proposal', raw => { raw.branches.approve.newly_stuck[0].id = 1041; }, /order 1041 as newly stuck, but it was stuck at the alert/],
+  ['a new stuck order from after the follow-up', raw => { raw.branches.approve.newly_stuck.at(-1).placed_at += 7 * 86400; }, /stuck before it was placed/],
+  ['no word on the history', raw => { delete raw.history; }, /has no history/],
   ['one follow-up window', raw => { raw.branches.approve.windows.pop(); }, /two follow-up windows/],
   ['a follow-up before the alert', raw => { raw.branches.approve.windows.forEach(w => { w.from -= 86400; w.to -= 86400; }); }, /within a day of the alert/],
   ['a follow-up a month later', raw => { raw.branches.approve.windows.forEach(w => { w.from += 28 * 86400; w.to += 28 * 86400; }); }, /within a day of the alert/],

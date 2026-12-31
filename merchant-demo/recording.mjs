@@ -83,7 +83,7 @@ export function draftIncident(path, { store, card }) {
     alert: JSON.parse(triggerRecord(store.world, store.key.now)),
     steps: [{ id: 'to-write', checked: 'TO WRITE', why: 'TO WRITE', learned: 'TO WRITE', claims: backed ? [backed.id] : [] }],
     findings: [{ id: 'to-write', text: 'TO WRITE', claim: backed?.id ?? null }],
-    evidence,
+    evidence, history: null,
     proposal: effects.length ? { actions: effects.map(e => SHOWABLE[e.type]), orders: targets(effects).map(id => ({ id, paise: totals.get(id) })) } : null,
     branches: effects.length ? { approve: null, reject: null } : { monitor: null },
   };

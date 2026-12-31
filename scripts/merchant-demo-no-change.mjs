@@ -54,10 +54,10 @@ export const noChange = () => ({
     { id: 'cause', text: 'Your store probably took less money because fewer people visited it.', claim: 'cause' },
     { id: 'why-fewer', text: 'Why fewer people visited your store on 9 December.', claim: null },
   ],
-  evidence: evidenceOf({ calls: CALLS, ...PROPOSAL }),
+  evidence: evidenceOf({ calls: CALLS, ...PROPOSAL }), history: null,
   proposal: null,
   branches: {
-    monitor: { follows: null, applied: [], connection_repaired: false, newly_stuck: { orders: 0, paise: 0 }, windows: [followUp(NOW, 41850000), followUp(NOW + DAY, 44100000)] },
+    monitor: { follows: null, applied: [], connection_repaired: false, newly_stuck: [], windows: [followUp(NOW, 41850000), followUp(NOW + DAY, 44100000)] },
   },
 });
 export const noChangeText = () => incidentText(noChange());

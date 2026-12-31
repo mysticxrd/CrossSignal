@@ -152,7 +152,7 @@ for (const [size, width, height, colorScheme] of [['laptop', 1280, 640, 'light']
   toScale(await lengths(), proposal.orders.map(o => o.paise), `${size}: the orders`);
   await go('later', true);
   await result('later', 'After 48 hours, revenue is back, but 59 more orders got stuck');
-  toScale(await heights('.day > i'), [...approve.windows.flatMap(d => [d.revenue_paise, d.weeks.reduce((sum, week) => sum + week.revenue_paise, 0) / d.weeks.length]), approve.newly_stuck.paise], `${size}: the days`);
+  toScale(await heights('.day > i'), [...approve.windows.flatMap(d => [d.revenue_paise, d.weeks.reduce((sum, week) => sum + week.revenue_paise, 0) / d.weeks.length]), approve.newly_stuck.reduce((sum, o) => sum + o.paise, 0)], `${size}: the days`);
   await clearOfLine(page, size);
   await go('alert');
   await decide('reject');
