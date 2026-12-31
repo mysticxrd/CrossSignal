@@ -2,19 +2,20 @@
 //   node scripts/e1-calls.mjs [dir ...] [--cap component=tokens ...] [--json]
 // Reads run logs, judge files and probe answers under each dir (default outputs/e1-runlogs and outputs/e1-judge) and
 // prints files read against files found, per-component counts and every flag. It sends nothing and writes nothing.
-// --cap reads a batch sent under another output cap than the code's now (e.g. --cap judge=32768).
+// The agent's cap comes from each batch's own batch.json. --cap reads calls sent under another output cap than the code's
+// now (e.g. --cap judge=32768).
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { CAPS, flag, readCalls, renderReport } from '../e1/calls.mjs';
+import { flag, readCalls, renderReport } from '../e1/calls.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
 export function main(argv) {
   const { values, positionals } = parseArgs({ args: argv, allowPositionals: true,
     options: { cap: { type: 'string', multiple: true }, json: { type: 'boolean' } } });
-  const caps = { ...CAPS };
+  const caps = {};
   for (const pair of values.cap ?? []) {
     const [component, tokens] = pair.split('=');
     if (!component || !/^\d+$/.test(tokens ?? '')) throw new Error(`--cap takes component=tokens, got ${pair}`);
@@ -24,7 +25,7 @@ export function main(argv) {
     : ['outputs/e1-runlogs', 'outputs/e1-judge'].map(d => join(root, d)).filter(existsSync);
   for (const dir of dirs) if (!existsSync(dir)) throw new Error(`no such folder: ${dir}`);
   const read = readCalls(dirs, caps), flags = flag(read.calls, read.runs);
-  return values.json ? [JSON.stringify({ files: read.files, skipped: read.skipped, flags }, null, 2)] : [renderReport(read, flags, caps)];
+  return values.json ? [JSON.stringify({ files: read.files, skipped: read.skipped, flags }, null, 2)] : [renderReport(read, flags)];
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

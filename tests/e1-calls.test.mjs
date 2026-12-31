@@ -112,6 +112,21 @@ test('the CLI reads a batch under another cap, and refuses a cap it cannot read'
   assert.equal(CAPS.judge, 16384);
 });
 
+test('each batch\'s agent replies are read against its own output limit, unless --cap sets one', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'e1-calls-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [batch, pin] of [['old', {}], ['wide', { output_limit: 32768 }], ['unpinned', null]]) {
+    mkdirSync(join(dir, batch));
+    if (pin) writeFileSync(join(dir, batch, 'batch.json'), JSON.stringify(pin));
+    writeFileSync(join(dir, batch, 'run.jsonl'), `${[{ seq: 0, type: 'header', run_id: batch }, { seq: 1, type: 'send_intent', send: 1 },
+      { seq: 2, type: 'send_outcome', intent: 1, response: response('stop', 5000, 4000) }].map(e => JSON.stringify(e)).join('\n')}\n`);
+  }
+  const near = (...more) => [...main([dir, ...more])[0].matchAll(/^near_cap agent (\w+) send 1: 5000 of (\d+)/gm)].map(m => `${m[1]} ${m[2]}`).sort();
+  assert.deepEqual(near(), ['old 8192', 'unpinned 8192'], 'the wide batch is nowhere near its own limit');
+  assert.match(main([dir])[0], /agent: 3 answered, 0 cut off, cap 8192 or 32768,/);
+  assert.deepEqual(near('--cap', 'agent=6000'), ['old 6000', 'unpinned 6000', 'wide 6000']);
+});
+
 // Ticket 46 is in flight and the judge's request must not move under this task. These hashes are the bytes sendE1
 // sends (JSON.stringify of the body) for one fixed run on main at b851f42. A change to the guidelines, the few-shot
 // set or the request's settings changes them: ticket 46's PR updates the pin on purpose, nothing else should.

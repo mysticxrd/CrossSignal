@@ -6,6 +6,7 @@ import test from 'node:test';
 import { batchPin, batchRunId, harnessVersion } from '../e1/batch.mjs';
 import { canonicalJson } from '../e1/canonical.mjs';
 import { turnHistory } from '../e1/discovery-history.mjs';
+import { OUTPUT_LIMITS } from '../e1/loop.mjs';
 import { compareContext, historicalRequests } from '../e1/discovery-requests.mjs';
 import { maskedFields } from '../e1/discovery-card.mjs';
 import { inspector, resultTable } from '../e1/discovery-inspector.mjs';
@@ -17,20 +18,20 @@ import { closeNotRun, createRunLog, sha256 } from '../e1/run-log.mjs';
 import { shortenRequest } from '../e1/shorten.mjs';
 
 // The writer side deliberately uses today's request builders. A new harness must freeze its own inputs.
-function fixture(t, system, edit = () => {}, { resume = false, effort } = {}) {
+function fixture(t, system, edit = () => {}, { resume = false, effort, limit = 8192 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'trace-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const batch = 'fictional', card = { model: 'fixture' }, caseId = 'dev-01', harness = harnessVersion({ system });
-  const pin = batchPin({ batch, harness, system, worldVersion: 'example', card, effort, cases: [{ id: caseId }], repeats: 1 });
+  const batch = 'fictional', card = { model: 'fixture' }, caseId = 'dev-01', caps = OUTPUT_LIMITS[limit], harness = harnessVersion({ system, caps });
+  const pin = batchPin({ batch, harness, system, worldVersion: 'example', card, effort, caps, cases: [{ id: caseId }], repeats: 1 });
   const run_id = batchRunId({ batch, caseId, repeat: 1, harness });
   const header = { batch, run_id, world: 'simulated', world_version: pin.world_version, harness_version: harness,
     attempt: 1, restart_of: null, case_id: caseId, repeat: 1, batch_sha256: sha256(canonicalJson(pin)) };
   const tools = toolsetOf(system).toolset.definitions.map(({ name, description, schema }) =>
     ({ type: 'function', function: { name, description, strict: true, parameters: schema } }));
   const trigger = { alert: 'fictional' };
-  const first = e1Request({ card, effort, system, tools, trigger, history: [] });
+  const first = e1Request({ card, effort, outputCap: limit, system, tools, trigger, history: [] });
   const history = [{ role: 'assistant', content: 'Inspect' }, { role: 'user', content: 'Propose now' }];
-  const forced = e1Request({ card, effort, system, tools: tools.slice(-1), trigger, history,
+  const forced = e1Request({ card, effort, outputCap: limit, system, tools: tools.slice(-1), trigger, history,
     toolChoice: { type: 'function', function: { name: 'propose' } } });
   const text = 'Store {c1} ' + 'abc '.repeat(260);
   const tries = [null, { added: [], length: 1030 }].map(last => shortenRequest({ card, text, last }));
@@ -68,8 +69,10 @@ function fixture(t, system, edit = () => {}, { resume = false, effort } = {}) {
   return { source: { path, head: log.head, run_id }, bodies };
 }
 
-for (const [name, system, effort] of [...Object.entries(PROMPTS), ['v3', PROMPTS.v3, 'high']]) test(name + (effort ? ' at ' + effort : '') + ' reconstructs independent shortening and forced sends', t => {
-  const { source, bodies } = fixture(t, system, undefined, { effort });
+for (const [name, system, effort, limit] of [...Object.entries(PROMPTS), ['v3', PROMPTS.v3, 'high'], ['v3', PROMPTS.v3, 'high', 32768],
+  ['v4', PROMPTS.v4, 'low', 32768]]) test([name, effort, limit].filter(Boolean).join(' at ') + ' reconstructs independent shortening and forced sends', t => {
+  const { source, bodies } = fixture(t, system, undefined, { effort, limit });
+  assert.deepEqual(bodies.map(b => b.max_completion_tokens), [limit ?? 8192, limit ?? 8192, 2048, 2048], 'nor does the limit reach the shortener');
   assert.deepEqual(bodies.map(b => b.reasoning_effort), [effort ?? 'low', effort ?? 'low', 'low', 'low'], 'only the shortener stays low');
   const original = readFileSync(source.path);
   const history = turnHistory(source);

@@ -27,6 +27,14 @@ const versions = new Map([
     prompt: '61d9c229fbb75bf7d752f55264312df6fe3c236941cfbef1299b3e050456639f',
     claims: true,
   }],
+  // The same two prompts under the 32,768-token output limit (e1/loop.mjs OUTPUT_LIMITS).
+  ['892fda65be346a348e6775bc302908712b25bf2c009c229c0800221bdce50e40', {
+    file: './prompt-v3.json', prompt: 'e8122c5756d8ac6747128514bb026442fe279c3c4e06d3e2284506f53a6a84cb', limit: 32768,
+    fileHarness: '6c948dc45ba6e3ea6bc6c1e368cdcbe889e2516d98cbf9b106a03bfa5f20d6be',
+  }],
+  ['5b7d83ba1b6dbcf8be8d67f49ba15b3f18b7434c097d704d6f7905cfae62975c', {
+    prompt: '61d9c229fbb75bf7d752f55264312df6fe3c236941cfbef1299b3e050456639f', claims: true, limit: 32768,
+  }],
 ]);
 const toolHash = 'cf64f11b23aa76a2a19bf73fff24f57ddfd656006d665be1490e6d3318b51d64';
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -53,9 +61,9 @@ function message({ role, content, tool_call_id, tool_calls }) {
   throw Error('Unknown historical role');
 }
 
-function historicalBody(model, effort, tools, messages, forced) {
+function historicalBody(model, effort, limit, tools, messages, forced) {
   return {
-    model, temperature: 1, reasoning_effort: effort, max_completion_tokens: 8192,
+    model, temperature: 1, reasoning_effort: effort, max_completion_tokens: limit,
     stream: false, n: 1, store: false,
     tool_choice: forced ? { type: 'function', function: { name: 'propose' } } : 'required',
     tools: forced ? tools.filter(t => t.function.name === 'propose') : tools, messages,
@@ -145,7 +153,7 @@ function reconstruct(source) {
       if (intent.purpose !== undefined || typeof intent.forced !== 'boolean') return failed();
       messages.push(...delta);
       if (messages[1].role !== 'user' || typeof messages[1].content !== 'string') return failed();
-      body = historicalBody(pin.card.model, pin.effort ?? 'low', tools, messages, intent.forced);
+      body = historicalBody(pin.card.model, pin.effort ?? 'low', version.limit ?? 8192, tools, messages, intent.forced);
     }
     const payload = JSON.stringify(body);
     if (Buffer.byteLength(payload) !== intent.request_bytes || sha256(payload) !== intent.request_sha256) return failed();

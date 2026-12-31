@@ -56,15 +56,17 @@ export const harnessVersion = ({ system, caps = LOOP_CAPS, settings = LOOP_SETTI
   prompt: sha256(system), toolset: toolsetOf(system).hash, loop: sha256(canonicalJson({ ...settings, caps })) }));
 
 // What batch.json holds (`pin`); the batch command's estimate builds the same to tell whether a start would be refused.
-export const batchPin = ({ batch, harness, system, worldVersion, card, effort = 'low', cases, repeats }) => ({ batch, harness_version: harness,
-  prompt_version: sha256(system), world_version: worldVersion, card, effort, cases: cases.map(c => c.id), repeats });
+export const batchPin = ({ batch, harness, system, worldVersion, card, effort = 'low', caps = LOOP_CAPS, cases, repeats }) => ({ batch, harness_version: harness,
+  prompt_version: sha256(system), world_version: worldVersion, card, effort, output_limit: caps.output_tokens, cases: cases.map(c => c.id), repeats });
 
 // A pin from before ticket 45C2 names no prompt version; its harness version already covers the prompt, so it still
 // matches a start that differs only by naming one. A pin that names no effort ran at low, so it matches only a low start.
+// The output limit is in the harness version too; it is named so a replay can find it once that version has moved on.
 export function samePin(have, want) {
   const older = { ...want };
   if (have && typeof have === 'object' && !Object.hasOwn(have, 'prompt_version')) delete older.prompt_version;
   if (have && typeof have === 'object' && !Object.hasOwn(have, 'effort') && older.effort === 'low') delete older.effort;
+  if (have && typeof have === 'object' && !Object.hasOwn(have, 'output_limit') && older.output_limit === LOOP_CAPS.output_tokens) delete older.output_limit;
   return canonicalJson(have) === canonicalJson(older);
 }
 
@@ -184,7 +186,7 @@ export async function runBatch({ batch, cases, repeats, card, effort = 'low', sy
     const plan = planBatch({ batch, cases, repeats, harness });
     const folder = join(dir, batch);
     mkdirSync(folder, { recursive: true });
-    const planPin = pin(folder, batchPin({ batch, harness, system, worldVersion: worldVersions[0], card, effort, cases, repeats }));
+    const planPin = pin(folder, batchPin({ batch, harness, system, worldVersion: worldVersions[0], card, effort, caps, cases, repeats }));
     const batchHash = sha256(canonicalJson(planPin));
     const controlsDir = join(folder, 'controls');
     mkdirSync(controlsDir, { recursive: true });

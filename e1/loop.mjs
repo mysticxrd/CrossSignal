@@ -27,6 +27,14 @@ import { ist } from './tools/core.mjs';
 // `shorten_tries` (ticket 40): model calls that may shorten an over-length summary, 0 to send none.
 export const LOOP_CAPS = Object.freeze({ calls: 30, reads_per_turn: 5, proposal_attempts: 2, nudges: 1, send_bytes: 300000,
   output_tokens: 8192, run_micros: 500000, agent_ms: 15 * 60000, wall_ms: 30 * 60000, send_ms: 180000, shorten_tries: 3 });
+// The output limits a model batch may run under, in tokens a reply (owner, 2026-12-31). Reasoning counts towards the
+// limit, and at high effort 8,192 cut off 7 of 76 probe replies, so the wide one is a safety stop that ordinary
+// reasoning should not reach. There is no unlimited one: each send reserves its worst case, which has to fit the run's
+// $0.50. The wide limit gets 270 s a send: the slowest probe reply came at 135 tokens a second, so a full one needs about
+// 243 s, and Node's own fetch gives up at 300 s. Retries share those 270 s, so a full reply after a retry can time out.
+// A limit is a loop setting, so each one is its own harness version.
+export const OUTPUT_LIMITS = Object.freeze({ 8192: LOOP_CAPS,
+  32768: Object.freeze({ ...LOOP_CAPS, output_tokens: 32768, send_ms: 270000 }) });
 // What the loop itself tells the model. Fixed text, as the toolset's notes are; slots take tool names and numbers.
 export const LOOP_NOTES = Object.freeze({
   alone: '{tool} must be alone in its turn, so it was not run. Call it again in a turn of its own.',
