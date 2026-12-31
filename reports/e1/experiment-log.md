@@ -242,4 +242,22 @@ worst case, and a full 1,048,576-token reply is $1.26 against a run's $0.50.
 - **Fix 4's check:** `dev-3` now differs from dev-2 by the output limit too. At low effort the old limit reached under 1% of
   replies in dev-1, so its effect there should be small, but it is one more difference to name in the result.
 
+**Wide probe record** (2026-12-31 IST, operational figures only, 32,768-token limit, the same four cases):
+
+| | `probe-1017-high-wide` | `probe-1214-high-wide` |
+|---|---|---|
+| Runs scored / planned | 4 / 4 | 4 / 4 |
+| Agent replies cut off or timed out | 0 of 39 | 0 of 37 |
+| Longest agent reply | 17,015 tokens | 6,933 tokens |
+| Slowest agent reply | 63 s | 45 s |
+| Spend, settled + held | $0.222617 + $0 | $0.143363 + $0 |
+| Projected batch, with $2.00 headroom | $4.67 of $6.50 | $3.72 of $6.50 |
+| Replay | 4 reproduced | 4 reproduced |
+| Ledger | 45 attempts match, 0 held | 37 attempts match, 0 held |
+| Served build | `…-tp2-7ad36243` | `…-tp2-ceac49bc` |
+
+Both arms pass every probe rule, and the five probes have spent $0.859829 of the $14. No 1214 reply here passed even 8,192
+tokens, where 4 of 36 had been cut off at that limit, so reply length varies a lot between runs of the same four cases. One
+probe run a case cannot say how often a full batch will meet the limit; each batch reports its own cut-offs.
+
 **Result:** the three batches have not run.
