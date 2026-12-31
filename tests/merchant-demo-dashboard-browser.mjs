@@ -238,7 +238,7 @@ async function check(width, height, colorScheme) {
       const before = await place();
       await page.keyboard.press('Enter');
       assert.deepEqual([await page.evaluate(() => document.activeElement.innerText), await panel.locator('.lead h2').innerText(), await panel.locator('h2, h3').first().innerText()], [words, words, words], `${size}: ${name} ${i}`);
-      assert.deepEqual(await panel.locator('.lead .standing').allInnerTexts(), await item.locator('.standing').allInnerTexts(), size);
+      assert.deepEqual(await panel.locator('.lead .standing').filter({ visible: true }).allInnerTexts(), await item.locator('.standing').allInnerTexts(), size);
       assert.equal(await panel.evaluate(p => p.matches(':modal')), modal, size);
       assert.match(await panel.innerText(), /Simulated store/, size);
       if (modal) assert.equal((await panel.boundingBox()).width, width, size);

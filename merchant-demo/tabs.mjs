@@ -73,6 +73,6 @@ const orders = incident => {
 export const tabs = (incident, n, activity) => {
   const all = [['findings', 'Findings', `<small>${incident.findings.length}</small>`, findings(incident)], ['checks', 'Checks', `<small>${incident.steps.length}</small>`, checks(incident)],
     ['orders', 'Orders', counted(incident, Boolean), orders(incident)], ['activity', 'Activity', '', activity]];
-  return `<section class="detail" aria-label="Details" data-investigation="${investigation(n)}"><div role="tablist" aria-label="Details">${all.map(([id, name, size], i) => `<button type="button" role="tab" id="tab-${n}-${id}" data-tab="${id}" aria-controls="${id}-${n}" aria-selected="${!i}"${i ? ' tabindex="-1"' : ''}>${name}${size && ` ${size}`}</button>`).join('')}</div>
+  return `<section class="detail" aria-label="Details" data-investigation="${investigation(n)}"><h2 class="unseen">Details</h2><div role="tablist" aria-label="Details">${all.map(([id, name, size], i) => `<button type="button" role="tab" id="tab-${n}-${id}" data-tab="${id}" aria-controls="${id}-${n}" aria-selected="${!i}"${i ? ' tabindex="-1"' : ''}>${name}${size && ` ${size}`}</button>`).join('')}</div>
 ${all.map(([id, , , body], i) => `<div class="panel" role="tabpanel" id="${id}-${n}" data-panel="${id}" aria-labelledby="tab-${n}-${id}"${i ? ' hidden' : ''}>${body}</div>`).join('\n')}</section>`;
 };
