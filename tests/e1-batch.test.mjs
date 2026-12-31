@@ -9,9 +9,10 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { batchRunId, harnessVersion, planBatch, takeBatchLock } from '../e1/batch.mjs';
+import { batchPin, batchRunId, harnessVersion, planBatch, samePin, takeBatchLock } from '../e1/batch.mjs';
 import { codeCard } from '../e1/code-provider.mjs';
 import { LOOP_CAPS, LOOP_HASH, LOOP_NOTES, LOOP_SETTINGS } from '../e1/loop.mjs';
+import { PROMPTS } from '../e1/prompt.mjs';
 import { restartId } from '../e1/run.mjs';
 import { VOID_STATUSES, ZERO, closeNotRun, createRunLog, sha256, verifyChain } from '../e1/run-log.mjs';
 import { canonicalJson } from '../e1/canonical.mjs';
@@ -118,6 +119,17 @@ test('a batch is pinned: a start under another harness, card, case list or repea
   await assert.rejects(oracleBatch({ cases: CASES.slice(0, 1), repeats: 1, ...at, card: codeCard('checklist') }), { code: 'batch_pin_changed' });
   await assert.rejects(oracleBatch({ cases: CASES, repeats: 1, ...at }), { code: 'batch_pin_changed' });
   assert.deepEqual(claims(at.ledger), claimed);
+});
+
+test('a pin from before efforts were named is a low one: it matches a low start and refuses a high one', () => {
+  const start = { batch: 'b1', harness: 'h', system: SYSTEM, worldVersion: 'w', card, cases: CASES.slice(0, 1), repeats: 1 };
+  const { effort, ...older } = batchPin(start);
+  assert.equal(effort, 'low');
+  assert.equal(samePin(older, batchPin(start)), true);
+  assert.equal(samePin(older, batchPin({ ...start, effort: 'high' })), false);
+  assert.equal(samePin(batchPin({ ...start, effort: 'high' }), batchPin(start)), false);
+  // The effort is no part of the harness version, so these stay what the experiment log records.
+  assert.deepEqual([PROMPTS.v3, PROMPTS.v4].map(system => harnessVersion({ system }).slice(0, 12)), ['6c948dc45ba6', 'd695a6ae0d15']);
 });
 
 // Ticket 20b: leaves one case's only run as a killed or ended writer would, then checks how a start settles it.

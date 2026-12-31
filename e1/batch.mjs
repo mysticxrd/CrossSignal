@@ -16,6 +16,7 @@ import { LOOP_CAPS, LOOP_SETTINGS } from './loop.mjs';
 import { Admission, restartId, runCase } from './run.mjs';
 import { VOID_STATUSES, ZERO, closeCrashed, sha256, verifyChain } from './run-log.mjs';
 import { toolsetOf } from './prompt.mjs';
+import { EFFORTS } from './request.mjs';
 import { openSimulator } from './simulator.mjs';
 import { ist } from './tools/core.mjs';
 
@@ -55,14 +56,15 @@ export const harnessVersion = ({ system, caps = LOOP_CAPS, settings = LOOP_SETTI
   prompt: sha256(system), toolset: toolsetOf(system).hash, loop: sha256(canonicalJson({ ...settings, caps })) }));
 
 // What batch.json holds (`pin`); the batch command's estimate builds the same to tell whether a start would be refused.
-export const batchPin = ({ batch, harness, system, worldVersion, card, cases, repeats }) => ({ batch, harness_version: harness,
-  prompt_version: sha256(system), world_version: worldVersion, card, cases: cases.map(c => c.id), repeats });
+export const batchPin = ({ batch, harness, system, worldVersion, card, effort = 'low', cases, repeats }) => ({ batch, harness_version: harness,
+  prompt_version: sha256(system), world_version: worldVersion, card, effort, cases: cases.map(c => c.id), repeats });
 
 // A pin from before ticket 45C2 names no prompt version; its harness version already covers the prompt, so it still
-// matches a start that differs only by naming one.
+// matches a start that differs only by naming one. A pin that names no effort ran at low, so it matches only a low start.
 export function samePin(have, want) {
   const older = { ...want };
   if (have && typeof have === 'object' && !Object.hasOwn(have, 'prompt_version')) delete older.prompt_version;
+  if (have && typeof have === 'object' && !Object.hasOwn(have, 'effort') && older.effort === 'low') delete older.effort;
   return canonicalJson(have) === canonicalJson(older);
 }
 
@@ -81,7 +83,7 @@ export function planBatch({ batch, cases, repeats, harness }) {
 }
 
 // The pin (decision `pin-harness`): the first start writes batch.json; a later one under another harness version,
-// world version, price card, case list or repeat count is refused, so one batch never mixes two. Ticket 45C2: it
+// world version, price card, effort, case list or repeat count is refused, so one batch never mixes two. Ticket 45C2: it
 // names the prompt version too, so a replay finds the prompt and the toolset the batch ran under even once the
 // harness version no longer matches any (scripts/e1-replay.mjs). A pin that cannot
 // be read refuses too. It is written whole in a private file and hard-linked into place, so a kill mid-write never
@@ -167,11 +169,12 @@ export function surveyBatch({ batch, cases, repeats, system, caps = LOOP_CAPS, d
 // included, may hold in the ledger, in admission; null leaves the ceiling the only limit.
 // Returns each planned run's id, case, repeat, whether this start ran it, and its status (its case's outcome when the
 // case was not admitted or not scored).
-export async function runBatch({ batch, cases, repeats, card, system, fetchFor, apiKey, budget, runMicros = LOOP_CAPS.run_micros,
+export async function runBatch({ batch, cases, repeats, card, effort = 'low', system, fetchFor, apiKey, budget, runMicros = LOOP_CAPS.run_micros,
   dir, lockPath, caps = LOOP_CAPS, concurrency = CONCURRENCY_LIMIT, capMicros = null, onLocked = async () => {}, onFinished = async () => {},
   onJournaled }) {
   requireThat(Number.isInteger(concurrency) && concurrency >= 1 && concurrency <= CONCURRENCY_LIMIT,
     `batch: concurrency must be 1..${CONCURRENCY_LIMIT}, not ${concurrency}`);
+  requireThat(EFFORTS.includes(effort), `batch: effort is ${EFFORTS.join(' or ')}, not ${effort}`);
   const release = takeBatchLock(lockPath);
   try {
     await onLocked();
@@ -181,7 +184,7 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
     const plan = planBatch({ batch, cases, repeats, harness });
     const folder = join(dir, batch);
     mkdirSync(folder, { recursive: true });
-    const planPin = pin(folder, batchPin({ batch, harness, system, worldVersion: worldVersions[0], card, cases, repeats }));
+    const planPin = pin(folder, batchPin({ batch, harness, system, worldVersion: worldVersions[0], card, effort, cases, repeats }));
     const batchHash = sha256(canonicalJson(planPin));
     const controlsDir = join(folder, 'controls');
     mkdirSync(controlsDir, { recursive: true });
@@ -213,7 +216,7 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
         const i = todo[next++];
         try {
           done[i] = report(stands[i], true, await runOne({ run: stands[i], folder, controlsDir, harness, batch, batchHash,
-            card, system, fetchFor, apiKey, admission, caps, onJournaled }));
+            card, effort, system, fetchFor, apiKey, admission, caps, onJournaled }));
         } catch (error) { failure ??= { error }; }
       }
     };
@@ -230,7 +233,7 @@ export async function runBatch({ batch, cases, repeats, card, system, fetchFor, 
 // One planned run: runCase (admission, header, loop, one restart of a void, or the restart alone when `run.restart`
 // names the first attempt), then a proposed run closed. Returns the status of its last attempt, or its case's outcome
 // when no attempt counts.
-async function runOne({ run, folder, controlsDir, harness, batch, batchHash, card, system, fetchFor, apiKey, admission, caps, onJournaled }) {
+async function runOne({ run, folder, controlsDir, harness, batch, batchHash, card, effort, system, fetchFor, apiKey, admission, caps, onJournaled }) {
   const { world, key, rebuild } = run.case, sims = [];
   let sim = null, clock = null;
   const open = attempt => {
@@ -244,7 +247,7 @@ async function runOne({ run, folder, controlsDir, harness, batch, batchHash, car
   const header = { world: 'simulated', world_version: key.world_version, case_id: key.case_id, batch, repeat: run.repeat,
     harness_version: harness, batch_sha256: batchHash };
   try {
-    const out = await runCase({ admission, dir: folder, runId: run.run_id, header, open, restart: run.restart ?? null, card, key: apiKey, caps });
+    const out = await runCase({ admission, dir: folder, runId: run.run_id, header, open, restart: run.restart ?? null, card, effort, key: apiKey, caps });
     if (out.log) {
       const fields = { calls: out.result.calls, turns: out.result.turns, spent_micros: out.result.spent_micros };
       await finishProposed({ out, sim, clock, world, key, controlsFor: logged => fileControls(controlsDir, logged), fields });

@@ -33,7 +33,7 @@ function describe(value) {
   return text.length < 96 ? text : `sha256=${sha256(text)}`;
 }
 
-export async function replayRecording({ events, bytes }, { world, key, rebuild, card, system, fixedTime = false }) {
+export async function replayRecording({ events, bytes }, { world, key, rebuild, card, effort = 'low', system, fixedTime = false }) {
   const header = Object.fromEntries(Object.entries(events[0]).filter(([key]) => !['seq', 'prev', 'type'].includes(key)));
   const last = events.at(-1);
   const changed = harnessVersion({ system }) !== header.harness_version;
@@ -93,7 +93,7 @@ export async function replayRecording({ events, bytes }, { world, key, rebuild, 
       replies.delete(outcome.intent);
       return replyOf(outcome);
     };
-    const result = await runLoop({ log, runId: header.run_id, card, key: CODE_KEY, budget, system,
+    const result = await runLoop({ log, runId: header.run_id, card, effort, key: CODE_KEY, budget, system,
       trigger: { alert: 'store_revenue_dip', now: ist(key.now) }, toolset: toolsetOf(system).toolset, backend: sim.backend, clock,
       stateHash: sim.stateHash, fetchImpl, ms: () => 0, utc: () => '2000-01-01T00:00:00.000Z' });
     if (result.status === 'proposed') {
