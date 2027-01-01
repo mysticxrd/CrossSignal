@@ -160,12 +160,17 @@ test('a page filled in from an older sheet cannot be saved over a corrected one'
   const { start, stop, files, rows } = await setup(t);
   let { url } = await start();
   const old = filled(await get(url, 1), { stage: 'provisional' });
-  await stop();
-  writeFileSync(files.sheet, readFileSync(files.sheet, 'utf8').replace('Invented doubt', 'Corrected doubt'));
-  ({ url } = await start());
-  const refused = await post(url, 1, old);
-  assert.deepEqual([refused.status, await refused.text()], [409, 'This page is out of date. Copy your words before you reload this page.']);
-  assert.equal(rows(1).length, 1);
+  // The guide on how to read the labels is saved with each judgment, so changing only that counts too.
+  for (const [was, now] of [['most of these were drafted', 'some of these were drafted'], ['Invented doubt', 'Corrected doubt']]) {
+    await stop();
+    const sheet = readFileSync(files.sheet, 'utf8');
+    assert.ok(sheet.includes(was));
+    writeFileSync(files.sheet, sheet.replace(was, now));
+    ({ url } = await start());
+    const refused = await post(url, 1, old);
+    assert.deepEqual([refused.status, await refused.text()], [409, 'This page is out of date. Copy your words before you reload this page.']);
+    assert.equal(rows(1).length, 1);
+  }
   assert.equal((await post(url, 1, filled(await get(url, 1), { stage: 'provisional' }))).status, 200);
   assert.equal(rows(1)[1].answers.diagnosis.note, 'Corrected doubt');
 });

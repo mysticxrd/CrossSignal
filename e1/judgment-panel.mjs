@@ -264,7 +264,7 @@ export function judgmentPanel({ queue, sources, previous, fictionalReviews, comp
           draft = sheet.drafts.get(key);
           if (!draft || history.slice(1).some(row => row.judgment.labels?.sheet !== sheet.digest)) throw Error('Another sheet');
           // A page filled in from an older sheet cannot be saved as the owner's own changes to this one.
-          if (fields?.get('stage') !== 'reveal') scope = [digest, draft];
+          if (fields?.get('stage') !== 'reveal') scope = [digest, sheet.digest];
         }
       } catch { return send(403, 'Comparison unavailable.', 'text/plain'); }
     } else allowed = (reveal || fields?.get('stage') === 'reveal') && permitted(source, fictionalReviews?.get(key));
