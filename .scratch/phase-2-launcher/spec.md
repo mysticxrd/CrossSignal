@@ -27,6 +27,8 @@ label changes to the review screen. The evaluator, the test cases and their answ
 - Labels are saved with the judgment, beside the findings and not inside them: the report compares whole findings to spot
   the ones added after outcomes open. Each save also keeps the sheet's fingerprint and its notes on how to read the labels.
 - A fixed local address lets the browser find unsaved edits after a restart, and makes a second start fail.
+- A page is tied to the sheet it was filled from. After the sheet changes, an older page cannot be saved, and unsaved edits
+  made on it are kept but not shown.
 
 ## Rules
 

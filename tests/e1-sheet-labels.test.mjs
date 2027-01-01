@@ -8,26 +8,12 @@ import { openPhase2 } from '../e1/phase-2-check.mjs';
 import { sheetLabels } from '../e1/sheet-labels.mjs';
 import { decide, hiddenFields } from './fixtures/e1-comparison-host.mjs';
 import { inventedPhase2 } from './fixtures/e1-phase-2-files.mjs';
-import { sheetPanel } from './fixtures/e1-sheet-host.mjs';
+import { data, filled, post, sheetPanel } from './fixtures/e1-sheet-host.mjs';
 
 const CHANGED = 'changed by you in the panel', UNSTATED = 'from the sheet, author not stated';
 const CHECKED = 'checked by Claude, delegated by you 2026-12-31', MATCHED = 'match decided by Claude, delegated 2026-12-31';
 const KEPT = 'you answered, 2027-01-01: "keep it"';
-const unescape = text => text.replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
-const data = (html, name) => JSON.parse(unescape(html.split(`data-${name}="`)[1].split('"')[0]));
 const get = async (url, n) => (await fetch(`${url}/${n}`)).text();
-
-// What the browser would send for the page as it stands: the checked answers, the notes and the findings.
-function filled(html, { stage = 'final', answers = {}, findings = rows => rows } = {}) {
-  const form = new URLSearchParams({ ...hiddenFields(html), stage });
-  for (const [, name, value] of html.matchAll(/type="radio" name="(\w+)" value="(\w+)" checked/g)) form.set(name, value);
-  for (const [, name, value] of html.matchAll(/<textarea name="(\w+_note)"[^>]*>\n([^<]*)</g)) form.set(name, unescape(value));
-  for (const [name, value] of Object.entries(answers)) form.set(name, value);
-  for (const f of findings(data(html, 'saved')))
-    for (const key of ['draft', 'kind', 'note', 'owner', 'passage', 'support', 'link', 'other', 'mark']) form.append('finding_' + key, f[key] ?? '');
-  return form;
-}
-const post = (url, n, body) => fetch(`${url}/${n}`, { method: 'POST', headers: { origin: url }, body });
 
 async function setup(t, change) {
   const folder = mkdtempSync(join(tmpdir(), 'sheet-labels-')), invented = await inventedPhase2(folder), open = [];
@@ -168,4 +154,23 @@ test('the panel itself refuses a pair without a draft or saved from another shee
   // Without a draft the reveal is refused too, so nothing can be revealed that could not be judged.
   assert.equal((await fetch(url + '/2')).status, 200);
   await assert.rejects(decide(url, 2, 1), /Comparison unavailable/);
+});
+
+test('a page filled in from an older sheet cannot be saved over a corrected one', async t => {
+  const { start, stop, files, rows } = await setup(t);
+  let { url } = await start();
+  const old = filled(await get(url, 1), { stage: 'provisional' });
+  // The guide on how to read the labels is saved with each judgment, so changing only that counts too.
+  for (const [was, now] of [['most of these were drafted', 'some of these were drafted'], ['Invented doubt', 'Corrected doubt']]) {
+    await stop();
+    const sheet = readFileSync(files.sheet, 'utf8');
+    assert.ok(sheet.includes(was));
+    writeFileSync(files.sheet, sheet.replace(was, now));
+    ({ url } = await start());
+    const refused = await post(url, 1, old);
+    assert.deepEqual([refused.status, await refused.text()], [409, 'This page is out of date. Copy your words before you reload this page.']);
+    assert.equal(rows(1).length, 1);
+  }
+  assert.equal((await post(url, 1, filled(await get(url, 1), { stage: 'provisional' }))).status, 200);
+  assert.equal(rows(1)[1].answers.diagnosis.note, 'Corrected doubt');
 });
