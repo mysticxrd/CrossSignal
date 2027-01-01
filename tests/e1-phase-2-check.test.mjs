@@ -54,7 +54,7 @@ Read only. Nothing was changed.`);
 });
 
 test('the draft holds the sheet’s answers under the panel’s own ids, with who decided each one', () => {
-  const { drafts, close } = openPhase2(discover, files), all = [...drafts.values()];
+  const { sheet: { drafts }, close } = openPhase2(discover, files), all = [...drafts.values()];
   close();
   assert.deepEqual(all[0].answers, {
     diagnosis: { answer: 'partly', note: 'Invented doubt', basis: 'you answered, 2027-01-01' },
@@ -80,7 +80,7 @@ test('rows are matched by their words, so moving one changes the fingerprint and
   try {
     const after = openPhase2(discover, files);
     after.close();
-    assert.deepEqual([...after.drafts], [...before.drafts]);
+    assert.deepEqual([...after.sheet.drafts], [...before.sheet.drafts]);
     assert.notEqual(after.fingerprint, print);
   } finally { writeFileSync(files.sheet, sheet); }
   assert.equal(fingerprint(), print);

@@ -4,10 +4,10 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Nothing from the sheet reaches the page before the reveal, and a reveal still saves an empty row.
-- [ ] An untouched save equals hand-written expected answers and shows no changes.
-- [ ] Editing one part of a finding relabels only that part. Added and removed findings are recorded.
-- [ ] Labels come from the server's own comparison. A label or sheet number sent by the browser cannot claim more.
-- [ ] A form already saved opens from the save, not from the sheet. Panels without a sheet work as before.
+- [x] Nothing from the sheet reaches the page before the reveal, and a reveal still saves an empty row.
+- [x] An untouched save equals hand-written expected answers and shows no changes.
+- [x] Editing one part of a finding relabels only that part. Added and removed findings are recorded.
+- [x] Labels come from the server's own comparison. A label or sheet number sent by the browser cannot claim more.
+- [x] A form already saved opens from the save, not from the sheet. Panels without a sheet work as before.

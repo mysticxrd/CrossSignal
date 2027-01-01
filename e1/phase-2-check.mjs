@@ -34,8 +34,9 @@ function openReviewer(file) {
 }
 
 // Reveals saved so far must belong to these 12 runs and to the exact words the panel would show.
-// Each judged run must start with its reveal, because the comparison panel saves nothing before one.
-function savedSoFar(file, receipts) {
+// Each judged run must start with its reveal, because the comparison panel saves nothing before one. Every save after it
+// must carry labels from this exact sheet.
+function savedSoFar(file, receipts, sheet) {
   if (!existsSync(file)) throw placed('The judgment file is missing. Restore it, because a new one would lose the recorded reveals');
   const db = new DatabaseSync(file, { readOnly: true });
   try {
@@ -45,6 +46,8 @@ function savedSoFar(file, receipts) {
       WHERE r.revision IS NOT 0`).get();
     if (reveals.some(r => receipts.get(runKey(r)) !== r.opinions) || unrevealed
         || db.prepare('SELECT 1 FROM outcomes_v1').get()) throw Error('Changed');
+    if (db.prepare("SELECT 1 FROM judgments_v1 WHERE revision > 0 AND data ->> '$.labels.sheet' IS NOT ?").get(sheet))
+      throw placed('A judgment was saved from another version of the sheet. Restore that version and correct the answer in the panel');
     return { revealed: reveals.length, final: [...last.values()].filter(stage => stage !== 'provisional').length };
   } finally { db.close(); }
 }
@@ -71,14 +74,14 @@ export function openPhase2(discover, files = privateFiles()) {
   const inputs = { discovery, root: files.root, commitment, owner, results };
   const digest = check('AI review A', () => comparisonDigest(inputs));
   const bytes = check('The registration sheet', () => readFileSync(files.sheet));
-  const sheet = check('The registration sheet', () => readSheet(bytes.toString('utf8')));
+  const { runs, reading } = check('The registration sheet', () => readSheet(bytes.toString('utf8')));
 
   // Built here only to check the sheet. Nothing is shown, so this is not the owner's permission to compare.
   const panel = check('The comparison', () => comparisonQueue(inputs, () => digest));
   const pages = ['proposals', 'no_proposal', 'exhausted'].flatMap(status => panel.queue[status].map(key => ({ status, key })));
   const receipts = new Map(), drafts = new Map();
   for (const [i, { status, key }] of pages.entries()) check(`Investigation ${i + 1}`, () => {
-    const source = panel.sources.get(key), run = sheet.runs[i];
+    const source = panel.sources.get(key), run = runs[i];
     if (runKey(run) !== runKey(source)) throw placed(`Sheet, investigation ${i + 1}: another run`);
     const card = status === 'proposals' ? decisionCard(source) : null, trace = turnHistory(source, panel.previous.get(key));
     if (trace.status !== 'recorded') throw Error('Unverified trace');
@@ -88,9 +91,10 @@ export function openPhase2(discover, files = privateFiles()) {
     drafts.set(key, draftFor(run, { card, questions: [...questionsFor(status, card), pairQuestion],
       targets: evidenceTargets(source, card && merchantEvidence(source), trace), sources: findingSources(source, { opinions: receipt }, allowed) }));
   });
-  const saved = check('The judgment file', () => savedSoFar(files.judgments, receipts));
+  const sheet = { digest: sha256(bytes), reading, drafts };
+  const saved = check('The judgment file', () => savedSoFar(files.judgments, receipts, sheet.digest));
   const all = [...drafts.values()], sum = count => all.reduce((n, draft) => n + count(draft), 0);
-  return { drafts, close, fingerprint: sha256(JSON.stringify(['phase-2-v1', digest, sha256(bytes)])),
+  return { inputs, digest, sheet, close, fingerprint: sha256(JSON.stringify(['phase-2-v1', digest, sheet.digest])),
     summary: { pairs: pages.length, reviews: cohort.length, ...saved, answers: sum(d => Object.keys(d.answers).length),
       findings: sum(d => d.findings.length), leftOut: all.flatMap(d => d.leftOut) } };
 }

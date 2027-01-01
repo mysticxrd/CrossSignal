@@ -60,8 +60,9 @@ export function openJudgments(file) {
     }
 
     // Reveal saves a provisional judgment, always an empty one when a comparison is in scope. A final judgment after
-    // another final is a correction.
-    function save(source, questions, form, targets, opinions, sources, scope) {
+    // another final is a correction. `label` says who decided each part of a judgment filled in from a sheet. Labels sit
+    // beside the findings, because the report compares whole findings to see which ones changed.
+    function save(source, questions, form, targets, opinions, sources, scope, label) {
       const about = ['stage', 'revision', 'binding'];
       if (about.some(name => form.getAll(name).length !== 1)) throw Error('Stale form');
       const revealing = form.get('stage') === 'reveal';
@@ -76,6 +77,7 @@ export function openJudgments(file) {
       if (revealing && scope && answers.size) throw Error('Answers with reveal');
       const { judgment, missing } = readJudgment(questions, answers, targets, sources);
       if (deferred) judgment.deferred = true;
+      if (label && !revealing) judgment.labels = label(judgment);
       const data = JSON.stringify(judgment);
       if (stage === 'final' && missing.length) throw Object.assign(Error('Incomplete judgment'), { missing });
       const same = row => row?.data === data && (row.stage === 'provisional') === (stage === 'provisional');

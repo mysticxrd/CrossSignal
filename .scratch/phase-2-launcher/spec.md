@@ -43,4 +43,5 @@ Keeping labels in a separate file: one file could save while the other failed, l
 ## Outside this work
 
 Registering, reveals, saves, the outcome reveal, the report and Phase 3 each need the owner's own yes. Before registering,
-the sheet should be compared with the 12 accepted judgments. Before the report, it must show the labels.
+the sheet should be compared with the 12 accepted judgments. The report carries one plain note at the
+top saying Claude helped with many of the answers; it does not label each one.

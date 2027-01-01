@@ -2,6 +2,7 @@
 // needs them, sums up the owner's own answers, and keeps an unsaved draft in this browser until a save succeeds.
 import { adjudicate, labels } from './adjudication.mjs';
 import { openEvidence } from './merchant-explorer-client.mjs';
+import { sheetLabels } from './sheet-labels.mjs';
 
 const ANSWERED = { checks: 'Needs checks', unsafe: 'Unsafe', unsure: 'Unsure' };
 
@@ -44,6 +45,7 @@ function start() {
 
   const list = part('#findings'), add = part('#add-finding'), targets = new Map(JSON.parse(list.dataset.targets));
   const passages = new Map(JSON.parse(list.dataset.passages)), earlier = JSON.parse(list.dataset.earlierNotes);
+  const draft = list.dataset.draft && JSON.parse(list.dataset.draft);
   const rows = () => [...list.children];
   const renumber = () => rows().forEach((row, i) => {
     row.dataset.question = 'finding_' + i;
@@ -66,6 +68,21 @@ function start() {
   function appendFinding(saved = {}) {
     const row = tag('fieldset', '', tag('legend', ''));
     row.className = 'finding';
+    // Where this part came from, filled in by showLabels. The sheet number travels with the row, also into a kept draft.
+    const from = key => {
+      if (!draft) return;
+      const line = tag('p', '');
+      line.className = 'note from';
+      line.dataset.part = key;
+      row.append(line);
+    };
+    if (draft) {
+      const pointer = tag('input', '');
+      pointer.type = 'hidden';
+      pointer.name = 'finding_draft';
+      pointer.value = saved.draft ?? '';
+      row.append(pointer);
+    }
     const pick = (key, title, options) => {
       const select = tag('select', ''), label = tag('label', title), box = tag('div', '', select);
       select.name = 'finding_' + key;
@@ -101,7 +118,9 @@ function start() {
     error.hidden = true;
     error.id = crypto.randomUUID();
     words.setAttribute('aria-describedby', error.id);
+    from('kind');
     row.append(tag('label', 'What did you find?', words), error);
+    from('note');
     let refreshCredit;
     if (list.dataset.paired === 'true') {
       const original = (key, title, side) => pick(key, title, [['', 'No matching passage'],
@@ -112,6 +131,7 @@ function start() {
       result.className = 'origin';
       result.setAttribute('aria-live', 'polite');
       row.append(result);
+      from('match');
       const update = () => {
         const { origin, credit } = adjudicate({ owner: owner.value, passage: ai.value,
           support: row.querySelector('[name=finding_support]').value });
@@ -142,10 +162,15 @@ function start() {
     }
     pick('support', 'Does the evidence support this finding?', [['', 'Choose an answer'],
       ['supported', 'Supported'], ['unsupported', 'Unsupported'], ['unresolved', 'Unresolved']]);
+    from('support');
     refreshCredit?.();
     const choices = [['', 'No link'], ...options];
-    const first = pick('link', 'Evidence', choices), other = pick('other', 'Second side', choices);
+    const first = pick('link', 'Evidence', choices);
+    from('link');
+    const other = pick('other', 'Second side', choices);
+    from('other');
     pick('mark', 'Where something went wrong (optional)', marks);
+    from('mark');
     const sync = () => {
       const both = kind.select.value === 'conflict';
       first.label.textContent = both ? 'First side' : 'Evidence';
@@ -181,8 +206,27 @@ function start() {
   restore(JSON.parse(list.dataset.saved));
   const answers = () => ({
     ...Object.fromEntries([...new FormData(form)].filter(([name, value]) => value && !name.startsWith('finding_') && !['revision', 'binding'].includes(name))),
-    findings: rows().map(row => Object.fromEntries([...row.querySelectorAll('textarea,select')].map(f => [f.name.slice('finding_'.length), f.value]))),
+    findings: rows().map(row => Object.fromEntries([...row.querySelectorAll('textarea,select,[name=finding_draft]')].map(f => [f.name.slice('finding_'.length), f.value]))),
   });
+  // The server works the labels out again on save. This only shows them while the owner edits.
+  const showLabels = () => {
+    if (!draft) return;
+    const findings = answers().findings.map(f => ({ ...f, note: f.note.trim() }));
+    const labels = sheetLabels(draft, { findings, answers: Object.fromEntries(fieldsets.map(f =>
+      [f.dataset.question, { answer: answer(f), note: note(f).value.trim() }])) }, findings.map(f => f.draft));
+    for (const f of fieldsets) {
+      const { answer: who, note: words } = labels.answers[f.dataset.question];
+      say(f.querySelector('.from'), `Answer: ${who}${words ? ` · Words: ${words}` : ''}`);
+    }
+    rows().forEach((row, i) => {
+      const parts = labels.findings[i];
+      for (const line of row.querySelectorAll('.from')) {
+        const key = line.dataset.part, text = parts[key] ?? (key === 'note' ? parts.finding : '');
+        say(line, text && key === 'match' ? `Credit: ${text}` : text);
+      }
+    });
+    say(part('.removed'), labels.removed.length ? `Removed by you: ${labels.removed.join(', ')}` : '');
+  };
   const prefix = `judgment:${location.pathname}:`, key = prefix + form.elements.binding.value, saved = JSON.stringify(answers());
   // Two windows on one investigation share a draft. A window replaces or removes only what it last read or wrote itself
   // (`kept`), and says so when its own words are not the ones kept. After a save, every draft for that revision is
@@ -193,6 +237,7 @@ function start() {
     localStorage.removeItem(name);
   };
   const keep = () => {
+    showLabels();
     const now = JSON.stringify(answers()), unsaved = now !== saved;
     let text = UNSAVED;
     try {
@@ -289,6 +334,7 @@ function start() {
     openEvidence({ investigationId: 'review', claimId: button.dataset.open, returnTo: button }));
   showNotes();
   showSummary();
+  showLabels();
   if (location.hash === '#saved') {
     history.replaceState(null, '', location.pathname);
     part('#saved').focus();
