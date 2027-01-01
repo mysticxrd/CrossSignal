@@ -106,9 +106,14 @@ function permitted(source, entry) {
   return { opinions, receipt: JSON.stringify({ permission, ids: opinions.map(o => o.id) }) };
 }
 
+// What a comparison's reveal records: the frozen reviews and the exact words shown for this run.
+export const comparisonReceipt = (source, { opinions, digest }) =>
+  JSON.stringify({ digest, permission: opinionPermission(source, opinions) });
+export const pairQuestion = { id: 'pair', text: 'Can you resolve this pair of reviews?', answers: ['resolved', 'unresolved'] };
+
 // Addresses include the approved words, their position, and this run. Never accept a
 // matching text fragment, reviewer name, or array index supplied by the browser alone.
-function findingSources(source, reveal, allowed, history) {
+export function findingSources(source, reveal, allowed, history) {
   const passages = new Map(), earlier = new Map();
   if (reveal && allowed?.receipt === reveal.opinions) {
     for (const [i, o] of allowed.opinions.entries()) {
@@ -236,16 +241,14 @@ export function judgmentPanel({ queue, sources, previous, fictionalReviews, comp
       try {
         const { opinions, digest } = comparison(source, status, trace);
         scope = digest;
-        const receipt = JSON.stringify({ digest, permission: opinionPermission(source, opinions) });
+        const receipt = comparisonReceipt(source, { opinions, digest });
         if ((reveal && reveal.opinions !== receipt) || (!reveal && fields && fields.get('stage') !== 'reveal'))
           return send(403, 'Comparison unavailable.', 'text/plain');
         if (reveal || fields?.get('stage') === 'reveal') allowed = { opinions, receipt, paired: true };
       } catch { return send(403, 'Comparison unavailable.', 'text/plain'); }
     } else allowed = (reveal || fields?.get('stage') === 'reveal') && permitted(source, fictionalReviews?.get(key));
     const links = findingSources(source, reveal, allowed, history);
-    if (links.paired && fields?.get('stage') !== 'reveal') {
-      questions.push({ id: 'pair', text: 'Can you resolve this pair of reviews?', answers: ['resolved', 'unresolved'] });
-    }
+    if (links.paired && fields?.get('stage') !== 'reveal') questions.push(pairQuestion);
     if (fields) {
       try {
         store.save(source, questions, fields, targets, allowed?.receipt, links, scope);

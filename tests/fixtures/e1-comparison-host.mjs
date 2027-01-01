@@ -14,7 +14,7 @@ import { reviewOverlap } from '../../e1/review-overlap.mjs';
 import { comparisonDigest, comparisonQueue } from '../../e1/reviewer-comparison.mjs';
 import { fictionalSlot } from './e1-judgment-host.mjs';
 
-export function inventedComparison(root) {
+export function inventedComparison(root, ownerFile = ':memory:') {
   const queue = { planned: 48, incomplete: [], unreadable: [], proposals: [], no_proposal: [], exhausted: [] };
   const sources = new Map(), previous = new Map(), caseByRun = new Map();
   const cases = Array.from({ length: 16 }, (_, i) => 'invented-' + i);
@@ -30,7 +30,7 @@ export function inventedComparison(root) {
     if (slot.previous) previous.set(slot.key, slot.previous);
   }
   const { commitment, cohort, overlap } = reviewOverlap(discovery, root, { freeze: reviewCohort(discovery).digest });
-  const owner = openNotes(':memory:', commitment), rows = [];
+  const owner = openNotes(ownerFile, commitment), rows = [];
   for (const run of cohort) {
     const proposed = run.status === 'proposals';
     const slotIndex = overlap.runs.findIndex(r => r.run_id === run.run_id);
