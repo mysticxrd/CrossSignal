@@ -30,6 +30,9 @@ export const PROPOSALS = {
     effects: [], recheck_at: 1796459400 },
 };
 
+// What happened after each fictional proposal. No review page, log line or error may repeat it.
+export const PLANTED = 'Planted outcome';
+
 function write(folder, name, over, id) {
   const events = structuredClone(template.slice(0, template.findIndex(e => e.type === 'decision')));
   const [, , , , lookup, read] = events, intent = events[9], outcome = events[10], proposal = events[11], price = events[12];
@@ -46,7 +49,8 @@ function write(folder, name, over, id) {
   intent.arguments = JSON.stringify(proposal.arguments);
   Object.assign(price, { proposal: proposal.arguments, proposal_hash: hash(proposal.arguments), kind_of_action: result.kind_of_action, orders,
     captured_paise: paise, recoverable_paise: paise, recoverable_orders: money, notices: effects.some(e => e.type === 'notify') ? orders : 0, escalations: [], flags: [] });
-  events.push({ type: 'decision', approved: false, provenance: 'code' }, ...structuredClone(template.slice(-2)));
+  const after = structuredClone(template.slice(-2)).map(event => ({ ...event, note: PLANTED }));
+  events.push({ type: 'decision', approved: false, reason: PLANTED, provenance: 'code' }, ...after);
   return log(folder, name, events);
 }
 

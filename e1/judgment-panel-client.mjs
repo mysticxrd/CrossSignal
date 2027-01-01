@@ -227,7 +227,8 @@ function start() {
     });
     say(part('.removed'), labels.removed.length ? `Removed by you: ${labels.removed.join(', ')}` : '');
   };
-  const prefix = `judgment:${location.pathname}:`, key = prefix + form.elements.binding.value, saved = JSON.stringify(answers());
+  const prefix = `judgment:${location.pathname}:`, current = `${prefix}${form.elements.revision.value}:`;
+  const key = current + form.elements.binding.value, saved = JSON.stringify(answers());
   // Two windows on one investigation share a draft. A window replaces or removes only what it last read or wrote itself
   // (`kept`), and says so when its own words are not the ones kept. After a save, every draft for that revision is
   // retired: the 'null' tells the other window that its form is `outdated` before the draft goes.
@@ -253,7 +254,10 @@ function start() {
   };
   try {
     // A draft written against an older revision can never be restored safely. Drop it.
-    for (const old of Object.keys(localStorage)) if (old.startsWith(prefix) && old !== key) retire(old);
+    for (const old of Object.keys(localStorage)) if (old.startsWith(prefix) && !old.startsWith(current)) retire(old);
+    // One for this revision but filled in from another version of the sheet is kept, for when that sheet is back.
+    if (Object.keys(localStorage).some(old => old.startsWith(current) && old !== key))
+      say(part('.draft'), 'Unsaved edits made with another version of your sheet are not shown. Saving here removes them.');
     kept = localStorage.getItem(key);
     const draft = JSON.parse(kept);
     if (draft) {

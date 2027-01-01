@@ -263,6 +263,8 @@ export function judgmentPanel({ queue, sources, previous, fictionalReviews, comp
         if (sheet && allowed) {
           draft = sheet.drafts.get(key);
           if (!draft || history.slice(1).some(row => row.judgment.labels?.sheet !== sheet.digest)) throw Error('Another sheet');
+          // A page filled in from an older sheet cannot be saved as the owner's own changes to this one.
+          if (fields?.get('stage') !== 'reveal') scope = [digest, draft];
         }
       } catch { return send(403, 'Comparison unavailable.', 'text/plain'); }
     } else allowed = (reveal || fields?.get('stage') === 'reveal') && permitted(source, fictionalReviews?.get(key));
@@ -301,7 +303,7 @@ export function judgmentPanel({ queue, sources, previous, fictionalReviews, comp
 }
 
 // Only this computer can reach it, and only its own page can save.
-export async function serveJudgments(discovery, store) {
+export async function serveJudgments(discovery, store, port = 0) {
   const panel = judgmentPanel(discovery, store);
   const server = createServer((req, res) => {
     const send = (status, body, type = 'text/html', location, following) => {
@@ -316,6 +318,6 @@ export async function serveJudgments(discovery, store) {
     panel(req, send).catch(() => send(409, 'Review unavailable. Check the saved run and judgments.', 'text/plain'));
   });
   server.once('close', store.close);
-  await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
+  await new Promise((ok, fail) => server.once('error', fail).listen(port, '127.0.0.1', ok));
   return { server, url: `http://127.0.0.1:${server.address().port}` };
 }
