@@ -15,14 +15,15 @@ Task: $ARGUMENTS (default: the current branch's task).
 
    ```text
    Continue <task> in <worktree path> on <branch>.
-   Goal: <one sentence>.
+   Goal: <how this task demonstrates the engineering goal in AGENTS.md>.
+   Priority: <current owner priority and where this task fits>.
    Decided: <each decision so far, with the alternative it beat>.
    Done: <commits and the PR link>.
    Next: <the next concrete step; for a task with tickets, the ticket's title
    and its path in .scratch/<slug>/issues/>.
    Open: <questions for the owner, or "none">.
    Read first: <three to six file:line references>.
-   Later: <deferred work>.
+   Later: <deferred work and what would justify revisiting it>.
    ```
 
 3. If the task has tickets in `.scratch/<slug>/`, or `work/tasks/<slug>/`

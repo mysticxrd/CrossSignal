@@ -46,6 +46,8 @@ exists.
    branch. Codex: read `git diff origin/main...HEAD` as a strict reviewer
    hunting bugs. Fix each real finding. Remove dead code, unused exports,
    debug output, comments that repeat the code and changes outside the slice.
+   Compare the diff and proof with the agreed purpose. Flag scope drift or
+   missing evidence and move unrelated ideas to Not in this PR.
    If the diff is eval work (`AGENTS.md`, Eval work), read its method and check
    the diff against it.
 3. If the slice has a ticket in `.scratch/<slug>/issues/`, tick its acceptance
