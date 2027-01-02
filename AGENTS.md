@@ -1,12 +1,13 @@
-# CrossSignal ship lane
+# CrossSignal engineering goal
 
-This checkout builds the CrossSignal hiring demo. v0.1 is an AI incident
-investigator that reads company signals, names the change behind a revenue
-drop and recommends an action a person must approve. v0.2, the current work,
-tests whether a model can beat a code-only script at putting stuck orders
-right, on simulated orders anchored to two public Razorpay plugin bug reports.
-The goal is visible, public progress before December 2026. `CONTEXT.md` maps
-the folders.
+CrossSignal demonstrates my ability to build, evaluate and improve AI agents
+for AI engineers and hiring teams. Make evaluation a particular strength.
+Use simulated merchant payment incidents to show how the agent investigates
+revenue drops and proposes actions that require human approval.
+
+Prefer work that improves the agent, demonstrates engineering ability with
+evidence, or gets useful technical feedback from engineers. See Choosing work
+before recommending a substantial task. `CONTEXT.md` maps the folders.
 
 ## Factory frozen
 
@@ -168,7 +169,23 @@ first entry. Name a domain idea with the glossary's word.
 
 ## Choosing work
 
-Ask: "Will this show up in the demo or in this week's post?" If not, skip it.
+Before recommending substantial work, briefly answer all four questions.
+
+1. Which AI engineering capability would this demonstrate?
+2. What evidence could an engineer inspect?
+3. What simpler approach could produce that evidence?
+4. What priority would this displace?
+
+Challenge weak proposals even when I suggest them. Explain the tradeoff and
+recommend a smaller step or deferral. Reuse the answers for the same scope.
+
+Check the [roadmap](https://app.notion.com/p/437cb716dfb48111a42ef7cf5fe95846)
+for current priorities. Until superseded, finish Phase 2 while preparing the
+demo and evaluation results for external engineering feedback. Then take one
+reproducible failure through a regression check and a measured intervention,
+with separate phase approvals. Defer full payment integration and automated
+judges until a concrete need justifies them. Priorities grant no permissions.
+
 Each week's post explains one thing I couldn't explain before.
 Spend two hours on the simplest fix before writing any doc about a problem.
 Use the weekly `/retro` to identify workflow changes. There is no weekly PR limit.

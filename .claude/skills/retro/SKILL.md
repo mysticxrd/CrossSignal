@@ -10,7 +10,7 @@ The user has asked for a **retrospective**. You are suggesting improvements to t
 
 1. Call the Skill tool with `writing-for-agents` for the writing style guide.
 
-2. Read the primary sources for the session the user specifies. This may mean searching through session logs on this machine. If the user doesn't specify a session, default to the current one.
+2. Read the primary sources for the session the user specifies. This may mean searching through session logs on this machine. For a weekly CrossSignal retro, use the week's available sessions and merged PRs. Otherwise default to the current session.
 
 3. Look for candidates for improvement in these categories.
 
@@ -21,6 +21,11 @@ The user has asked for a **retrospective**. You are suggesting improvements to t
 - **Tool economy**: did the agent make expensive tool calls that could be streamlined? Is there any custom tooling (CLI's, MCP's) that is particularly token-inefficient? _Use when_ the agent made an expensive tool call.
 - **No-ops**: look for instructions in steering files that don't modify the agent's behavior. _Use when_ the steering files are large and unwieldy.
 - **Information access**: look for opportunities to increase the agent's access to information. Teeing dev server logs, readonly access to third-party services. _Use when_ a crucial piece of information was not available to the agent.
+
+For a weekly CrossSignal retro, compare the week's available work with
+Choosing work in `AGENTS.md`. Cite any drift or unnecessary engineering,
+what it displaced and a simpler option. State gaps in coverage. Include
+this assessment even when you find no drift.
 
 4. Present these candidates to the user, in order of severity.
 

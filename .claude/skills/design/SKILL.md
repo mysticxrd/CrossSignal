@@ -22,6 +22,10 @@ For eval work (`AGENTS.md`, Eval work), read its method now. The design and its
 tickets name the method, any unmet prerequisite, and the evaluator, test cases
 or review screen that "build" will unlock.
 
+Apply Choosing work in `AGENTS.md` before brainstorming. Share the four
+answers with the owner and carry the agreed purpose and evidence into the
+design. Keep the existing approval steps.
+
 ## 2. Brainstorm
 
 Ask the questions whose answers would change the design, one at a time,
