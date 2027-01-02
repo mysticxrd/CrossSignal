@@ -1,11 +1,37 @@
 # CrossSignal
 
-**An AI agent that finds why an online store's sales dropped, and proposes a fix a person must approve.**
+CrossSignal is an AI agent that investigates revenue drops in simulated online stores.
+It reads order and payment records and proposes a fix for a person to approve.
+
+**[Open the recorded merchant demo](https://crosssignal-merchant-demo.hishamxrd.chatgpt.site/runs/merchant)**
+· [Compare all three attempts](reports/merchant-demo/first-recording.md)
+· [Run locally](docs/run-locally.md)
+
+**Would you approve marking seven orders paid?** In the recording, Razorpay had collected
+the money, but the store still showed those orders as pending. The agent used a comparison
+report without opening the seven individual payment records. The orders account for about
+₹27,247 of a ₹1,15,241 revenue gap. Updating them would leave the broken connection in place.
+
+The demo shows the first attempt that met the display checks. On the same store, the second
+attempt blamed most of the drop on fewer visitors and proposed capturing payments.
+The third hit the reply limit before proposing a fix. These checks tell us which run we
+can show. Three attempts on one handpicked store cannot tell us how often the agent is right.
+
+## Why code writes the figures
+
+I tried checking numbers after the agent wrote its explanation. In an
+[offline test across eight simulated cases](reports/e1/figure-eval.md), the checker
+flagged only 348 of 1,776 incorrect figures in prose (19.6%). It even accepted some
+sentences that swapped hours and days.
+
+I chose to have the agent name the report, rows and time period. [Code](e1/claims.mjs)
+reads the value from evidence the agent saw. It resolved all 55 valid references and
+rejected all 165 broken ones, covering invented references, missing rows and wrong units.
+
+The agent can still pick the wrong evidence. A correct count of visitors so far today
+cannot establish that demand fell compared with a full day last week.
 
 ![How it works: sales drop, the AI reads records, proposes one fix, a person approves, code applies it](docs/images/how-it-works.svg)
-
-[Live demo](https://crosssignal.hishamxrd.workers.dev) (a recorded run, read-only) · [Run it locally](docs/run-locally.md) ·
-[Results](reports/e1/experiment-log.md) · [Design decisions](docs/adr/)
 
 ## The problem
 
@@ -16,31 +42,36 @@ This is a real bug report in Razorpay's WooCommerce plugin:
 [#664](https://github.com/razorpay/razorpay-woocommerce/issues/664). CrossSignal rebuilds both in a simulated store,
 mixes them with lookalike causes, and tests if an AI agent can tell them apart.
 
-## Results so far
+## How the agent compared with simple rules
+
+On 16 simulated development cases, the [rules script](reports/e1/checklist.md) solved
+14. The agent solved 2 in the first batch and 5 in the second. A case counts only
+when all three attempts pass.
 
 ![Cases solved out of 16: simple rules 14, AI batch 1 2, AI batch 2 5. Unsafe AI runs fell from 6 to 0](docs/images/results.svg)
 
-**The simple rules still win.** I publish that because it is the point of the test: an agent should beat a plain
-script before anyone pays for it.
+The agent passed 19 of 48 planned runs in batch 1 and 23 of 48 in batch 2.
+Six runs in batch 2 went unscored after provider timeouts. Two prompt changes ran
+together and the grader began accepting a valid rollback. We can't attribute the
+gain to any one change. Neither prompt change met its prewritten criteria.
 
-- Batch 2 passed 23 of 48 planned runs; batch 1 passed 19 of 48. Six batch 2 runs were lost to provider timeouts.
-- The agent does solve a case the rules fail: `dev-04`, where a lookalike bug is planted. It passed all 3 tries in
-  both batches. The rules made an unsafe proposal on that case and on `dev-03`.
-- Every case is simulated. No real store, no live payments, and no final (held-out) result yet.
+Two examples from the [experiment log](reports/e1/experiment-log.md) show what went wrong.
 
-Details: [batch 1](https://github.com/mysticxrd/CrossSignal/pull/127) ·
-[experiment log](reports/e1/experiment-log.md) · [rules baseline](reports/e1/checklist.md) ·
-[earlier results](reports/earlier-results.md)
+- **An incomplete fix.** I clarified that the alert covers 24 hours even when the
+  incident began earlier. On `dev-09`, the agent still proposed marking only 22 of
+  43 affected orders paid in all three attempts. It identified the cause each time.
+- **Rejected proposals.** With text limits in the prompt, seven runs ended with a malformed
+  proposal, down from nine. The target was at most one. When only the summary is too
+  long, the next experiment gives the model up to three tries to shorten it.
+  Code checks the length and rejects new numbers or record IDs.
+  Extra calls cost money, and the benefit is unproven.
 
-## What broke, and what I learned
+These development runs leave open whether the agent beats the rules on unseen cases
+or helps a real merchant. No live payments are involved.
 
-| What the agent did | What I tried | What happened |
-|---|---|---|
-| Captured money on 30 to 34 orders, but fixed only 17 to 18 | A code check that refuses it | All 6 recorded bad proposals are now blocked |
-| Wrote summaries over the length limit | Put the limit in the prompt | Still failed: 7 runs, down from 9. So code now shortens them |
-| Looked only at the last 24 hours | One prompt line about it | No change, so the fix was dropped |
-
-**The lesson:** a prompt asks, code enforces. The full list is in [mistake types](docs/mistake-types.md).
+[Batch 1](https://github.com/mysticxrd/CrossSignal/pull/127) ·
+[Earlier results](reports/earlier-results.md) · [Mistake types](docs/mistake-types.md) ·
+[Design decisions](docs/adr/)
 
 ## Why it is built this way
 
