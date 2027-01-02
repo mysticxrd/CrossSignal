@@ -30,9 +30,10 @@ export function view(D, state, off = new Set()) {
   };
   return `<h1 tabindex="-1">${title}</h1>
 ${text}
-<table><thead><tr><th>Order</th><th class="time">Placed on ${D.placed}</th>${open ? '' : '<th>Your store</th>'}<th class="n">Amount</th></tr></thead><tbody>${D.orders.map(row).join('')}</tbody></table>
+<table><thead><tr><th>Order<small>, placed on ${D.placed}</small></th><th class="time">Placed on ${D.placed}</th>${open ? '' : '<th>Your store</th>'}<th class="n">Amount</th></tr></thead><tbody>${D.orders.map(row).join('')}</tbody></table>
 ${open ? `<p class="soft">The likely cause is that messages from Razorpay stopped reaching your store. Until they arrive again, more orders could get stuck.</p>
 <div class="acts"><button data-to="done">${now.button}</button><button class="quiet" data-to="left">Leave as they are</button><p class="soft" id="effect" role="status">${now.effect}</p></div>` : '<p><button class="quiet" data-to="open">Restart the demo</button></p>'}
 <details><summary>What we checked</summary><ul>${D.steps.map(s => `<li><b>${s.checked}.</b> ${s.learned}</li>`).join('')}</ul>
-<p><b>Likely cause, not confirmed.</b> ${D.cause}</p><p><b>Still unknown.</b> ${D.unknown.join(' ')}</p></details>`;
+<p><b>Likely cause, not confirmed.</b> ${D.cause}</p><p><b>Still unknown.</b> ${D.unknown.join(' ')}</p>
+<p class="soft">${D.source} Amounts are rounded to the nearest rupee, so a sum can look ₹1 out.</p></details>`;
 }

@@ -1,4 +1,5 @@
-// Writes the page as one file, dist/index.html. With --serve it also shows it at http://127.0.0.1:4399/, built again on each load.
+// Writes the page as one file, dist/index.html. With --serve it also shows it at http://127.0.0.1:4399/, where a reload picks up
+// a change to page.html or view.mjs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { pageData } from './data.mjs';

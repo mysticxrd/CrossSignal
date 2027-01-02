@@ -13,6 +13,7 @@ test('the page shows the recorded orders and what they leave unexplained', () =>
   assert.match(text, /24 hours to 3 pm on 18 November, revenue was ₹1,15,241 \(26%\) lower than a week earlier\. These orders explain ₹27,247\. The other ₹87,994 is unexplained\./);
   assert.match(text, /Untick them\. We can miss part refunds\./);
   assert.match(view(D, 'open'), /Likely cause, not confirmed/);
+  assert.match(view(D, 'open'), /AI investigation by deepseek-ai\/DeepSeek-V4\.1-Flash-1017, recorded 2026-12-25\./);
 });
 
 test('an approval counts from now on and never raises the day of the drop', () => {
@@ -36,8 +37,10 @@ test('leaving the orders changes nothing', () => {
   assert.equal(text.match(/Unpaid/g).length, 7);
 });
 
-test('a changed order stops the build', () => {
-  const changed = recorded();
-  changed.history.orders.find(o => o.status === 'processing').paise += 1;
-  assert.throws(() => pageData(changed), /counted revenue/);
+test('a figure that does not fit the recording stops the build', () => {
+  const order = recorded(), gap = recorded();
+  order.history.orders.find(o => o.status === 'processing' && o.placed_at > order.alert.dip_window.from).paise += 1;
+  gap.alert.gap_paise += 1;
+  assert.throws(() => pageData(order), /do not add up/);
+  assert.throws(() => pageData(gap), /gap_paise/);
 });
